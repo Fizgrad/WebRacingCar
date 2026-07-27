@@ -15,6 +15,7 @@ export class Minimap {
   private gctx: CanvasRenderingContext2D;
   private size = 180; // CSS px
   private centerline: ReadonlyArray<Vec2> = [];
+  private closed = false;
 
   /** Smoothed visible-radius (m) so the zoom doesn't jitter with speed. */
   private smoothedRadius = 80;
@@ -50,8 +51,9 @@ export class Minimap {
     this.gctx = c;
   }
 
-  setCenterline(points: ReadonlyArray<Vec2>): void {
+  setCenterline(points: ReadonlyArray<Vec2>, closed = false): void {
     this.centerline = points;
+    this.closed = closed;
   }
 
   show(): void { this.canvas.style.display = "block"; }
@@ -95,12 +97,13 @@ export class Minimap {
 
       const margin = r + 5;
       let pen = false;
-      for (let i = 0; i < this.centerline.length; i++) {
-        const p = this.centerline[i];
+      const pointCount = this.centerline.length + (this.closed ? 1 : 0);
+      for (let i = 0; i < pointCount; i++) {
+        const p = this.centerline[i % this.centerline.length];
         const dx = p.x - carX;
         const dz = p.z - carZ;
-        const localX = dx * cyaw - dz * sy;
-        const localZ = dx * sy + dz * cyaw;
+        const localX = worldDeltaToHeadingUpRight(dx, dz, sy, cyaw);
+        const localZ = worldDeltaToHeadingUpForward(dx, dz, sy, cyaw);
         const inView = Math.abs(localX) < margin && Math.abs(localZ) < margin;
         if (inView) {
           const px = cx + localX * ppm;
@@ -118,10 +121,12 @@ export class Minimap {
       ctx.stroke();
 
       drawDotIfVisible(ctx, this.centerline[0], carX, carZ, yaw, r, cx, cy, ppm, "#33b256");
-      drawDotIfVisible(
-        ctx, this.centerline[this.centerline.length - 1],
-        carX, carZ, yaw, r, cx, cy, ppm, "#d94633",
-      );
+      if (!this.closed) {
+        drawDotIfVisible(
+          ctx, this.centerline[this.centerline.length - 1],
+          carX, carZ, yaw, r, cx, cy, ppm, "#d94633",
+        );
+      }
     }
 
     // Car marker — heading-up minimap, so the car always points upward.
@@ -166,11 +171,33 @@ function drawDotIfVisible(
   const dz = p.z - carZ;
   const sy = Math.sin(yaw);
   const cyaw = Math.cos(yaw);
-  const localX = dx * cyaw - dz * sy;
-  const localZ = dx * sy + dz * cyaw;
+  const localX = worldDeltaToHeadingUpRight(dx, dz, sy, cyaw);
+  const localZ = worldDeltaToHeadingUpForward(dx, dz, sy, cyaw);
   if (Math.abs(localX) >= radius || Math.abs(localZ) >= radius) return;
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(cx + localX * ppm, cy - localZ * ppm, 3.5, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/**
+ * Rotate a world-space delta into the car's heading-up minimap space.
+ * +X is always screen-right and +Z is always screen-up.
+ */
+export function worldDeltaToHeadingUpRight(
+  dx: number,
+  dz: number,
+  sinYaw: number,
+  cosYaw: number,
+): number {
+  return dx * cosYaw - dz * sinYaw;
+}
+
+export function worldDeltaToHeadingUpForward(
+  dx: number,
+  dz: number,
+  sinYaw: number,
+  cosYaw: number,
+): number {
+  return dx * sinYaw + dz * cosYaw;
 }

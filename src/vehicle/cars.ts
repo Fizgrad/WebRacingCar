@@ -6,7 +6,7 @@ import {
   TransformNode,
   Vector3,
   Color3,
-} from "@babylonjs/core";
+} from "../babylon";
 import type { Materials } from "../render/scene";
 
 /**

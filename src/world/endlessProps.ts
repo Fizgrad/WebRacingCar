@@ -6,8 +6,12 @@ import {
   Color3,
   TransformNode,
   InstancedMesh,
-} from "@babylonjs/core";
+} from "../babylon";
 import type { Vec2 } from "../track/spline";
+import {
+  isInsideAnySceneryExclusion,
+  type SceneryExclusion,
+} from "./sceneryExclusion";
 
 /**
  * Endless-mode roadside scenery. Spawns lightweight props (trees, pines,
@@ -25,6 +29,8 @@ const LATERAL_MIN = 8;           // closest a prop may sit from the centerline
 const LATERAL_MAX = 38;          // farthest the lateral spread reaches
 const KEEP_RADIUS = 380;         // dispose stamps farther than this from car
 const SPAWN_RADIUS = 280;        // spawn new stamps within this distance
+/** Covers the half-size of the largest flat terrain patch, not just its center. */
+const EXCLUSION_FOOTPRINT_PADDING = 16;
 
 export interface EndlessProps {
   /** Notify of a new centerline (called every time it grows). */
@@ -36,7 +42,11 @@ export interface EndlessProps {
 
 interface StampInstances { meshes: InstancedMesh[]; cx: number; cz: number }
 
-export function buildEndlessProps(scene: Scene, seed: number): EndlessProps {
+export function buildEndlessProps(
+  scene: Scene,
+  seed: number,
+  exclusions: ReadonlyArray<SceneryExclusion> = [],
+): EndlessProps {
   const root = new TransformNode("endlessProps.root", scene);
   const proto = buildProtos(scene);
   for (const m of Object.values(proto)) {
@@ -102,6 +112,14 @@ export function buildEndlessProps(scene: Scene, seed: number): EndlessProps {
         const px = pt.x + nx * lat * side + pt.tx * along;
         const pz = pt.z + nz * lat * side + pt.tz * along;
         const kind = rng();
+        // Include the largest possible prop footprint so ponds/meadow patches
+        // cannot visually overhang the protected start clearing.
+        if (isInsideAnySceneryExclusion(
+          px,
+          pz,
+          exclusions,
+          EXCLUSION_FOOTPRINT_PADDING,
+        )) continue;
         const inst = spawnProp(kind, rng, proto, px, pz);
         if (inst) {
           inst.parent = root;
@@ -269,7 +287,13 @@ function buildProtos(scene: Scene): Protos {
   const dirt = flatPatch("ep.dirt.proto", scene, dirtMat, 9);
   const pond = flatPatch("ep.pond.proto", scene, pondMat, 13);
 
-  for (const m of [trunk, foliage, pineLayer, rock, signPost, signFace, building, meadow, dirt, pond]) m.isPickable = false;
+  for (const m of [trunk, foliage, pineLayer, rock, signPost, signFace, building, meadow, dirt, pond]) {
+    m.isPickable = false;
+    // Prototype meshes only supply geometry/material to instances. Leaving
+    // them visible piles every prop at world origin — exactly where endless
+    // mode used to spawn the car.
+    m.isVisible = false;
+  }
   return { trunk, foliage, pineLayer, rock, signPost, signFace, building, meadow, dirt, pond };
 }
 

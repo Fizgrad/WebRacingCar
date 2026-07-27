@@ -6,7 +6,7 @@ import {
   Color3,
   TransformNode,
   InstancedMesh,
-} from "@babylonjs/core";
+} from "../babylon";
 import type { Vec2 } from "../track/spline";
 
 /**
@@ -423,6 +423,7 @@ function buildPrototypes(scene: Scene): Prototypes {
     houseBody, houseRoof, warehouse, towerBase, towerCap, mountain,
   ]) {
     m.isPickable = false;
+    m.isVisible = false;
   }
 
   return {

@@ -7,7 +7,7 @@ import {
   TransformNode,
   Vector3,
   FreeCamera,
-} from "@babylonjs/core";
+} from "../babylon";
 import type { CarSpec } from "../vehicle/cars";
 import type { Materials } from "../render/scene";
 

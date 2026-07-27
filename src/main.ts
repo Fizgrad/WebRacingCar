@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from "@babylonjs/core";
+import { Quaternion, Vector3 } from "./babylon";
 import { createRenderContext } from "./render/scene";
 import { buildSky } from "./render/sky";
 import { createPhysicsWorld } from "./physics/world";
@@ -182,6 +182,8 @@ function showMenu(): void {
   if (terrainFeatures) { terrainFeatures.dispose(); terrainFeatures = null; }
   if (endlessProps) { endlessProps.dispose(); endlessProps = null; }
   if (raceTimer) { raceTimer.dispose(); raceTimer = null; }
+  engineAudio.stop();
+  tireScreech.stop();
   tireEffects.clear();
   designer.deactivate();
   designHint?.classList.remove("visible");
@@ -242,12 +244,13 @@ function startDrive(built: BuiltTrack): void {
   if (raceTimer) raceTimer.dispose();
   raceTimer = new RaceTimer(ctx.scene, built.centerline, built.closed);
   tireEffects.clear();
+  followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
   mode = "drive";
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
   menuEl!.classList.remove("visible");
-  minimap.setCenterline(built.centerline);
+  minimap.setCenterline(built.centerline, built.closed);
   minimap.show();
   setMobilePedalsVisible(true);
 }
@@ -280,8 +283,9 @@ function enterDriveModeEndless(): void {
   const seed = (Math.random() * 0xffffffff) >>> 0;
   endless = buildEndlessTrack(ctx, phys, seed);
   vehicle = createVehicle(ctx, phys, endless.spawn, selectedCar);
-  endlessProps = buildEndlessProps(ctx.scene, seed);
+  endlessProps = buildEndlessProps(ctx.scene, seed, endless.sceneryExclusions);
   endlessProps.setCenterline(endless.centerline);
+  followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
   mode = "drive";
   designHint?.classList.remove("visible");
@@ -367,9 +371,11 @@ ctx.engine.runRenderLoop(() => {
     if (input.consumeReset()) {
       const sp = track ? track.spawn : endless!.spawn;
       vehicle.reset(sp.position, sp.yaw);
+      raceTimer?.resetLap();
+      followCam.reset();
     }
-    vehicle.update(dt, input.state);
-    phys.step(dt);
+    const activeVehicle = vehicle;
+    phys.step(dt, (fixedDt) => activeVehicle.update(fixedDt, input.state));
     vehicle.syncRender();
 
     const r = vehicle.body.rotation();

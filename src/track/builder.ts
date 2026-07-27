@@ -1,15 +1,28 @@
 import {
   Mesh,
+  MeshBuilder,
   TransformNode,
   Vector3,
   VertexData,
   Scene,
   StandardMaterial,
-} from "@babylonjs/core";
+} from "../babylon";
 import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { adaptiveSmooth, catmullRom, dedupe, laplacianSmooth, resampleByArcLength, roundSharpCorners, tangentAt, type Vec2 } from "./spline";
+import {
+  adaptiveSmooth,
+  catmullRom,
+  catmullRomClosed,
+  dedupe,
+  laplacianSmooth,
+  resampleByArcLength,
+  resampleClosedByArcLength,
+  roundSharpCorners,
+  roundSharpCornersClosed,
+  tangentAt,
+  type Vec2,
+} from "./spline";
 
 export interface BuiltTrack {
   /** Where the car should spawn. */
@@ -80,31 +93,35 @@ export function buildPlayerTrack(
 
   // 1. Clean input.
   const cleaned = dedupe(source, MIN_INPUT_STEP);
-  if (cleaned.length < 2) return null;
+  const closed = !!opts?.closed;
+  if (cleaned.length < (closed ? 3 : 2)) return null;
 
   // 2. Before corner-rounding: adaptive edge-length-weighted smoothing that
   //    pulls high-curvature regions toward their neighbors more aggressively.
   //    This mirrors the user's requirement of "曲率高的地方平滑一下".
-  const adaptiveSmoothed = adaptiveSmooth(cleaned, 0.4, 8);
-  const rounded = roundSharpCorners(adaptiveSmoothed, MIN_CORNER_RADIUS, SHARP_ANGLE_DEG, ARC_SAMPLES);
+  const adaptiveSmoothed = closed ? cleaned : adaptiveSmooth(cleaned, 0.4, 8);
+  const rounded = closed
+    ? roundSharpCornersClosed(adaptiveSmoothed, MIN_CORNER_RADIUS, SHARP_ANGLE_DEG, ARC_SAMPLES)
+    : roundSharpCorners(adaptiveSmoothed, MIN_CORNER_RADIUS, SHARP_ANGLE_DEG, ARC_SAMPLES);
 
   // 3. Smooth via Catmull-Rom, then uniform resample.
   // Adapt the resample step to total path length: very long tracks (presets
   // like a 5 km straight) would otherwise blow up to 10 000+ samples and
   // dominate raycast / minimap cost. Cap centerline at ~1500 samples.
-  const smoothed = catmullRom(rounded, SAMPLES_PER_SEGMENT);
-  const totalLen = polylineLength(smoothed);
+  const smoothed = closed
+    ? catmullRomClosed(rounded, SAMPLES_PER_SEGMENT)
+    : catmullRom(rounded, SAMPLES_PER_SEGMENT);
+  const totalLen = polylineLength(smoothed, closed);
   const step = Math.max(RESAMPLE_STEP, totalLen / 1500);
-  const resampled = resampleByArcLength(smoothed, step);
+  const resampled = closed
+    ? resampleClosedByArcLength(smoothed, step)
+    : resampleByArcLength(smoothed, step);
   if (resampled.length < 2) return null;
 
   // 4. Final low-pass: a few Laplacian passes wipe out residual jitter from
-  //    the hand-drawn path while leaving large-scale shape intact (endpoints
-  //    are pinned).
-  const centerlineRaw = laplacianSmooth(resampled, SMOOTH_LAMBDA, SMOOTH_ITERS);
-  const centerline = opts?.closed && centerlineRaw.length > 2 && distance2(centerlineRaw[0], centerlineRaw[centerlineRaw.length - 1]) < 1e-4
-    ? centerlineRaw.slice(0, -1)
-    : centerlineRaw;
+  //    the hand-drawn path while leaving large-scale shape intact. Open
+  //    endpoints are pinned; a closed loop is smoothed cyclically at its seam.
+  const centerline = laplacianSmooth(resampled, SMOOTH_LAMBDA, SMOOTH_ITERS, closed);
 
   const { scene, materials } = ctx;
   const { world, rapier } = phys;
@@ -133,7 +150,7 @@ export function buildPlayerTrack(
   const half = ROAD_WIDTH / 2;
   const halfEdge = EDGE_WIDTH / 2;
   const n = centerline.length;
-  const segmentCount = opts?.closed ? n : n - 1;
+  const segmentCount = closed ? n : n - 1;
 
   // Each entry = { leftX, leftZ, rightX, rightZ } for one centerline point.
   interface RibbonRow { lx: number; lz: number; rx: number; rz: number }
@@ -141,7 +158,7 @@ export function buildPlayerTrack(
 
   for (let i = 0; i < n; i++) {
     const c = centerline[i];
-    const t = tangentAt(centerline, i);
+    const t = tangentAt(centerline, i, closed);
     const nx = t.z, nz = -t.x;
     rows.push({
       lx: c.x + nx * half, lz: c.z + nz * half,
@@ -171,7 +188,7 @@ export function buildPlayerTrack(
   const edgeIdx: number[] = [];
   for (let i = 0; i < n; i++) {
     const r = rows[i];
-    const t = tangentAt(centerline, i);
+    const t = tangentAt(centerline, i, closed);
     const nx = t.z, nz = -t.x;
     edgePos.push(
       r.lx + nx * halfEdge, EDGE_Y, r.lz + nz * halfEdge,
@@ -200,20 +217,19 @@ export function buildPlayerTrack(
   let d = 0;
   let dashOn = true;
   let cursor = 0;
-  for (let i = 1; i < n; i++) {
-    const seg = Math.hypot(
-      centerline[i].x - centerline[i - 1].x,
-      centerline[i].z - centerline[i - 1].z,
-    );
+  for (let i = 0; i < segmentCount; i++) {
+    const a = centerline[i];
+    const b = centerline[(i + 1) % n];
+    const seg = Math.hypot(b.x - a.x, b.z - a.z);
     const segEnd = d + seg;
     while (cursor < segEnd) {
       const t = (cursor - d) / seg;
-      const cx = centerline[i - 1].x + (centerline[i].x - centerline[i - 1].x) * t;
-      const cz = centerline[i - 1].z + (centerline[i].z - centerline[i - 1].z) * t;
+      const cx = a.x + (b.x - a.x) * t;
+      const cz = a.z + (b.z - a.z) * t;
       const advance = dashOn ? dashLen : gapLen;
       const t2 = Math.min(1, (cursor + advance - d) / seg);
-      const ex = centerline[i - 1].x + (centerline[i].x - centerline[i - 1].x) * t2;
-      const ez = centerline[i - 1].z + (centerline[i].z - centerline[i - 1].z) * t2;
+      const ex = a.x + (b.x - a.x) * t2;
+      const ez = a.z + (b.z - a.z) * t2;
       if (dashOn) {
         const dx = ex - cx, dz = ez - cz;
         const ln = Math.hypot(dx, dz) || 1;
@@ -258,7 +274,7 @@ export function buildPlayerTrack(
       const wIdx: number[] = [];
       for (let i = 0; i < n; i++) {
         const c = centerline[i];
-        const t = tangentAt(centerline, i);
+        const t = tangentAt(centerline, i, closed);
         const nx = t.z * side;
         const nz = -t.x * side;
         const ex = c.x + nx * wallOffset;
@@ -298,7 +314,7 @@ export function buildPlayerTrack(
   // ── Start markers ──────────────────────────────────────────────────────
 
   const startC = centerline[0];
-  const startT = tangentAt(centerline, 0);
+  const startT = tangentAt(centerline, 0, closed);
   const startNx = startT.z, startNz = -startT.x;
   for (const side of [-1, 1] as const) {
     const post = createPost(scene, materials.carDark);
@@ -314,10 +330,12 @@ export function buildPlayerTrack(
     centerline,
     root,
     colliderHandle: collider.handle,
-    closed: !!opts?.closed,
+    closed,
     dispose() {
       const mats = collectNodeMaterials(root, "track.");
-      root.dispose(false, true);
+      // Start posts use the scene's shared carDark material; only dispose
+      // track-owned clones collected above.
+      root.dispose(false, false);
       world.removeCollider(collider, false);
       world.removeRigidBody(body);
       for (const w of wallExtras) {
@@ -371,7 +389,7 @@ function collectNodeMaterials(root: TransformNode, ownedPrefix: string): Set<Sta
 }
 
 function createPost(scene: Scene, mat: StandardMaterial): Mesh {
-  const m = Mesh.CreateBox("post", 1, scene);
+  const m = MeshBuilder.CreateBox("post", { size: 1 }, scene);
   m.scaling.set(0.3, 2.5, 0.3);
   m.material = mat;
   return m;
@@ -398,7 +416,7 @@ export function buildGround(ctx: RenderContext, phys: PhysicsWorld): Ground {
   const { scene, materials } = ctx;
   const { world, rapier } = phys;
 
-  const ground = Mesh.CreateGround("ground", 1500, 1500, 1, scene);
+  const ground = MeshBuilder.CreateGround("ground", { width: 1500, height: 1500, subdivisions: 1 }, scene);
   const groundMat = materials.ground.clone("ground.mat");
   groundMat.zOffset = 4;
   ground.material = groundMat;
@@ -504,12 +522,18 @@ function distance2(a: Vec2, b: Vec2): number {
   return dx * dx + dz * dz;
 }
 
-function polylineLength(points: ReadonlyArray<Vec2>): number {
+function polylineLength(points: ReadonlyArray<Vec2>, closed = false): number {
   let total = 0;
   for (let i = 1; i < points.length; i++) {
     const dx = points[i].x - points[i - 1].x;
     const dz = points[i].z - points[i - 1].z;
     total += Math.hypot(dx, dz);
+  }
+  if (closed && points.length > 1) {
+    total += Math.hypot(
+      points[0].x - points[points.length - 1].x,
+      points[0].z - points[points.length - 1].z,
+    );
   }
   return total;
 }

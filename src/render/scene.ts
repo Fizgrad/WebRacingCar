@@ -6,7 +6,7 @@ import {
   DirectionalLight,
   Vector3,
   StandardMaterial,
-} from "@babylonjs/core";
+} from "../babylon";
 import { palette } from "./palette";
 
 export interface Materials {

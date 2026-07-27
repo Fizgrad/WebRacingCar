@@ -2,7 +2,7 @@
  * Minimalist palette. Single source of truth for scene colors.
  * Keep it tight; expansion should be deliberate.
  */
-import { Color3, Color4 } from "@babylonjs/core";
+import { Color3, Color4 } from "../babylon";
 
 export const palette = {
   sky: new Color4(0.55, 0.78, 0.94, 1.0),       // bright blue

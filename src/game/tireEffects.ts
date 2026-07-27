@@ -4,7 +4,7 @@ import {
   MeshBuilder,
   Scene,
   StandardMaterial,
-} from "@babylonjs/core";
+} from "../babylon";
 
 export class TireEffects {
   private markMat: StandardMaterial;
@@ -88,4 +88,3 @@ export class TireEffects {
     if (this.smokes.length > 80) this.smokes.shift()?.dispose();
   }
 }
-

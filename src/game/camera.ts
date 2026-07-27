@@ -1,4 +1,4 @@
-import { FreeCamera, Scene, Vector3, Quaternion } from "@babylonjs/core";
+import { FreeCamera, Scene, Vector3, Quaternion } from "../babylon";
 
 /**
  * Simple chase camera: smoothly trails a target's position + yaw.
@@ -25,6 +25,11 @@ export class FollowCamera {
     // Don't capture input — driving uses keyboard directly.
     this.camera.detachControl();
     void canvas;
+  }
+
+  /** Snap on the next update, for respawns and switching tracks. */
+  reset(): void {
+    this.initialized = false;
   }
 
   update(dt: number, targetPos: Vector3, targetQ: Quaternion): void {

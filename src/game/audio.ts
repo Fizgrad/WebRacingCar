@@ -64,9 +64,12 @@ export class EngineAudio {
 
     const volume = 0.07 + throttle * 0.13; // 0.07 idle, 0.20 full throttle
 
+    this.enabled = absSpeed > 0.2 || throttle > 0.01;
+
     // Smooth target on the master gain.
     const targetGain = this.enabled ? volume : 0;
     const currentGain = this.masterGain.gain.value;
+    this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
     this.masterGain.gain.setValueAtTime(currentGain, this.ctx.currentTime);
     this.masterGain.gain.linearRampToValueAtTime(targetGain, this.ctx.currentTime + 0.05);
 
@@ -76,8 +79,6 @@ export class EngineAudio {
       this.oscs[i].frequency.setValueAtTime(freq, this.ctx.currentTime);
       this.gainNodes[i].gain.setValueAtTime(h.amp * volume, this.ctx.currentTime);
     }
-
-    this.enabled = absSpeed > 0.2 || throttle > 0.01;
   }
 
   start(): void {
@@ -85,6 +86,15 @@ export class EngineAudio {
       this.ctx.resume();
       this.running = true;
     }
+  }
+
+  stop(): void {
+    this.enabled = false;
+    const now = this.ctx.currentTime;
+    const currentGain = this.masterGain.gain.value;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setValueAtTime(currentGain, now);
+    this.masterGain.gain.linearRampToValueAtTime(0, now + 0.05);
   }
 
   dispose(): void {
@@ -149,6 +159,15 @@ export class TireScreech {
     this.gainNode.gain.setValueAtTime(vol, this.ctx.currentTime);
   }
 
+  stop(): void {
+    if (this.noiseNode) {
+      try { this.noiseNode.stop(); } catch { /* already stopped */ }
+      this.noiseNode = null;
+    }
+    this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.gainNode.gain.setValueAtTime(0, this.ctx.currentTime);
+  }
+
   private startNoise(): void {
     const sampleRate = this.ctx.sampleRate;
     const duration = 2.0; // seconds — longer than a frame, we recreate on expiry
@@ -168,7 +187,7 @@ export class TireScreech {
   }
 
   dispose(): void {
-    try { this.noiseNode?.stop(); } catch { /* ok */ }
+    this.stop();
     this.bandPass.disconnect();
     this.gainNode.disconnect();
   }

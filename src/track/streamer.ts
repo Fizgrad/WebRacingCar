@@ -18,17 +18,25 @@ import {
   Vector3,
   VertexData,
   StandardMaterial,
-} from "@babylonjs/core";
+} from "../babylon";
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
 import { EndlessTrackGenerator, type Segment } from "./endless";
+import { buildEndlessStartArea } from "./endlessStart";
 import { tangentAt, type Vec2 } from "./spline";
+import type { SceneryExclusion } from "../world/sceneryExclusion";
 
 const ROAD_WIDTH = 8;
 const EDGE_WIDTH = 0.35;
 const ROAD_Y = 0.06;
 const EDGE_Y = 0.09;
+/** Extra road behind the car so the whole vehicle and chase camera start on asphalt. */
+const START_ROAD_BACK = 40;
+/** Distance from the beginning of that extra road to the vehicle spawn. */
+const START_SPAWN_DISTANCE = 18;
+/** Distance from the beginning of that extra road to the start gantry. */
+const START_GATE_DISTANCE = 30;
 
 /** How many segments are merged into one mesh+collider chunk. */
 const SEGMENTS_PER_CHUNK = 3;
@@ -56,6 +64,8 @@ export interface EndlessTrack {
   spawn: { position: Vector3; yaw: number };
   /** Centerline points emitted so far (used for the minimap; grows as we stream). */
   centerline: ReadonlyArray<Vec2>;
+  /** Areas that procedural scenery must leave empty. */
+  sceneryExclusions: ReadonlyArray<SceneryExclusion>;
   /** Call every frame with the car position. */
   update(carPos: { x: number; z: number }): void;
   dispose(): void;
@@ -69,7 +79,7 @@ export function buildEndlessTrack(
   const { scene, materials } = ctx;
   const { world, rapier } = phys;
 
-  const generator = new EndlessTrackGenerator(seed);
+  const generator = new EndlessTrackGenerator(seed, { startZ: -START_ROAD_BACK });
   const root = new TransformNode("endless.root", scene);
 
   const segments: Segment[] = [];
@@ -90,15 +100,29 @@ export function buildEndlessTrack(
   // can build at least one chunk under their wheels.
   for (let i = 0; i < SEGMENTS_PER_CHUNK + 1; i++) pullSegment();
 
-  // Spawn just behind the start, facing along the first tangent.
+  // Spawn on a generous asphalt run-up, facing the first start gantry.
   const firstSeg = segments[0];
   const startC = firstSeg.points[0];
   const t0 = tangentAt(firstSeg.points, 0);
   const yaw = Math.atan2(t0.x, t0.z);
   const spawn = {
-    position: new Vector3(startC.x - t0.x * 2, 0.52, startC.z - t0.z * 2),
+    position: new Vector3(
+      startC.x + t0.x * START_SPAWN_DISTANCE,
+      0.52,
+      startC.z + t0.z * START_SPAWN_DISTANCE,
+    ),
     yaw,
   };
+  const startArea = buildEndlessStartArea(
+    scene,
+    root,
+    {
+      x: startC.x + t0.x * START_GATE_DISTANCE,
+      z: startC.z + t0.z * START_GATE_DISTANCE,
+    },
+    yaw,
+  );
+  const sceneryExclusions = [startArea.sceneryExclusion];
 
   // ── chunk creation ─────────────────────────────────────────────────────
 
@@ -200,10 +224,11 @@ export function buildEndlessTrack(
   function dispose(): void {
     for (const c of chunks) disposeChunk(c, world);
     chunks.length = 0;
+    startArea.dispose();
     root.dispose(false, true);
   }
 
-  return { spawn, centerline: fullCenterline, update, dispose };
+  return { spawn, centerline: fullCenterline, sceneryExclusions, update, dispose };
 }
 
 // ── chunk construction ────────────────────────────────────────────────────

@@ -10,8 +10,15 @@ import {
   Color3,
   LinesMesh,
   TransformNode,
-} from "@babylonjs/core";
-import { catmullRom, laplacianSmooth, resampleByArcLength, type Vec2 } from "./spline";
+} from "../babylon";
+import {
+  catmullRom,
+  catmullRomClosed,
+  laplacianSmooth,
+  resampleByArcLength,
+  resampleClosedByArcLength,
+  type Vec2,
+} from "./spline";
 
 export class TrackDesigner {
   private camera: ArcRotateCamera | null = null;
@@ -203,14 +210,26 @@ export class TrackDesigner {
   }
 
   private buildPath(): Vec2[] {
-    const controls = this.isClosed() ? [...this.points, this.points[0]] : this.points;
+    const closed = this.isClosed();
+    const controls = this.points;
     if (controls.length < 3 || this.curve <= 0.02 || this.segmentMode === "line") {
-      return controls.map((p) => ({ x: p.x, z: p.z }));
+      const path = controls.map((p) => ({ x: p.x, z: p.z }));
+      return closed ? [...path, { ...path[0] }] : path;
     }
-    const sampled = catmullRom(controls, 10 + Math.round(this.curve * 18));
+    const sampled = closed
+      ? catmullRomClosed(controls, 10 + Math.round(this.curve * 18))
+      : catmullRom(controls, 10 + Math.round(this.curve * 18));
     const step = Math.max(0.8, 4 - this.curve * 3);
-    const resampled = resampleByArcLength(sampled, step);
-    return laplacianSmooth(resampled, this.curve * 0.35, Math.round(2 + this.curve * 6));
+    const resampled = closed
+      ? resampleClosedByArcLength(sampled, step)
+      : resampleByArcLength(sampled, step);
+    const smoothed = laplacianSmooth(
+      resampled,
+      this.curve * 0.35,
+      Math.round(2 + this.curve * 6),
+      closed,
+    );
+    return closed ? [...smoothed, { ...smoothed[0] }] : smoothed;
   }
 
   private rebuildPreview(): void {

@@ -6,7 +6,7 @@ import {
   Scene,
   StandardMaterial,
   TransformNode,
-} from "@babylonjs/core";
+} from "../babylon";
 import type { Vec2 } from "../track/spline";
 
 const RADIUS = 760;
@@ -161,7 +161,10 @@ function buildPrototypes(scene: Scene): Prototypes {
   const rock = MeshBuilder.CreatePolyhedron("terrain.rock.proto", { type: 1, size: 1 }, scene);
   rock.material = rockMat;
 
-  for (const mesh of [meadow, dirt, sand, pond, hill, rock]) mesh.isPickable = false;
+  for (const mesh of [meadow, dirt, sand, pond, hill, rock]) {
+    mesh.isPickable = false;
+    mesh.isVisible = false;
+  }
   return { meadow, dirt, sand, pond, hill, rock };
 }
 

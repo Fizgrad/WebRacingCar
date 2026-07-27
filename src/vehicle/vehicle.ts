@@ -5,7 +5,7 @@ import {
   Mesh,
   MeshBuilder,
   StandardMaterial,
-} from "@babylonjs/core";
+} from "../babylon";
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
@@ -36,6 +36,7 @@ interface Wheel {
   lastSuspensionForce: number;
   lastSpringLen: number;
   lastSteerAngle: number;
+  spinAngle: number;
 }
 
 export interface Vehicle {
@@ -132,7 +133,7 @@ export function createVehicle(
     return {
       cfg, mesh,
       grounded: false, compression: 0, lastSuspensionForce: 0,
-      lastSpringLen: spec.suspensionRest, lastSteerAngle: 0,
+      lastSpringLen: spec.suspensionRest, lastSteerAngle: 0, spinAngle: 0,
     };
   });
 
@@ -142,6 +143,9 @@ export function createVehicle(
   const tmpWv = new Vector3();
   const tmpFwd = new Vector3();
   const tmpRight = new Vector3();
+  const tmpSteerQ = new Quaternion();
+  const tmpSpinQ = new Quaternion();
+  const tmpWheelQ = new Quaternion();
 
   // Smoothed throttle/brake so taps don't jolt the body.
   let throttleSmoothed = 0;
@@ -161,6 +165,7 @@ export function createVehicle(
     setYaw(body, yaw);
     throttleSmoothed = 0;
     brakeSmoothed = 0;
+    for (const wheel of wheels) wheel.spinAngle = 0;
   }
 
   // ── per-frame force update ──
@@ -192,14 +197,15 @@ export function createVehicle(
     // car snaps into a spin the instant you nudge the wheel above 80 km/h.
     const speedKmH = speed * 3.6;
     const steerScale = 1 / (1 + speedKmH / 110); // 1 @0, 0.5 @110, 0.35 @205
-    const steerAngle = -input.steer * spec.maxSteer * steerScale;
+    const steerAngle = input.steer * spec.maxSteer * steerScale;
 
     const nominalLoad = (spec.mass * 9.81) / 4;
 
     let slipSum = 0;
     let slipCount = 0;
 
-    for (const wheel of wheels) {
+    for (let wheelIndex = 0; wheelIndex < wheels.length; wheelIndex++) {
+      const wheel = wheels[wheelIndex];
       const cfg = wheel.cfg;
 
       // ── raycast suspension ──
@@ -241,7 +247,7 @@ export function createVehicle(
       wheel.lastSteerAngle = steerAngle;
       wheel.lastSuspensionForce = suspensionForce;
 
-      const dbg = debug.wheels[wheels.indexOf(wheel)];
+      const dbg = debug.wheels[wheelIndex];
       dbg.grounded = wheel.grounded;
       dbg.contactDist = hit ? hit.timeOfImpact : RAY_LENGTH;
       dbg.springLen = springLen;
@@ -259,6 +265,7 @@ export function createVehicle(
       const wheelRight = rotateAroundYToRef(wheelForward, -Math.PI / 2, tmpRight);
       const vFwd = dot(tmpWv, wheelForward);
       const vLat = dot(tmpWv, wheelRight);
+      wheel.spinAngle = wrapAngle(wheel.spinAngle + (vFwd / cfg.radius) * dt);
 
       // ── dynamic load transfer ──
       // Under throttle the rear axle squats and gains grip; under braking the
@@ -365,13 +372,24 @@ export function createVehicle(
 
     for (const wheel of wheels) {
       const attach = localToWorld(t, tmpQ, wheel.cfg.localPos, tmpV);
-      placeWheelMesh(wheel, attach, tmpQ, wheel.lastSpringLen, wheel.lastSteerAngle);
+      placeWheelMesh(
+        wheel,
+        attach,
+        tmpQ,
+        wheel.lastSpringLen,
+        wheel.lastSteerAngle,
+        tmpSteerQ,
+        tmpSpinQ,
+        tmpWheelQ,
+      );
     }
   }
 
   function dispose(): void {
     const ownedMats = collectOwnedVehicleMaterials(root);
-    root.dispose(false, true);
+    // Vehicle visuals mix owned materials with shared scene materials.
+    // Dispose the owned clones explicitly without invalidating the shared set.
+    root.dispose(false, false);
     shadow.dispose();
     for (const wh of wheels) wh.mesh.dispose();
     for (const mat of ownedMats) mat.dispose();
@@ -480,6 +498,10 @@ function rotateAroundYToRef(v: Vector3, angle: number, out: Vector3): Vector3 {
 
 function dot(a: Vector3, b: Vector3): number { return a.x * b.x + a.y * b.y + a.z * b.z; }
 function clamp(x: number, lo: number, hi: number): number { return x < lo ? lo : x > hi ? hi : x; }
+function wrapAngle(angle: number): number {
+  const tau = Math.PI * 2;
+  return ((angle + Math.PI) % tau + tau) % tau - Math.PI;
+}
 
 function placeWheelMesh(
   wheel: Wheel,
@@ -487,13 +509,14 @@ function placeWheelMesh(
   chassisQ: Quaternion,
   springLen: number,
   steerAngle: number,
+  steerQ: Quaternion,
+  spinQ: Quaternion,
+  wheelQ: Quaternion,
 ): void {
   wheel.mesh.position.set(attachWorld.x, attachWorld.y - springLen, attachWorld.z);
   if (!wheel.mesh.rotationQuaternion) wheel.mesh.rotationQuaternion = new Quaternion();
-  const yaw = quaternionYaw(chassisQ) + (wheel.cfg.steers ? steerAngle : 0);
-  Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, wheel.mesh.rotationQuaternion);
-}
-
-function quaternionYaw(q: Quaternion): number {
-  return Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+  Quaternion.RotationAxisToRef(Vector3.UpReadOnly, wheel.cfg.steers ? steerAngle : 0, steerQ);
+  Quaternion.RotationAxisToRef(Vector3.RightReadOnly, wheel.spinAngle, spinQ);
+  chassisQ.multiplyToRef(steerQ, wheelQ);
+  wheelQ.multiplyToRef(spinQ, wheel.mesh.rotationQuaternion);
 }

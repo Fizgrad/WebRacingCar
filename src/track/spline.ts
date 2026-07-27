@@ -63,6 +63,46 @@ export function resampleByArcLength(points: ReadonlyArray<Vec2>, step: number): 
 }
 
 /**
+ * Uniformly resample a closed loop without duplicating its first point.
+ * The effective step is adjusted slightly so the final-to-first segment has
+ * exactly the same length as every other sample interval.
+ */
+export function resampleClosedByArcLength(
+  points: ReadonlyArray<Vec2>,
+  targetStep: number,
+): Vec2[] {
+  if (points.length < 3) return points.map((p) => ({ x: p.x, z: p.z }));
+
+  const cumulative: number[] = [0];
+  for (let i = 0; i < points.length; i++) {
+    cumulative.push(cumulative[i] + distance(points[i], points[(i + 1) % points.length]));
+  }
+  const total = cumulative[cumulative.length - 1];
+  if (total < 1e-6) return points.map((p) => ({ x: p.x, z: p.z }));
+
+  const sampleCount = Math.max(3, Math.round(total / Math.max(targetStep, 1e-3)));
+  const actualStep = total / sampleCount;
+  const out: Vec2[] = [];
+  let segment = 0;
+
+  for (let sample = 0; sample < sampleCount; sample++) {
+    const arc = sample * actualStep;
+    while (segment + 1 < cumulative.length - 1 && cumulative[segment + 1] <= arc) {
+      segment += 1;
+    }
+    const a = points[segment];
+    const b = points[(segment + 1) % points.length];
+    const segmentLength = Math.max(1e-6, cumulative[segment + 1] - cumulative[segment]);
+    const t = (arc - cumulative[segment]) / segmentLength;
+    out.push({
+      x: a.x + (b.x - a.x) * t,
+      z: a.z + (b.z - a.z) * t,
+    });
+  }
+  return out;
+}
+
+/**
  * Catmull-Rom spline through `controls`. Returns ~`samplesPerSeg` interior
  * points per segment plus the endpoints. Uniform parameterization (tension=0.5
  * is the classic value baked into the formula below).
@@ -117,11 +157,50 @@ export function catmullRom(controls: ReadonlyArray<Vec2>, samplesPerSeg: number)
   return out;
 }
 
+/** Periodic Catmull-Rom interpolation for a loop, with no duplicate endpoint. */
+export function catmullRomClosed(
+  controls: ReadonlyArray<Vec2>,
+  samplesPerSeg: number,
+): Vec2[] {
+  if (controls.length < 3) return controls.map((p) => ({ x: p.x, z: p.z }));
+  const n = controls.length;
+  const samples = Math.max(1, samplesPerSeg);
+  const out: Vec2[] = [];
+  const get = (i: number): Vec2 => controls[(i % n + n) % n];
+
+  for (let i = 0; i < n; i++) {
+    const p0 = get(i - 1);
+    const p1 = get(i);
+    const p2 = get(i + 1);
+    const p3 = get(i + 2);
+    for (let s = 0; s < samples; s++) {
+      const t = s / samples;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push({
+        x: 0.5 * (
+          2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+        ),
+        z: 0.5 * (
+          2 * p1.z +
+          (-p0.z + p2.z) * t +
+          (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 +
+          (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3
+        ),
+      });
+    }
+  }
+  return out;
+}
+
 /** 2D tangent at point i along a polyline. Uses central differences. */
-export function tangentAt(points: ReadonlyArray<Vec2>, i: number): Vec2 {
+export function tangentAt(points: ReadonlyArray<Vec2>, i: number, closed = false): Vec2 {
   const n = points.length;
-  const prev = points[Math.max(0, i - 1)];
-  const next = points[Math.min(n - 1, i + 1)];
+  const prev = closed ? points[(i - 1 + n) % n] : points[Math.max(0, i - 1)];
+  const next = closed ? points[(i + 1) % n] : points[Math.min(n - 1, i + 1)];
   const dx = next.x - prev.x;
   const dz = next.z - prev.z;
   const len = Math.hypot(dx, dz) || 1;
@@ -265,6 +344,86 @@ export function roundSharpCorners(
 }
 
 /**
+ * Closed-loop counterpart to `roundSharpCorners`. Every vertex, including
+ * the seam at index 0, is treated identically and adjacent fillets consume
+ * at most 45% of their shared edge.
+ */
+export function roundSharpCornersClosed(
+  points: ReadonlyArray<Vec2>,
+  minRadius: number,
+  minAngleDeg: number,
+  arcSamples = 8,
+): Vec2[] {
+  if (points.length < 3) return points.map((p) => ({ x: p.x, z: p.z }));
+  const minAngle = (minAngleDeg * Math.PI) / 180;
+  const n = points.length;
+  const out: Vec2[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n];
+    const curr = points[i];
+    const next = points[(i + 1) % n];
+
+    let ax = prev.x - curr.x, az = prev.z - curr.z;
+    let bx = next.x - curr.x, bz = next.z - curr.z;
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    if (la < 1e-4 || lb < 1e-4) {
+      out.push({ x: curr.x, z: curr.z });
+      continue;
+    }
+    ax /= la; az /= la; bx /= lb; bz /= lb;
+
+    const cosTheta = Math.max(-1, Math.min(1, ax * bx + az * bz));
+    const theta = Math.acos(cosTheta);
+    if (theta >= Math.PI - minAngle) {
+      out.push({ x: curr.x, z: curr.z });
+      continue;
+    }
+
+    const tanHalf = Math.tan(theta / 2);
+    if (tanHalf < 1e-4) {
+      out.push({ x: curr.x, z: curr.z });
+      continue;
+    }
+    const cut = Math.min(minRadius / tanHalf, la * 0.45, lb * 0.45);
+    if (cut < 1e-3) {
+      out.push({ x: curr.x, z: curr.z });
+      continue;
+    }
+
+    const radius = cut * tanHalf;
+    const ta = { x: curr.x + ax * cut, z: curr.z + az * cut };
+    const tb = { x: curr.x + bx * cut, z: curr.z + bz * cut };
+    const bisX = ax + bx, bisZ = az + bz;
+    const bisLen = Math.hypot(bisX, bisZ);
+    if (bisLen < 1e-4) {
+      out.push({ x: curr.x, z: curr.z });
+      continue;
+    }
+
+    const distCenter = radius / Math.sin(theta / 2);
+    const cx = curr.x + (bisX / bisLen) * distCenter;
+    const cz = curr.z + (bisZ / bisLen) * distCenter;
+    const a0 = Math.atan2(ta.z - cz, ta.x - cx);
+    const a1 = Math.atan2(tb.z - cz, tb.x - cx);
+    let delta = a1 - a0;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+
+    out.push(ta);
+    for (let s = 1; s < arcSamples; s++) {
+      const angle = a0 + delta * (s / arcSamples);
+      out.push({
+        x: cx + Math.cos(angle) * radius,
+        z: cz + Math.sin(angle) * radius,
+      });
+    }
+    out.push(tb);
+  }
+  return out;
+}
+
+/**
  * Single-pass Laplacian smoothing: each interior point is moved toward the
  * midpoint of its neighbors by `lambda`. Repeat for `iters` iterations.
  * Endpoints are pinned so the player's drawn start/end aren't lost.
@@ -273,15 +432,18 @@ export function laplacianSmooth(
   points: ReadonlyArray<Vec2>,
   lambda: number,
   iters: number,
+  closed = false,
 ): Vec2[] {
   if (points.length < 3) return points.map((p) => ({ x: p.x, z: p.z }));
   let cur: Vec2[] = points.map((p) => ({ x: p.x, z: p.z }));
   for (let it = 0; it < iters; it++) {
-    const next: Vec2[] = [cur[0]];
-    for (let i = 1; i < cur.length - 1; i++) {
-      const a = cur[i - 1];
+    const next: Vec2[] = closed ? [] : [cur[0]];
+    const start = closed ? 0 : 1;
+    const end = closed ? cur.length : cur.length - 1;
+    for (let i = start; i < end; i++) {
+      const a = cur[(i - 1 + cur.length) % cur.length];
       const b = cur[i];
-      const c = cur[i + 1];
+      const c = cur[(i + 1) % cur.length];
       const mx = 0.5 * (a.x + c.x);
       const mz = 0.5 * (a.z + c.z);
       next.push({
@@ -289,7 +451,7 @@ export function laplacianSmooth(
         z: b.z + (mz - b.z) * lambda,
       });
     }
-    next.push(cur[cur.length - 1]);
+    if (!closed) next.push(cur[cur.length - 1]);
     cur = next;
   }
   return cur;
@@ -320,9 +482,9 @@ export function adaptiveSmooth(
       const la = Math.hypot(ax, az) || 1;
       const lb = Math.hypot(bx, bz) || 1;
       const cos = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
-      // Curvature weight: 0 when straight (cos = -1), 1 when 90° (cos = 0),
-      // up to ~2 at hairpins (cos = 1, which means a → b → a folded back).
-      const curv = (1 - cos) * 0.5; // in [0, 1]
+      // Curvature weight: 0 when straight (cos = -1), 0.5 at 90°, and 1
+      // at a folded-back hairpin (cos = 1).
+      const curv = (1 + cos) * 0.5; // in [0, 1]
       const lambda = Math.min(0.9, baseLambda + curv * 0.7);
       const mx = 0.5 * (a.x + c.x);
       const mz = 0.5 * (a.z + c.z);

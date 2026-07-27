@@ -5,7 +5,7 @@ import {
   TransformNode,
   Vector3,
   Mesh,
-} from "@babylonjs/core";
+} from "../babylon";
 import { palette } from "./palette";
 
 /**

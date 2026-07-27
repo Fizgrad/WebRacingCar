@@ -4,7 +4,7 @@ import {
   MeshBuilder,
   Scene,
   StandardMaterial,
-} from "@babylonjs/core";
+} from "../babylon";
 import type { Vec2 } from "../track/spline";
 
 interface GhostSample {
@@ -24,6 +24,9 @@ export interface RaceSnapshot {
 }
 
 export class RaceTimer {
+  private static readonly CHECKPOINT_RADIUS = 12;
+  private static readonly GHOST_SAMPLE_INTERVAL_MS = 50;
+
   private readonly enabled: boolean;
   private readonly checkpointIndices: number[];
   private nextCheckpoint = 1;
@@ -34,6 +37,7 @@ export class RaceTimer {
   private bestSamples: GhostSample[] = [];
   private ghost: Mesh | null = null;
   private ghostMat: StandardMaterial | null = null;
+  private previousStartSide: number | null = null;
 
   constructor(private scene: Scene, private centerline: ReadonlyArray<Vec2>, closed: boolean) {
     this.enabled = closed && centerline.length >= 32;
@@ -45,21 +49,52 @@ export class RaceTimer {
 
   update(car: { x: number; z: number; yaw: number }, dt: number): void {
     if (!this.enabled) return;
-    this.lapTimeMs += dt * 1000;
-    this.currentSamples.push({ t: this.lapTimeMs, x: car.x, z: car.z, yaw: car.yaw });
-
-    const nearest = nearestIndex(car.x, car.z, this.centerline);
-    const target = this.checkpointIndices[this.nextCheckpoint];
-    if (cyclicIndexDistance(nearest, target, this.centerline.length) < 16) {
-      this.nextCheckpoint += 1;
-      if (this.nextCheckpoint >= this.checkpointIndices.length) this.nextCheckpoint = 0;
+    this.lapTimeMs += Math.max(0, dt) * 1000;
+    const lastSample = this.currentSamples[this.currentSamples.length - 1];
+    if (!lastSample || this.lapTimeMs - lastSample.t >= RaceTimer.GHOST_SAMPLE_INTERVAL_MS) {
+      this.currentSamples.push({ t: this.lapTimeMs, x: car.x, z: car.z, yaw: car.yaw });
     }
 
-    if (this.nextCheckpoint === 0 && cyclicIndexDistance(nearest, 0, this.centerline.length) < 16 && this.lapTimeMs > 8000) {
+    const wasWaitingForFinish = this.nextCheckpoint === 0;
+    if (!wasWaitingForFinish) {
+      const target = this.centerline[this.checkpointIndices[this.nextCheckpoint]];
+      const dx = car.x - target.x;
+      const dz = car.z - target.z;
+      const radius = RaceTimer.CHECKPOINT_RADIUS;
+      if (dx * dx + dz * dz <= radius * radius) {
+        this.nextCheckpoint += 1;
+        if (this.nextCheckpoint >= this.checkpointIndices.length) this.nextCheckpoint = 0;
+      }
+    }
+
+    const start = this.centerline[0];
+    const next = this.centerline[1];
+    const tx = next.x - start.x;
+    const tz = next.z - start.z;
+    const tangentLength = Math.hypot(tx, tz) || 1;
+    const startSide = ((car.x - start.x) * tx + (car.z - start.z) * tz) / tangentLength;
+    if (
+      wasWaitingForFinish &&
+      this.previousStartSide != null &&
+      this.previousStartSide < 0 &&
+      startSide >= 0 &&
+      this.lapTimeMs > 8000
+    ) {
       this.finishLap();
     }
+    this.previousStartSide = startSide;
 
     this.updateGhost();
+  }
+
+  /** Restart the current attempt while preserving the completed-lap best. */
+  resetLap(): void {
+    if (!this.enabled) return;
+    this.nextCheckpoint = 1;
+    this.lapTimeMs = 0;
+    this.currentSamples = [];
+    this.previousStartSide = null;
+    if (this.ghost) this.ghost.isVisible = false;
   }
 
   snapshot(): RaceSnapshot {
@@ -107,8 +142,7 @@ export class RaceTimer {
       return;
     }
     const t = this.lapTimeMs;
-    let i = 1;
-    while (i < this.bestSamples.length && this.bestSamples[i].t < t) i += 1;
+    const i = lowerBoundSample(this.bestSamples, t);
     const a = this.bestSamples[Math.max(0, i - 1)];
     const b = this.bestSamples[Math.min(this.bestSamples.length - 1, i)];
     const span = Math.max(1, b.t - a.t);
@@ -122,6 +156,17 @@ export class RaceTimer {
   }
 }
 
+function lowerBoundSample(samples: ReadonlyArray<GhostSample>, t: number): number {
+  let lo = 0;
+  let hi = samples.length;
+  while (lo < hi) {
+    const mid = lo + ((hi - lo) >> 1);
+    if (samples[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return Math.min(samples.length - 1, lo);
+}
+
 export function formatLap(ms: number | null): string {
   if (ms == null) return "--:--.---";
   const total = Math.max(0, Math.floor(ms));
@@ -131,30 +176,9 @@ export function formatLap(ms: number | null): string {
   return `${minutes}:${seconds.toString().padStart(2, "0")}.${millis.toString().padStart(3, "0")}`;
 }
 
-function nearestIndex(x: number, z: number, line: ReadonlyArray<Vec2>): number {
-  let best = 0;
-  let bestD = Infinity;
-  for (let i = 0; i < line.length; i++) {
-    const dx = line[i].x - x;
-    const dz = line[i].z - z;
-    const d = dx * dx + dz * dz;
-    if (d < bestD) {
-      bestD = d;
-      best = i;
-    }
-  }
-  return best;
-}
-
-function cyclicIndexDistance(a: number, b: number, n: number): number {
-  const d = Math.abs(a - b);
-  return Math.min(d, n - d);
-}
-
 function lerpAngle(a: number, b: number, t: number): number {
   let d = b - a;
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 }
-
