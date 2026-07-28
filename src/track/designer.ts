@@ -11,6 +11,10 @@ import {
   LinesMesh,
   TransformNode,
 } from "../babylon";
+// Babylon's modular build wires Scene.createPickingRay at module evaluation
+// time. Without this side-effect import the editor renders, but every canvas
+// click throws and no control point can be created.
+import "@babylonjs/core/Culling/ray";
 import {
   catmullRom,
   catmullRomClosed,
@@ -75,6 +79,8 @@ export class TrackDesigner {
     cam.upperRadiusLimit = 600;
     cam.panningSensibility = 0;
     cam.inputs.removeByType("ArcRotateCameraPointersInput");
+    cam.inputs.removeByType("ArcRotateCameraKeyboardMoveInput");
+    cam.attachControl(this.canvas, true);
     this.camera = cam;
     this.scene.activeCamera = cam;
 
