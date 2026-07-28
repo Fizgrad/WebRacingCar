@@ -90,6 +90,9 @@
         top: 50%;
         transform: translateY(-50%);
         width: 220px;
+        max-height: calc(100dvh - 24px);
+        overflow-y: auto;
+        box-sizing: border-box;
         background: rgba(255,255,255,0.92);
         color: #1f2933;
         padding: 14px;
@@ -117,6 +120,11 @@
         left: 50%;
         top: 50%;
         transform: translate(-50%, -50%);
+        box-sizing: border-box;
+        max-height: calc(100dvh - 24px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
         background: rgba(255, 255, 255, 0.95);
         color: #1f2933;
         padding: 24px 28px;
@@ -181,98 +189,148 @@
 
       /* ── mobile touch controls ─────────────────────────────────────── */
       #mobileControls {
+        --steer-size: clamp(62px, 11vw, 84px);
+        --pedal-size: clamp(68px, 14vw, 104px);
         position: fixed;
         inset: 0;
         pointer-events: none;
         display: none;
       }
       #mobileControls.visible { display: block; }
-      #mobileControls .pedal {
-        position: absolute;
-        bottom: max(24px, env(safe-area-inset-bottom));
-        width: 22vw;
-        max-width: 140px;
-        min-width: 90px;
-        aspect-ratio: 1 / 1;
-        border-radius: 50%;
-        border: none;
-        font: 600 16px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: #fff;
-        text-align: center;
+      #mobileControls .driveOnly { display: none; }
+      #mobileControls.driving .steeringCluster,
+      #mobileControls.driving .pedalCluster,
+      #mobileControls.driving .mobileTopBar { display: flex; }
+      #mobileControls button {
+        border: 1px solid rgba(255, 255, 255, 0.6);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         pointer-events: auto;
         user-select: none;
         -webkit-user-select: none;
         -webkit-tap-highlight-color: transparent;
         touch-action: none;
-        opacity: 0.78;
-        box-shadow: 0 6px 18px rgba(20, 30, 40, 0.25);
-        transition: transform 80ms ease, opacity 80ms ease;
+        box-shadow: 0 5px 16px rgba(20, 30, 40, 0.24);
+        transition: transform 80ms ease, opacity 80ms ease, background 120ms ease;
       }
-      #mobileControls .pedal.pressed {
-        transform: scale(0.94);
+      #mobileControls button:disabled { opacity: 0.45; }
+      #mobileControls button.pressed {
+        transform: scale(0.93);
         opacity: 1;
       }
+      #mobileControls .steeringCluster {
+        position: absolute;
+        left: max(16px, env(safe-area-inset-left));
+        bottom: max(18px, env(safe-area-inset-bottom));
+        flex-direction: column;
+        gap: 8px;
+        z-index: 4;
+      }
+      #mobileControls .steeringRow { display: flex; }
+      #mobileControls .steeringRow,
+      #mobileControls .pedalCluster { gap: 10px; }
+      #mobileControls .steerBtn {
+        width: var(--steer-size);
+        height: var(--steer-size);
+        border-radius: 22px;
+        background: rgba(31, 41, 51, 0.76);
+        color: #fff;
+        font-size: 25px;
+      }
+      #mobileControls .handbrakeBtn {
+        min-height: 38px;
+        border-radius: 999px;
+        background: rgba(31, 41, 51, 0.76);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+      }
+      #mobileControls .pedalCluster {
+        position: absolute;
+        right: max(16px, env(safe-area-inset-right));
+        bottom: max(18px, env(safe-area-inset-bottom));
+        align-items: flex-end;
+        z-index: 4;
+      }
+      #mobileControls .pedal {
+        width: var(--pedal-size);
+        height: var(--pedal-size);
+        border-radius: 50%;
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.15;
+        opacity: 0.82;
+      }
       #mobileControls .pedal.throttle {
-        right: max(20px, env(safe-area-inset-right));
         background: #2ea36a;
       }
       #mobileControls .pedal.brake {
-        left: max(20px, env(safe-area-inset-left));
         background: #c14545;
       }
-      #mobileControls .menuBtn {
+      #mobileControls .mobileTopBar {
         position: absolute;
-        top: max(12px, env(safe-area-inset-top));
-        right: max(12px, env(safe-area-inset-right));
-        padding: 8px 14px;
+        left: 50%;
+        top: max(10px, env(safe-area-inset-top));
+        transform: translateX(-50%);
+        gap: 7px;
+        z-index: 4;
+      }
+      #mobileControls .utilityBtn {
+        min-height: 38px;
+        padding: 7px 11px;
         background: rgba(255, 255, 255, 0.85);
         color: #1f2933;
         border: 1px solid #d5dae0;
         border-radius: 8px;
-        font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace;
-        pointer-events: auto;
-        -webkit-tap-highlight-color: transparent;
+        font-size: 11px;
+        font-weight: 700;
       }
-
-      /* iOS permission gate, shown once at startup on motion-capable browsers. */
-      #motionGate {
-        position: fixed;
-        inset: 0;
-        background: rgba(20, 26, 33, 0.55);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        z-index: 10;
-      }
-      #motionGate.visible { display: flex; }
-      #motionGate .card {
-        background: #fff;
-        color: #1f2933;
-        padding: 22px 26px;
-        border-radius: 12px;
-        max-width: 320px;
-        text-align: center;
-        font-size: 14px;
-        line-height: 1.5;
-        box-shadow: 0 12px 32px rgba(20, 30, 40, 0.25);
-      }
-      #motionGate button {
-        margin-top: 14px;
-        padding: 10px 18px;
+      #mobileControls .utilityBtn.active {
         background: #2f6df0;
         color: #fff;
-        border: none;
-        border-radius: 8px;
-        font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace;
+        border-color: #2f6df0;
       }
 
-      /* Compact HUD on narrow screens. */
-      @media (max-width: 720px) {
+      /* Compact overlays on phones in either portrait or landscape. */
+      @media (max-width: 720px), (max-height: 520px) {
         #hud { font-size: 11px; opacity: 0.7; }
-        #menu { max-width: 92vw; padding: 18px 18px; font-size: 13px; }
-        #menu .carOpt { gap: 10px; min-height: 92px; }
-        #menu .carPreviewCanvas { width: 110px; height: 72px; flex-basis: 110px; }
+        #menu {
+          width: min(460px, 92vw);
+          max-height: calc(100dvh - 20px);
+          padding: 16px;
+          font-size: 12px;
+        }
+        #menu .opt { margin: 6px 0; padding: 10px 12px; }
+        #menu .carOpt { gap: 10px; min-height: 82px; }
+        #menu .carPreviewCanvas { width: 105px; height: 66px; flex-basis: 105px; }
         #designHint { max-width: 92vw; font-size: 13px; }
+        .minimap {
+          width: 132px !important;
+          height: 132px !important;
+          top: max(8px, env(safe-area-inset-top)) !important;
+          right: max(8px, env(safe-area-inset-right)) !important;
+        }
+      }
+      @media (max-height: 420px) {
+        #designHint { display: none !important; }
+        #designPanel {
+          right: max(8px, env(safe-area-inset-right));
+          width: min(210px, 40vw);
+          max-height: calc(100dvh - 16px);
+          padding: 10px;
+          font-size: 11px;
+        }
+        #designPanel label { margin-top: 6px; }
+        #designPanel button { margin-top: 6px; padding: 7px 9px; }
+      }
+      @media (orientation: portrait) and (max-width: 720px) {
+        #mobileControls .mobileTopBar {
+          left: auto;
+          right: max(8px, env(safe-area-inset-right));
+          top: calc(max(8px, env(safe-area-inset-top)) + 140px);
+          transform: none;
+        }
       }
     </style>
   </head>
@@ -310,15 +368,21 @@
       </div>
       <div id="menu"></div>
       <div id="mobileControls">
-        <button id="btnBrake" class="pedal brake" aria-label="Brake and reverse">BRAKE / REV</button>
-        <button id="btnThrottle" class="pedal throttle" aria-label="Throttle">GAS</button>
-        <button id="btnMenu" class="menuBtn" aria-label="Menu">MENU</button>
-      </div>
-      <div id="motionGate">
-        <div class="card">
-          <strong>Tilt to steer</strong>
-          <p>Hold your phone in landscape and tilt left/right to steer. We need your permission to read the device's tilt sensors.</p>
-          <button id="motionGateBtn">Enable tilt steering</button>
+        <div class="steeringCluster driveOnly">
+          <button id="btnHandbrake" class="handbrakeBtn" aria-label="Handbrake" aria-pressed="false">DRIFT</button>
+          <div class="steeringRow">
+            <button id="btnSteerLeft" class="steerBtn" aria-label="Steer left" aria-pressed="false">◀</button>
+            <button id="btnSteerRight" class="steerBtn" aria-label="Steer right" aria-pressed="false">▶</button>
+          </div>
+        </div>
+        <div class="pedalCluster driveOnly">
+          <button id="btnBrake" class="pedal brake" aria-label="Brake and reverse" aria-pressed="false">BRAKE<br />REV</button>
+          <button id="btnThrottle" class="pedal throttle" aria-label="Throttle" aria-pressed="false">GAS</button>
+        </div>
+        <div class="mobileTopBar driveOnly">
+          <button id="btnTilt" class="utilityBtn" aria-label="Enable tilt steering" aria-pressed="false">TILT</button>
+          <button id="btnReset" class="utilityBtn" aria-label="Reset car">RESET</button>
+          <button id="btnMenu" class="utilityBtn" aria-label="Menu">MENU</button>
         </div>
       </div>
     </div>

@@ -20,6 +20,14 @@ export interface MobileBindings {
   bindThrottle(el: HTMLElement): void;
   /** Bind a DOM element as the brake pedal. */
   bindBrake(el: HTMLElement): void;
+  /** Bind a DOM element as the left steering control. */
+  bindSteerLeft(el: HTMLElement): void;
+  /** Bind a DOM element as the right steering control. */
+  bindSteerRight(el: HTMLElement): void;
+  /** Bind a DOM element as the handbrake control. */
+  bindHandbrake(el: HTMLElement): void;
+  /** Release every held touch control when leaving drive mode. */
+  releaseTouchControls(): void;
   /** Request DeviceOrientation permission (iOS) and start tilt steering. */
   requestMotion(): Promise<boolean>;
   /** True once tilt steering is actively receiving data. */
@@ -69,7 +77,11 @@ export class Input implements MobileBindings {
   // Touch button hold states.
   private touchThrottle = 0;
   private touchBrake = 0;
+  private touchSteerLeft = 0;
+  private touchSteerRight = 0;
+  private touchHandbrake = 0;
   private cleanupFns: Array<() => void> = [];
+  private clearTouchFns: Array<() => void> = [];
 
   // Tilt steering.
   private tiltActive = false;
@@ -93,8 +105,9 @@ export class Input implements MobileBindings {
   };
   private clear = () => {
     this.keys.clear();
-    this.touchThrottle = 0;
-    this.touchBrake = 0;
+    this.releaseTouchControls();
+    this.steerSmoothed = 0;
+    this.state.steer = 0;
   };
 
   // ── touch pedals ────────────────────────────────────────────────────────
@@ -105,32 +118,60 @@ export class Input implements MobileBindings {
   bindBrake(el: HTMLElement): void {
     this.bindHoldButton(el, (v) => { this.touchBrake = v; });
   }
+  bindSteerLeft(el: HTMLElement): void {
+    this.bindHoldButton(el, (v) => { this.touchSteerLeft = v; });
+  }
+  bindSteerRight(el: HTMLElement): void {
+    this.bindHoldButton(el, (v) => { this.touchSteerRight = v; });
+  }
+  bindHandbrake(el: HTMLElement): void {
+    this.bindHoldButton(el, (v) => { this.touchHandbrake = v; });
+  }
+
+  releaseTouchControls(): void {
+    for (const clearTouch of this.clearTouchFns) clearTouch();
+  }
 
   private bindHoldButton(el: HTMLElement, set: (v: number) => void): void {
-    const press = (e: Event) => {
-      e.preventDefault();
-      set(1);
-      el.classList.add("pressed");
+    const pointers = new Set<number>();
+    const update = () => {
+      const held = pointers.size > 0;
+      set(held ? 1 : 0);
+      el.classList.toggle("pressed", held);
+      el.setAttribute("aria-pressed", held ? "true" : "false");
     };
-    const release = (e: Event) => {
+    const press = (e: PointerEvent) => {
       e.preventDefault();
-      set(0);
-      el.classList.remove("pressed");
+      pointers.add(e.pointerId);
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* Pointer capture is an enhancement; held state still works without it. */
+      }
+      update();
     };
-    const preventTouch = (e: TouchEvent) => e.preventDefault();
+    const release = (e: PointerEvent) => {
+      e.preventDefault();
+      if (!pointers.delete(e.pointerId)) return;
+      update();
+    };
+    const clearTouch = () => {
+      pointers.clear();
+      update();
+    };
     const preventContext = (e: Event) => e.preventDefault();
     el.addEventListener("pointerdown", press);
     el.addEventListener("pointerup", release);
     el.addEventListener("pointercancel", release);
-    el.addEventListener("pointerleave", release);
-    el.addEventListener("touchstart", preventTouch, { passive: false });
+    el.addEventListener("lostpointercapture", release);
     el.addEventListener("contextmenu", preventContext);
+    this.clearTouchFns.push(clearTouch);
     this.cleanupFns.push(() => {
+      clearTouch();
       el.removeEventListener("pointerdown", press);
       el.removeEventListener("pointerup", release);
       el.removeEventListener("pointercancel", release);
-      el.removeEventListener("pointerleave", release);
-      el.removeEventListener("touchstart", preventTouch);
+      el.removeEventListener("lostpointercapture", release);
       el.removeEventListener("contextmenu", preventContext);
     });
   }
@@ -182,10 +223,12 @@ export class Input implements MobileBindings {
     this.state.throttle = Math.max(up ? 1 : 0, this.touchThrottle);
     this.state.brake = Math.max(down ? 1 : 0, this.touchBrake);
 
-    // Steering target: keyboard if any arrow key held, otherwise tilt.
+    // Steering target: keyboard, then touch buttons, then optional tilt.
     let target: number;
     if (left || right) {
       target = (left ? -1 : 0) + (right ? 1 : 0);
+    } else if (this.touchSteerLeft || this.touchSteerRight) {
+      target = -this.touchSteerLeft + this.touchSteerRight;
     } else if (this.tiltActive) {
       target = this.tiltSteer;
     } else {
@@ -197,7 +240,7 @@ export class Input implements MobileBindings {
     this.steerSmoothed += (target - this.steerSmoothed) * Math.min(1, rate * dt);
     this.state.steer = this.steerSmoothed;
 
-    this.state.handbrake = this.keys.has("Space");
+    this.state.handbrake = this.keys.has("Space") || this.touchHandbrake > 0;
   }
 
   consumeReset(): boolean {
@@ -217,5 +260,6 @@ export class Input implements MobileBindings {
     window.removeEventListener("deviceorientation", this.onOrientation, true);
     for (const fn of this.cleanupFns) fn();
     this.cleanupFns = [];
+    this.clearTouchFns = [];
   }
 }

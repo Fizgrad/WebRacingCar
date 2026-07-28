@@ -31,6 +31,7 @@ export class Minimap {
   constructor(container: HTMLElement) {
     const dpr = window.devicePixelRatio || 1;
     this.canvas = document.createElement("canvas");
+    this.canvas.className = "minimap";
     this.canvas.width = this.size * dpr;
     this.canvas.height = this.size * dpr;
     this.canvas.style.position = "fixed";

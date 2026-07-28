@@ -64,17 +64,28 @@ const hasMotion = typeof DeviceOrientationEvent !== "undefined";
 
 const btnThrottle = document.getElementById("btnThrottle");
 const btnBrake = document.getElementById("btnBrake");
+const btnSteerLeft = document.getElementById("btnSteerLeft");
+const btnSteerRight = document.getElementById("btnSteerRight");
+const btnHandbrake = document.getElementById("btnHandbrake");
+const btnReset = document.getElementById("btnReset");
+const btnTilt = document.getElementById("btnTilt");
 const btnMenu = document.getElementById("btnMenu");
 const mobileControls = document.getElementById("mobileControls");
-const motionGate = document.getElementById("motionGate");
-const motionGateBtn = document.getElementById("motionGateBtn");
 
 const onMobileMenuClick = (): void => {
   if (mode === "drive") showMenu();
 };
-const onMotionGateClick = async (): Promise<void> => {
-  await input.requestMotion();
-  motionGate?.classList.remove("visible");
+const onMobileResetClick = (): void => {
+  if (mode === "drive") input.triggerReset();
+};
+const onMobileTiltClick = async (): Promise<void> => {
+  if (!btnTilt) return;
+  (btnTilt as HTMLButtonElement).disabled = true;
+  const enabled = await input.requestMotion();
+  (btnTilt as HTMLButtonElement).disabled = false;
+  btnTilt.classList.toggle("active", enabled);
+  btnTilt.setAttribute("aria-pressed", enabled ? "true" : "false");
+  btnTilt.textContent = enabled ? "TILT ON" : "TILT N/A";
 };
 
 if (isTouchDevice && mobileControls) {
@@ -82,12 +93,15 @@ if (isTouchDevice && mobileControls) {
 
   if (btnThrottle) input.bindThrottle(btnThrottle);
   if (btnBrake) input.bindBrake(btnBrake);
+  if (btnSteerLeft) input.bindSteerLeft(btnSteerLeft);
+  if (btnSteerRight) input.bindSteerRight(btnSteerRight);
+  if (btnHandbrake) input.bindHandbrake(btnHandbrake);
 
   if (btnMenu) btnMenu.addEventListener("click", onMobileMenuClick);
-
-  if (hasMotion && motionGate && motionGateBtn) {
-    motionGate.classList.add("visible");
-    motionGateBtn.addEventListener("click", onMotionGateClick, { once: true });
+  if (btnReset) btnReset.addEventListener("click", onMobileResetClick);
+  if (btnTilt) {
+    (btnTilt as HTMLElement).hidden = !hasMotion;
+    if (hasMotion) btnTilt.addEventListener("click", onMobileTiltClick);
   }
 }
 
@@ -189,19 +203,16 @@ function showMenu(): void {
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
   minimap.hide();
-  setMobilePedalsVisible(false);
+  setMobileDrivingControlsVisible(false);
   menuStep = "car";
   renderMenu();
   menuEl!.classList.add("visible");
 }
 
-function setMobilePedalsVisible(v: boolean): void {
-  // The container itself stays visible on touch devices (so MENU button works),
-  // but we hide the pedals when not actively driving.
+function setMobileDrivingControlsVisible(v: boolean): void {
   if (!isTouchDevice) return;
-  if (btnThrottle) (btnThrottle as HTMLElement).style.display = v ? "" : "none";
-  if (btnBrake) (btnBrake as HTMLElement).style.display = v ? "" : "none";
-  if (btnMenu) (btnMenu as HTMLElement).style.display = v ? "" : "none";
+  mobileControls?.classList.toggle("driving", v);
+  if (!v) input.releaseTouchControls();
 }
 
 // ── design mode (custom drawing) ──────────────────────────────────────────
@@ -222,7 +233,7 @@ function enterDesignMode(): void {
   designPanel?.classList.add("visible");
   updateDesignStats();
   minimap.hide();
-  setMobilePedalsVisible(false);
+  setMobileDrivingControlsVisible(false);
   menuEl!.classList.remove("visible");
 }
 
@@ -252,7 +263,7 @@ function startDrive(built: BuiltTrack): void {
   menuEl!.classList.remove("visible");
   minimap.setCenterline(built.centerline, built.closed);
   minimap.show();
-  setMobilePedalsVisible(true);
+  setMobileDrivingControlsVisible(true);
 }
 
 function enterDriveModeFromDesigner(): void {
@@ -293,7 +304,7 @@ function enterDriveModeEndless(): void {
   menuEl!.classList.remove("visible");
   minimap.setCenterline(endless.centerline);
   minimap.show();
-  setMobilePedalsVisible(true);
+  setMobileDrivingControlsVisible(true);
 }
 
 // ── input wiring ──────────────────────────────────────────────────────────
@@ -430,9 +441,18 @@ ctx.engine.runRenderLoop(() => {
         `Esc                    back to menu`;
     } else if (vehicle) {
       const speed = vehicle.speedKmh().toFixed(0).padStart(3, " ");
-      const mobileHud = isTouchDevice
-        ? `Tilt       steer\nPedals     gas / brake-reverse\n`
-        : `WASD / Arrows  drive\n`;
+      const portraitTouch = isTouchDevice && window.innerHeight > window.innerWidth;
+      const controlsHud = isTouchDevice
+        ? portraitTouch
+          ? ""
+          : `Touch      steer / gas / brake-reverse\n` +
+            `DRIFT      handbrake\n` +
+            `RESET      reset to start\n` +
+            `MENU       back to menu`
+        : `WASD / Arrows  drive\n` +
+          `Space          handbrake\n` +
+          `R              reset to start\n` +
+          `T              back to menu`;
       const race = raceTimer?.snapshot();
       const raceHud = race?.enabled
         ? `LAP ${race.lap}  CP ${race.checkpoint}/${race.checkpointCount}\nTIME ${formatLap(race.currentLapMs)}\nBEST ${formatLap(race.bestLapMs)}\n`
@@ -440,10 +460,7 @@ ctx.engine.runRenderLoop(() => {
       hud.textContent =
         `SPEED ${speed} km/h\n` +
         raceHud +
-        mobileHud +
-        `Space          handbrake\n` +
-        `R              reset to start\n` +
-        `T              back to menu`;
+        controlsHud;
     }
   }
 });
@@ -456,7 +473,8 @@ if (import.meta.hot) {
     window.removeEventListener("resize", onResize);
     window.removeEventListener("pointerdown", onFirstPointerDown);
     btnMenu?.removeEventListener("click", onMobileMenuClick);
-    motionGateBtn?.removeEventListener("click", onMotionGateClick);
+    btnReset?.removeEventListener("click", onMobileResetClick);
+    btnTilt?.removeEventListener("click", onMobileTiltClick);
     curveSlider?.removeEventListener("input", onCurveInput);
     segmentMode?.removeEventListener("change", onSegmentModeChange);
     closedTrackToggle?.removeEventListener("change", onClosedTrackChange);
