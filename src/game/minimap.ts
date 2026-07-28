@@ -190,7 +190,9 @@ export function worldDeltaToHeadingUpRight(
   sinYaw: number,
   cosYaw: number,
 ): number {
-  return dx * cosYaw - dz * sinYaw;
+  // Right-handed world with +Z vehicle-forward: the driver's right basis is
+  // (-cos(yaw), 0, sin(yaw)), not +X at yaw zero.
+  return -dx * cosYaw + dz * sinYaw;
 }
 
 export function worldDeltaToHeadingUpForward(

@@ -61,7 +61,7 @@ npm run typecheck && npm run lint && npm run build
 ### Desktop
 
 - `W` / `ArrowUp`: throttle
-- `S` / `ArrowDown`: brake
+- `S` / `ArrowDown`: brake, then reverse once stopped
 - `A/D` / `ArrowLeft/ArrowRight`: steer
 - `Space`: handbrake
 - `R`: reset to start
@@ -73,7 +73,7 @@ npm run typecheck && npm run lint && npm run build
 
 - Tilt phone left/right to steer
 - Right button: gas
-- Left button: brake
+- Left button: brake / reverse
 - Top-right button: menu
 
 For Android/Samsung device orientation, test through a secure context. `http://<LAN-IP>:5173` may block motion sensors in Chrome. Use HTTPS, localhost tunneling, or a trusted local setup.

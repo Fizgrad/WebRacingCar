@@ -11,13 +11,18 @@ import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
 import type { InputState } from "../game/input";
 import type { CarSpec } from "./cars";
+import {
+  resolveLongitudinalCommands,
+  steeringAngleForInput,
+} from "./controlLogic";
 
 /**
  * Generic vehicle: chassis rigid body + 4 raycast wheels with a Pacejka-lite
  * tire model. Behaviour is fully driven by the `CarSpec` argument so adding
  * new cars is a data change.
  *
- * Right-handed: +Y up, +Z forward, +X right. Meters / kg / seconds / radians.
+ * Right-handed: +Y up and +Z forward, which means the driver's right is -X.
+ * Meters / kg / seconds / radians.
  */
 
 interface WheelConfig {
@@ -43,6 +48,8 @@ export interface Vehicle {
   body: RAPIER.RigidBody;
   root: TransformNode;
   speedKmh(): number;
+  /** Current forward/reverse engine command, used by procedural audio. */
+  driveLoad(): number;
   /** Average lateral tyre slip 0–1 across all 4 wheels (for audio cues). */
   tireSlip: number;
   reset(position: Vector3, yaw: number): void;
@@ -150,6 +157,7 @@ export function createVehicle(
   // Smoothed throttle/brake so taps don't jolt the body.
   let throttleSmoothed = 0;
   let brakeSmoothed = 0;
+  let currentDriveLoad = 0;
 
   function speedKmh(): number {
     const v = body.linvel();
@@ -165,6 +173,7 @@ export function createVehicle(
     setYaw(body, yaw);
     throttleSmoothed = 0;
     brakeSmoothed = 0;
+    currentDriveLoad = 0;
     for (const wheel of wheels) wheel.spinAngle = 0;
   }
 
@@ -182,6 +191,7 @@ export function createVehicle(
     const linvel = body.linvel();
     const angvel = body.angvel();
     const speed = Math.hypot(linvel.x, linvel.z); // m/s, planar
+    const signedForwardSpeed = linvel.x * forward.x + linvel.z * forward.z;
 
     // ── input smoothing ──
     // Throttle ramps in over ~150ms, brake over ~80ms. Releasing returns
@@ -190,6 +200,12 @@ export function createVehicle(
     throttleSmoothed += (input.throttle - throttleSmoothed) * Math.min(1, thRate * dt);
     const brRate = input.brake > brakeSmoothed ? 22 : 22;
     brakeSmoothed += (input.brake - brakeSmoothed) * Math.min(1, brRate * dt);
+    const longitudinal = resolveLongitudinalCommands(
+      throttleSmoothed,
+      brakeSmoothed,
+      signedForwardSpeed,
+    );
+    currentDriveLoad = Math.max(longitudinal.forwardDrive, longitudinal.reverseDrive);
 
     // ── speed-sensitive steering ──
     // At 0 km/h the driver gets full lock. At 200 km/h they get ~35% of it.
@@ -197,7 +213,7 @@ export function createVehicle(
     // car snaps into a spin the instant you nudge the wheel above 80 km/h.
     const speedKmH = speed * 3.6;
     const steerScale = 1 / (1 + speedKmH / 110); // 1 @0, 0.5 @110, 0.35 @205
-    const steerAngle = input.steer * spec.maxSteer * steerScale;
+    const steerAngle = steeringAngleForInput(input.steer, spec.maxSteer, steerScale);
 
     const nominalLoad = (spec.mass * 9.81) / 4;
 
@@ -271,7 +287,9 @@ export function createVehicle(
       // Under throttle the rear axle squats and gains grip; under braking the
       // front loads up. We bias the per-wheel load accordingly so an RWD car
       // can actually put its power down at launch.
-      const throttleBias = throttleSmoothed - brakeSmoothed;
+      const throttleBias =
+        longitudinal.forwardDrive -
+        Math.max(longitudinal.reverseDrive, longitudinal.serviceBrake);
       const transfer = clamp(throttleBias, -0.5, 0.6);
       const loadScale = isRear ? (1 + 0.45 * transfer) : (1 - 0.45 * transfer);
       const load = nominalLoad * Math.max(0.45, loadScale);
@@ -299,11 +317,15 @@ export function createVehicle(
 
       // ── longitudinal force ──
       let longForce = 0;
-      if (cfg.drives) longForce += throttleSmoothed * (spec.engineForce / 2);
-      if (cfg.brakes && brakeSmoothed > 0) {
-        // Brake force opposes motion. Use vFwd directly so it can't reverse
-        // the car when fully stopped (would jitter at zero crossing).
-        const brakeTarget = brakeSmoothed * (spec.brakeForce / 4);
+      if (cfg.drives) {
+        longForce +=
+          (longitudinal.forwardDrive - longitudinal.reverseDrive) *
+          (spec.engineForce / 2);
+      }
+      if (cfg.brakes && longitudinal.serviceBrake > 0) {
+        // Service braking opposes wheel motion. The command selector switches
+        // to reverse drive only after chassis forward speed is nearly zero.
+        const brakeTarget = longitudinal.serviceBrake * (spec.brakeForce / 4);
         longForce -= clamp(vFwd * 200, -brakeTarget, brakeTarget);
       }
       if (input.handbrake && isRear) {
@@ -339,15 +361,14 @@ export function createVehicle(
     // cancel their counter-steer and make drifts uncontrollable.
     if (speed > 6) {
       const wheelbase = Math.abs(spec.wheelLocalPos.frontZ) + Math.abs(spec.wheelLocalPos.rearZ);
-      const desiredYaw = (speed * Math.tan(steerAngle)) / wheelbase;
+      const desiredYaw = (signedForwardSpeed * Math.tan(steerAngle)) / wheelbase;
       const yawErr = angvel.y - desiredYaw;
-      // Detect counter-steer: driver's steering input has the OPPOSITE sign
-      // of the body's current yaw rate. In that case skip the assist
-      // entirely so the player owns the slide.
+      // Compare the requested yaw itself rather than the raw input sign. This
+      // remains correct in reverse, where steering produces the opposite yaw.
       const counterSteering =
         Math.abs(angvel.y) > 0.4 &&
-        Math.sign(input.steer) !== 0 &&
-        Math.sign(input.steer) === Math.sign(angvel.y);
+        Math.abs(desiredYaw) > 0.05 &&
+        Math.sign(desiredYaw) !== Math.sign(angvel.y);
       if (!counterSteering) {
         const stabK = spec.mass * 0.06;
         const stabTorque = -yawErr * stabK;
@@ -408,7 +429,15 @@ export function createVehicle(
   };
 
   const v: Vehicle = {
-    body, root, speedKmh, reset, update, syncRender, dispose, debug,
+    body,
+    root,
+    speedKmh,
+    driveLoad: () => currentDriveLoad,
+    reset,
+    update,
+    syncRender,
+    dispose,
+    debug,
     tireSlip: 0,
   };
   return v;

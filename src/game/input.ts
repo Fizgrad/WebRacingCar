@@ -1,6 +1,6 @@
 export interface InputState {
   throttle: number; // 0..1
-  brake: number; // 0..1
+  brake: number; // 0..1; service brake, then reverse once nearly stopped
   steer: number; // -1..1 (left negative, right positive)
   handbrake: boolean;
   reset: boolean;

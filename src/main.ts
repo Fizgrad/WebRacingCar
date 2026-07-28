@@ -390,7 +390,7 @@ ctx.engine.runRenderLoop(() => {
     raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
     tireEffects.update({ x: pos.x, z: pos.z }, yaw, vehicle.tireSlip, vehicle.speedKmh() / 3.6, dt);
 
-    engineAudio.update(input.state.throttle, vehicle.speedKmh() / 3.6, dt);
+    engineAudio.update(vehicle.driveLoad(), vehicle.speedKmh() / 3.6, dt);
     tireScreech.update(vehicle.tireSlip, vehicle.speedKmh() / 3.6);
 
     // Keep the ground tile centred under the car so the world feels infinite.
@@ -431,7 +431,7 @@ ctx.engine.runRenderLoop(() => {
     } else if (vehicle) {
       const speed = vehicle.speedKmh().toFixed(0).padStart(3, " ");
       const mobileHud = isTouchDevice
-        ? `Tilt       steer\nPedals     gas / brake\n`
+        ? `Tilt       steer\nPedals     gas / brake-reverse\n`
         : `WASD / Arrows  drive\n`;
       const race = raceTimer?.snapshot();
       const raceHud = race?.enabled
