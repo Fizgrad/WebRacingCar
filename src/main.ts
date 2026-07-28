@@ -109,6 +109,7 @@ type Mode = "menu" | "design" | "drive";
 let mode: Mode = "menu";
 let track: BuiltTrack | null = null;
 let endless: EndlessTrack | null = null;
+let endlessSeed: number | null = null;
 let vehicle: Vehicle | null = null;
 let vegetation: Vegetation | null = null;
 let terrainFeatures: TerrainFeatures | null = null;
@@ -192,6 +193,7 @@ function showMenu(): void {
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
+  endlessSeed = null;
   if (vegetation) { vegetation.dispose(); vegetation = null; }
   if (terrainFeatures) { terrainFeatures.dispose(); terrainFeatures = null; }
   if (endlessProps) { endlessProps.dispose(); endlessProps = null; }
@@ -222,6 +224,7 @@ function enterDesignMode(): void {
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
+  endlessSeed = null;
   if (vegetation) { vegetation.dispose(); vegetation = null; }
   if (terrainFeatures) { terrainFeatures.dispose(); terrainFeatures = null; }
   if (endlessProps) { endlessProps.dispose(); endlessProps = null; }
@@ -240,6 +243,7 @@ function enterDesignMode(): void {
 // ── drive mode ────────────────────────────────────────────────────────────
 
 function startDrive(built: BuiltTrack): void {
+  endlessSeed = null;
   track = built;
   vehicle = createVehicle(ctx, phys, built.spawn, selectedCar);
   vegetation = buildVegetation(
@@ -292,10 +296,11 @@ function enterDriveModeEndless(): void {
 
   // Random seed every time. Could expose a seed input later.
   const seed = (Math.random() * 0xffffffff) >>> 0;
-  endless = buildEndlessTrack(ctx, phys, seed);
+  endlessSeed = seed;
+  const rebuilt = createEndlessWorld(seed);
+  endless = rebuilt.stream;
+  endlessProps = rebuilt.props;
   vehicle = createVehicle(ctx, phys, endless.spawn, selectedCar);
-  endlessProps = buildEndlessProps(ctx.scene, seed, endless.sceneryExclusions);
-  endlessProps.setCenterline(endless.centerline);
   followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
   mode = "drive";
@@ -305,6 +310,41 @@ function enterDriveModeEndless(): void {
   minimap.setCenterline(endless.centerline);
   minimap.show();
   setMobileDrivingControlsVisible(true);
+}
+
+function createEndlessWorld(seed: number): {
+  stream: EndlessTrack;
+  props: EndlessProps;
+} {
+  const stream = buildEndlessTrack(ctx, phys, seed);
+  const spawn2d = { x: stream.spawn.position.x, z: stream.spawn.position.z };
+  stream.update(spawn2d);
+  const props = buildEndlessProps(ctx.scene, seed, stream.sceneryExclusions);
+  props.setCenterline(stream.centerline);
+  props.update(spawn2d);
+  return { stream, props };
+}
+
+function resetEndlessToStart(): void {
+  if (!vehicle || endlessSeed == null) return;
+
+  // The streamer has already disposed chunks far behind the car. Rebuilding
+  // from the same seed restores the origin road and scenery without keeping
+  // every visited chunk alive for the lifetime of the endless run.
+  endlessProps?.dispose();
+  endlessProps = null;
+  endless?.dispose();
+  endless = null;
+
+  const rebuilt = createEndlessWorld(endlessSeed);
+  endless = rebuilt.stream;
+  endlessProps = rebuilt.props;
+
+  vehicle.reset(endless.spawn.position, endless.spawn.yaw);
+  tireEffects.clear();
+  followCam.reset();
+  ground.follow({ x: endless.spawn.position.x, z: endless.spawn.position.z });
+  minimap.setCenterline(endless.centerline);
 }
 
 // ── input wiring ──────────────────────────────────────────────────────────
@@ -380,10 +420,13 @@ ctx.engine.runRenderLoop(() => {
 
   if (mode === "drive" && vehicle && (track || endless)) {
     if (input.consumeReset()) {
-      const sp = track ? track.spawn : endless!.spawn;
-      vehicle.reset(sp.position, sp.yaw);
+      if (track) {
+        vehicle.reset(track.spawn.position, track.spawn.yaw);
+        followCam.reset();
+      } else {
+        resetEndlessToStart();
+      }
       raceTimer?.resetLap();
-      followCam.reset();
     }
     const activeVehicle = vehicle;
     phys.step(dt, (fixedDt) => activeVehicle.update(fixedDt, input.state));
