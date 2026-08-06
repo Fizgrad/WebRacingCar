@@ -31,12 +31,12 @@ export function buildEndlessStartArea(
   root.rotation.y = yaw;
   root.parent = parent;
 
-  const dark = flatMat("endless.start.dark", scene, new Color3(0.10, 0.13, 0.16));
-  const slate = flatMat("endless.start.slate", scene, new Color3(0.29, 0.33, 0.36));
-  const ivory = flatMat("endless.start.ivory", scene, new Color3(0.94, 0.93, 0.88));
-  const amber = flatMat("endless.start.amber", scene, new Color3(0.96, 0.62, 0.13));
-  const red = flatMat("endless.start.red", scene, new Color3(0.88, 0.20, 0.16));
-  const green = flatMat("endless.start.green", scene, new Color3(0.16, 0.72, 0.40));
+  const dark = flatMat("endless.start.dark", scene, new Color3(0.20, 0.16, 0.28));
+  const slate = flatMat("endless.start.slate", scene, new Color3(0.49, 0.43, 0.62));
+  const ivory = flatMat("endless.start.ivory", scene, new Color3(1.0, 0.94, 0.84));
+  const amber = flatMat("endless.start.amber", scene, new Color3(0.97, 0.70, 0.58));
+  const red = flatMat("endless.start.red", scene, new Color3(0.92, 0.43, 0.58));
+  const green = flatMat("endless.start.green", scene, new Color3(0.47, 0.75, 0.64));
   const materials = [dark, slate, ivory, amber, red, green];
 
   const addBox = (

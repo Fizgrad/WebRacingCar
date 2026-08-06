@@ -470,9 +470,9 @@ export interface TrackPreset {
 export const PRESETS: ReadonlyArray<TrackPreset> = [
   {
     id: "infinite-straight",
-    label: "Infinite Straight",
+    label: "Yesterday's Straight / 昨日直线",
     description:
-      "5 km arrow-straight runway. Bury the throttle and find the top end.",
+      "Five kilometres through a horizon that always looks familiar.",
     polyline(): Vec2[] {
       return [
         { x: 0, z: -50 },
@@ -482,9 +482,9 @@ export const PRESETS: ReadonlyArray<TrackPreset> = [
   },
   {
     id: "nascar-oval",
-    label: "Speedway Oval",
+    label: "Recurring Loop / 循环梦",
     description:
-      "1.6 km elliptical speedway: smooth oval banking, two long sweeping straights. Walled inside and out.",
+      "A 1.6 km oval that keeps returning to the same quiet place.",
     walls: true,
     closed: true,
     polyline(): Vec2[] {

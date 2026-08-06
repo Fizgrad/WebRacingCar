@@ -8,6 +8,7 @@ import {
   InstancedMesh,
 } from "../babylon";
 import type { Vec2 } from "../track/spline";
+import { palette } from "../render/palette";
 import {
   isInsideAnySceneryExclusion,
   type SceneryExclusion,
@@ -253,16 +254,16 @@ function spawnProp(
 let propCounter = 0;
 
 function buildProtos(scene: Scene): Protos {
-  const trunkMat = flatMat("ep.trunkMat", scene, new Color3(0.36, 0.25, 0.18));
-  const leafMat  = flatMat("ep.leafMat",  scene, new Color3(0.26, 0.50, 0.22));
-  const pineMat  = flatMat("ep.pineMat",  scene, new Color3(0.14, 0.36, 0.22));
-  const rockMat  = flatMat("ep.rockMat",  scene, new Color3(0.55, 0.55, 0.55));
-  const postMat  = flatMat("ep.postMat",  scene, new Color3(0.32, 0.32, 0.34));
-  const signMat  = flatMat("ep.signMat",  scene, new Color3(0.92, 0.65, 0.18));
-  const buildingMat = flatMat("ep.buildingMat", scene, new Color3(0.70, 0.66, 0.58));
-  const meadowMat = flatMat("ep.meadow", scene, new Color3(0.44, 0.58, 0.30));
-  const dirtMat = flatMat("ep.dirt", scene, new Color3(0.50, 0.38, 0.25));
-  const pondMat = flatMat("ep.pond", scene, new Color3(0.26, 0.52, 0.66));
+  const trunkMat = flatMat("ep.trunkMat", scene, new Color3(0.43, 0.33, 0.45));
+  const leafMat  = flatMat("ep.leafMat",  scene, palette.mint);
+  const pineMat  = flatMat("ep.pineMat",  scene, new Color3(0.38, 0.55, 0.53));
+  const rockMat  = flatMat("ep.rockMat",  scene, new Color3(0.65, 0.60, 0.73));
+  const postMat  = flatMat("ep.postMat",  scene, palette.mauve);
+  const signMat  = flatMat("ep.signMat",  scene, palette.pink);
+  const buildingMat = flatMat("ep.buildingMat", scene, new Color3(0.88, 0.79, 0.81));
+  const meadowMat = flatMat("ep.meadow", scene, new Color3(0.58, 0.72, 0.65));
+  const dirtMat = flatMat("ep.dirt", scene, new Color3(0.73, 0.58, 0.67));
+  const pondMat = flatMat("ep.pond", scene, palette.cyan);
 
   const trunk = MeshBuilder.CreateCylinder("ep.trunk.proto",
     { diameterTop: 0.18, diameterBottom: 0.28, height: 1.4, tessellation: 7 }, scene);

@@ -1,10 +1,11 @@
-# Car Racing
+# Rally Dream
 
-Minimalist 3D browser racing simulator built with **Babylon.js**, **Vite**, **TypeScript**, and **Rapier** physics.
+Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vite**, **TypeScript**, and **Rapier** physics.
 
 ## Features
 
-- Low-poly minimalist 3D visuals
+- Low-poly dreamcore visuals with pastel fog and a deliberately sparse world
+- Floating doors, impossible stairways, memory shards, and a giant geometric sunset
 - Raycast-suspension vehicle physics
 - Selectable cars:
   - Apex RS
@@ -18,6 +19,7 @@ Minimalist 3D browser racing simulator built with **Babylon.js**, **Vite**, **Ty
 - Procedural endless track streaming
 - Car-centered speed-scaling minimap
 - Procedural engine and tire-slip audio
+- Two selectable original 8-bit dream-radio loops, synthesized at runtime
 - Mobile touch controls:
   - screen gas/brake buttons
   - tilt steering via device orientation
@@ -66,6 +68,7 @@ npm run typecheck && npm run lint && npm run build
 - `Space`: handbrake
 - `R`: reset to start
 - `T`: back to menu
+- `M`: play / pause the dream radio
 - `Enter`: start driving from custom track editor
 - `Esc`: leave track editor
 
@@ -109,4 +112,6 @@ src/
 - Babylon scene uses `scene.useRightHandedSystem = true` to match Rapier.
 - Rapier forces are persistent; vehicle update resets forces/torques before applying new ones each frame.
 - Visual style intentionally avoids heavy assets, PBR materials, HDR, skyboxes, and postprocessing.
+- The `NØP SIGNAL` and `ARE YOU LOST?` radio presets are original in-game chiptune compositions. They evoke the requested moods without embedding or reproducing third-party recordings or melodies.
+- All music is made with the Web Audio API, so there are no audio files to host and playback begins only after a browser-approved user gesture.
 - Do not commit `dist/`, `node_modules/`, or Vite cache output.

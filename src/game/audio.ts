@@ -38,7 +38,6 @@ export class EngineAudio {
       const osc = this.ctx.createOscillator();
       osc.type = "sawtooth";
       osc.frequency.value = 40 * h.mult;
-      osc.start();
 
       const gain = this.ctx.createGain();
       gain.gain.value = 0;
@@ -52,10 +51,9 @@ export class EngineAudio {
 
   /** Call every frame. `throttle` 0–1, `speedMs` in m/s (world velocity). */
   update(throttle: number, speedMs: number, _dt: number): void {
-    // Auto-resume on first user interaction (browser policy).
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume();
-    }
+    // Browser audio must be unlocked by EngineAudio.start() from a real user
+    // gesture. Silently wait instead of spamming resume() every render frame.
+    if (this.ctx.state === "suspended") return;
 
     const absSpeed = Math.max(0, Math.abs(speedMs));
     const rpm = 900 + absSpeed * EngineAudio.SPEED_TO_RPM; // idle ~900, redline ~7400
@@ -83,7 +81,8 @@ export class EngineAudio {
 
   start(): void {
     if (!this.running) {
-      this.ctx.resume();
+      for (const oscillator of this.oscs) oscillator.start();
+      void this.ctx.resume();
       this.running = true;
     }
   }
@@ -98,10 +97,274 @@ export class EngineAudio {
   }
 
   dispose(): void {
-    for (const osc of this.oscs) osc.stop();
+    if (this.running) {
+      for (const oscillator of this.oscs) oscillator.stop();
+    }
     this.masterGain.disconnect();
     this.ctx.close();
   }
+}
+
+export type DreamTrackId = "nop-signal" | "are-you-lost";
+
+interface DreamTrack {
+  id: DreamTrackId;
+  label: string;
+  bpm: number;
+  lead: ReadonlyArray<number | null>;
+  bass: ReadonlyArray<number | null>;
+  chords: ReadonlyArray<ReadonlyArray<number>>;
+}
+
+/**
+ * Original chiptune loops written for this game. The labels describe the two
+ * requested dreamcore moods; the note patterns do not reproduce either song.
+ */
+export const DREAM_TRACKS: ReadonlyArray<DreamTrack> = [
+  {
+    id: "nop-signal",
+    label: "NØP SIGNAL · original 8-bit",
+    bpm: 74,
+    lead: [
+      72, null, 76, null, 79, null, 76, null,
+      74, null, 77, null, 81, null, 77, null,
+      69, null, 72, null, 76, null, 72, null,
+      67, null, 71, null, 74, 76, 71, null,
+    ],
+    bass: [
+      48, null, null, null, 48, null, 55, null,
+      50, null, null, null, 50, null, 57, null,
+      45, null, null, null, 45, null, 52, null,
+      43, null, null, null, 43, null, 50, null,
+    ],
+    chords: [
+      [60, 64, 67, 71],
+      [62, 65, 69, 72],
+      [57, 60, 64, 67],
+      [55, 59, 62, 66],
+    ],
+  },
+  {
+    id: "are-you-lost",
+    label: "ARE YOU LOST? · original 8-bit",
+    bpm: 66,
+    lead: [
+      74, null, null, 77, 81, null, 84, null,
+      72, null, 76, null, 79, null, null, 76,
+      69, null, 72, 74, null, 77, null, 72,
+      67, null, 71, null, 74, 72, null, null,
+    ],
+    bass: [
+      38, null, null, null, 45, null, null, null,
+      36, null, null, null, 43, null, null, null,
+      33, null, null, null, 40, null, null, null,
+      31, null, null, null, 38, null, null, null,
+    ],
+    chords: [
+      [50, 53, 57, 60],
+      [48, 52, 55, 59],
+      [45, 48, 52, 55],
+      [43, 47, 50, 54],
+    ],
+  },
+];
+
+/** Lightweight 8-bit dream radio rendered entirely with the Web Audio API. */
+export class DreamRadio {
+  private readonly ctx: AudioContext;
+  private readonly musicGain: GainNode;
+  private readonly lowPass: BiquadFilterNode;
+  private readonly delay: DelayNode;
+  private readonly feedback: GainNode;
+  private readonly activeVoices = new Set<OscillatorNode>();
+  private timer: number | null = null;
+  private selectedId: DreamTrackId = "nop-signal";
+  private stepIndex = 0;
+  private nextStepTime = 0;
+  private playing = false;
+
+  constructor(audioCtx: AudioContext) {
+    this.ctx = audioCtx;
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0;
+
+    this.lowPass = this.ctx.createBiquadFilter();
+    this.lowPass.type = "lowpass";
+    this.lowPass.frequency.value = 2300;
+    this.lowPass.Q.value = 0.65;
+
+    this.delay = this.ctx.createDelay(1);
+    this.delay.delayTime.value = 0.31;
+    this.feedback = this.ctx.createGain();
+    this.feedback.gain.value = 0.19;
+
+    this.musicGain.connect(this.lowPass);
+    this.musicGain.connect(this.delay);
+    this.delay.connect(this.feedback);
+    this.feedback.connect(this.delay);
+    this.delay.connect(this.lowPass);
+    this.lowPass.connect(this.ctx.destination);
+  }
+
+  get currentTrack(): DreamTrackId {
+    return this.selectedId;
+  }
+
+  get isPlaying(): boolean {
+    return this.playing;
+  }
+
+  setTrack(id: DreamTrackId): void {
+    if (this.selectedId === id) return;
+    this.stopActiveVoices();
+    this.selectedId = id;
+    this.stepIndex = 0;
+    this.nextStepTime = this.ctx.currentTime + 0.06;
+  }
+
+  start(): void {
+    if (this.playing) return;
+    void this.ctx.resume();
+    this.playing = true;
+    this.stepIndex = 0;
+    this.nextStepTime = this.ctx.currentTime + 0.06;
+    const now = this.ctx.currentTime;
+    this.musicGain.gain.cancelScheduledValues(now);
+    this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
+    this.musicGain.gain.linearRampToValueAtTime(0.075, now + 1.2);
+    this.timer = window.setInterval(() => this.scheduleAhead(), 40);
+    this.scheduleAhead();
+  }
+
+  stop(): void {
+    if (!this.playing) return;
+    this.playing = false;
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = null;
+    this.stopActiveVoices();
+    const now = this.ctx.currentTime;
+    this.musicGain.gain.cancelScheduledValues(now);
+    this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
+    this.musicGain.gain.linearRampToValueAtTime(0, now + 0.45);
+  }
+
+  toggle(): boolean {
+    if (this.playing) this.stop();
+    else this.start();
+    return this.playing;
+  }
+
+  dispose(): void {
+    this.stop();
+    this.musicGain.disconnect();
+    this.delay.disconnect();
+    this.feedback.disconnect();
+    this.lowPass.disconnect();
+  }
+
+  private scheduleAhead(): void {
+    if (!this.playing) return;
+    const track = this.track();
+    const stepDuration = 60 / track.bpm / 2;
+    const horizon = this.ctx.currentTime + 0.18;
+    while (this.nextStepTime < horizon) {
+      this.scheduleStep(track, this.stepIndex, this.nextStepTime, stepDuration);
+      this.stepIndex = (this.stepIndex + 1) % track.lead.length;
+      this.nextStepTime += stepDuration;
+    }
+  }
+
+  private scheduleStep(
+    track: DreamTrack,
+    step: number,
+    when: number,
+    stepDuration: number,
+  ): void {
+    const lead = track.lead[step];
+    if (lead !== null) {
+      this.note(lead, when, stepDuration * 0.82, "square", 0.18, step);
+      if (step % 8 === 4) this.note(lead + 12, when, stepDuration * 0.34, "square", 0.055, step + 3);
+    }
+
+    const bass = track.bass[step];
+    if (bass !== null) this.note(bass, when, stepDuration * 1.7, "triangle", 0.25, step);
+
+    if (step % 8 === 0) {
+      const chord = track.chords[Math.floor(step / 8) % track.chords.length];
+      for (let i = 0; i < chord.length; i++) {
+        this.note(chord[i], when, stepDuration * 7.25, "triangle", 0.035, step + i);
+      }
+    }
+
+    if (step % 4 === 0) this.kick(when);
+  }
+
+  private note(
+    midi: number,
+    when: number,
+    duration: number,
+    type: OscillatorType,
+    volume: number,
+    wobbleSeed: number,
+  ): void {
+    const oscillator = this.ctx.createOscillator();
+    const envelope = this.ctx.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(midiToFrequency(midi), when);
+    oscillator.detune.setValueAtTime(Math.sin(wobbleSeed * 1.91) * 5, when);
+    envelope.gain.setValueAtTime(0.0001, when);
+    envelope.gain.exponentialRampToValueAtTime(volume, when + 0.018);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.04, duration));
+    oscillator.connect(envelope);
+    envelope.connect(this.musicGain);
+    this.activeVoices.add(oscillator);
+    oscillator.start(when);
+    oscillator.stop(when + Math.max(0.06, duration) + 0.02);
+    oscillator.addEventListener("ended", () => {
+      this.activeVoices.delete(oscillator);
+      oscillator.disconnect();
+      envelope.disconnect();
+    }, { once: true });
+  }
+
+  private kick(when: number): void {
+    const oscillator = this.ctx.createOscillator();
+    const envelope = this.ctx.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(92, when);
+    oscillator.frequency.exponentialRampToValueAtTime(43, when + 0.12);
+    envelope.gain.setValueAtTime(0.12, when);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, when + 0.14);
+    oscillator.connect(envelope);
+    envelope.connect(this.musicGain);
+    this.activeVoices.add(oscillator);
+    oscillator.start(when);
+    oscillator.stop(when + 0.16);
+    oscillator.addEventListener("ended", () => {
+      this.activeVoices.delete(oscillator);
+      oscillator.disconnect();
+      envelope.disconnect();
+    }, { once: true });
+  }
+
+  private track(): DreamTrack {
+    return DREAM_TRACKS.find((track) => track.id === this.selectedId) ?? DREAM_TRACKS[0];
+  }
+
+  private stopActiveVoices(): void {
+    for (const oscillator of this.activeVoices) {
+      try {
+        oscillator.stop(this.ctx.currentTime + 0.015);
+      } catch {
+        // A voice may already have reached its scheduled stop time.
+      }
+    }
+    this.activeVoices.clear();
+  }
+}
+
+function midiToFrequency(midi: number): number {
+  return 440 * 2 ** ((midi - 69) / 12);
 }
 
 /**

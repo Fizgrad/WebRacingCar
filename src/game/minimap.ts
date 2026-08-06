@@ -39,9 +39,10 @@ export class Minimap {
     this.canvas.style.top = "12px";
     this.canvas.style.width = `${this.size}px`;
     this.canvas.style.height = `${this.size}px`;
-    this.canvas.style.borderRadius = "8px";
-    this.canvas.style.background = "rgba(255,255,255,0.85)";
-    this.canvas.style.boxShadow = "0 6px 18px rgba(20,30,40,0.18)";
+    this.canvas.style.border = "1px solid rgba(255,244,223,0.62)";
+    this.canvas.style.borderRadius = "2px 16px 2px 16px";
+    this.canvas.style.background = "rgba(255,246,234,0.70)";
+    this.canvas.style.boxShadow = "0 8px 24px rgba(58,38,76,0.15)";
     this.canvas.style.pointerEvents = "none";
     this.canvas.style.display = "none";
     container.appendChild(this.canvas);
@@ -91,7 +92,7 @@ export class Minimap {
     const cyaw = Math.cos(yaw);
     if (this.centerline.length >= 2) {
       ctx.lineWidth = 4;
-      ctx.strokeStyle = "#3a3f47";
+      ctx.strokeStyle = "#554867";
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -121,11 +122,11 @@ export class Minimap {
       }
       ctx.stroke();
 
-      drawDotIfVisible(ctx, this.centerline[0], carX, carZ, yaw, r, cx, cy, ppm, "#33b256");
+      drawDotIfVisible(ctx, this.centerline[0], carX, carZ, yaw, r, cx, cy, ppm, "#69a98b");
       if (!this.closed) {
         drawDotIfVisible(
           ctx, this.centerline[this.centerline.length - 1],
-          carX, carZ, yaw, r, cx, cy, ppm, "#d94633",
+          carX, carZ, yaw, r, cx, cy, ppm, "#e06f99",
         );
       }
     }
@@ -133,20 +134,20 @@ export class Minimap {
     // Car marker — heading-up minimap, so the car always points upward.
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.fillStyle = "#d94633";
+    ctx.fillStyle = "#e06f99";
     ctx.beginPath();
     ctx.moveTo(0, -7);
     ctx.lineTo(5, 5);
     ctx.lineTo(-5, 5);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = "#1f2933";
+    ctx.strokeStyle = "#352c4b";
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
 
     // North arrow / "scale" hint at bottom-left.
-    ctx.fillStyle = "rgba(31,41,51,0.55)";
+    ctx.fillStyle = "rgba(53,44,75,0.58)";
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.fillText(`${(r * 2).toFixed(0)} m`, 8, s - 8);
   }

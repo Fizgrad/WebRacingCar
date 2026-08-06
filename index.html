@@ -1,23 +1,52 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Rally</title>
+    <meta name="theme-color" content="#b0bde9" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f4bfd0'/%3E%3Cpath d='M8 20h16l-3-8H11z' fill='%23352c4b'/%3E%3C/svg%3E" />
+    <title>RALLY DREAM // 梦境拉力</title>
     <style>
+      :root {
+        color-scheme: light;
+        --ink: #352c4b;
+        --ink-soft: #756a83;
+        --cream: #fff4df;
+        --paper: rgba(255, 246, 234, 0.84);
+        --paper-solid: #fff6ea;
+        --pink: #ec88ad;
+        --pink-soft: #f4c0ce;
+        --lavender: #8d7abb;
+        --mint: #9fc9b2;
+        --line: rgba(91, 69, 117, 0.2);
+        --shadow: rgba(58, 38, 76, 0.18);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      * { box-sizing: border-box; }
+
       html,
       body {
         margin: 0;
         padding: 0;
         height: 100%;
         overflow: hidden;
-        background: #c8d4dc;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        background: #adb9e5;
       }
+
+      button,
+      select,
+      input { font: inherit; }
+
+      button,
+      select { color: var(--ink); }
+
       #app {
         position: fixed;
         inset: 0;
+        isolation: isolate;
       }
+
       #renderCanvas {
         width: 100%;
         height: 100%;
@@ -25,167 +54,379 @@
         outline: none;
         touch-action: none;
       }
+
+      /* A CSS-only atmosphere layer: no textures and no WebGL post stack. */
+      #dreamVeil {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background:
+          radial-gradient(circle at 73% 25%, rgba(255, 232, 188, 0.19), transparent 18%),
+          linear-gradient(180deg, rgba(151, 169, 224, 0.05) 0%, rgba(244, 177, 190, 0.08) 66%, rgba(255, 224, 193, 0.14) 100%);
+        box-shadow: inset 0 0 16vw rgba(69, 48, 91, 0.12);
+      }
+
+      #dreamVeil::after {
+        content: "";
+        position: absolute;
+        inset: -20%;
+        opacity: 0.12;
+        background: repeating-linear-gradient(
+          0deg,
+          rgba(255, 255, 255, 0.16) 0,
+          rgba(255, 255, 255, 0.16) 1px,
+          transparent 1px,
+          transparent 4px
+        );
+        animation: memory-drift 13s linear infinite;
+      }
+
+      @keyframes memory-drift {
+        from { transform: translateY(-8px); }
+        to { transform: translateY(8px); }
+      }
+
       #hud {
         position: fixed;
-        left: 12px;
-        top: 12px;
-        color: #1f2933;
-        font-size: 13px;
-        line-height: 1.4;
+        left: 14px;
+        top: 14px;
+        z-index: 4;
+        padding: 9px 11px;
+        color: var(--ink);
+        border: 1px solid rgba(255, 244, 223, 0.52);
+        background: rgba(255, 244, 223, 0.42);
+        box-shadow: 0 7px 22px rgba(65, 48, 83, 0.09);
+        font-size: 11px;
+        line-height: 1.55;
+        letter-spacing: 0.04em;
         pointer-events: none;
         white-space: pre;
-        opacity: 0.85;
+        opacity: 0.86;
+        backdrop-filter: blur(7px);
       }
+
+      #hud:empty {
+        display: none;
+      }
+
+      #dreamCaption {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        z-index: 4;
+        transform: translateX(-50%);
+        color: rgba(53, 44, 75, 0.76);
+        font-size: 11px;
+        letter-spacing: 0.18em;
+        text-shadow: 0 1px 9px rgba(255, 247, 231, 0.95);
+        pointer-events: none;
+        white-space: nowrap;
+        opacity: 0;
+      }
+
+      #dreamCaption.visible { opacity: 0.74; }
+      #dreamCaption.changing { animation: caption-memory 4.5s ease both; }
+
+      @keyframes caption-memory {
+        0% { opacity: 0; filter: blur(3px); }
+        22%, 76% { opacity: 0.82; filter: blur(0); }
+        100% { opacity: 0.48; }
+      }
+
+      /* ── dream radio ──────────────────────────────────────────────── */
+      #dreamRadio {
+        position: fixed;
+        left: 50%;
+        top: 14px;
+        z-index: 8;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 42px;
+        padding: 6px 7px 6px 10px;
+        border: 1px solid rgba(255, 244, 223, 0.65);
+        border-radius: 2px 15px 2px 15px;
+        background: rgba(255, 246, 234, 0.73);
+        box-shadow: 0 8px 24px rgba(58, 38, 76, 0.13);
+        backdrop-filter: blur(10px);
+      }
+
+      .radioSignal {
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
+        width: 18px;
+        height: 16px;
+      }
+
+      .radioSignal i {
+        display: block;
+        width: 3px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--pink);
+        opacity: 0.45;
+      }
+
+      #dreamRadio.playing .radioSignal i {
+        opacity: 1;
+        animation: signal 0.72s ease-in-out infinite alternate;
+      }
+
+      #dreamRadio.playing .radioSignal i:nth-child(2) { animation-delay: -0.22s; }
+      #dreamRadio.playing .radioSignal i:nth-child(3) { animation-delay: -0.43s; }
+
+      @keyframes signal {
+        from { height: 4px; }
+        to { height: 16px; }
+      }
+
+      .radioCopy {
+        display: grid;
+        min-width: 106px;
+        line-height: 1.15;
+      }
+
+      .radioCopy strong {
+        font-size: 9px;
+        letter-spacing: 0.18em;
+      }
+
+      .radioCopy span {
+        margin-top: 3px;
+        color: var(--ink-soft);
+        font-size: 8px;
+        letter-spacing: 0.06em;
+      }
+
+      #musicTrack {
+        width: 210px;
+        padding: 7px 26px 7px 8px;
+        border: 1px solid var(--line);
+        border-radius: 2px 9px 2px 9px;
+        outline: none;
+        background: rgba(255, 255, 255, 0.46);
+        font-size: 10px;
+      }
+
+      #musicToggle {
+        min-width: 57px;
+        padding: 8px 10px;
+        border: 1px solid rgba(93, 70, 119, 0.25);
+        border-radius: 2px 9px 2px 9px;
+        background: var(--ink);
+        color: var(--cream);
+        cursor: pointer;
+        font-size: 9px;
+        letter-spacing: 0.1em;
+      }
+
+      #dreamRadio.playing #musicToggle {
+        background: var(--pink);
+        color: #352c4b;
+      }
+
+      /* ── panels ───────────────────────────────────────────────────── */
+      #menu,
+      #designHint,
+      #designPanel {
+        z-index: 6;
+        border: 1px solid rgba(255, 244, 223, 0.72);
+        background: var(--paper);
+        color: var(--ink);
+        box-shadow: 0 18px 55px var(--shadow);
+        backdrop-filter: blur(12px);
+      }
+
+      #menu {
+        position: fixed;
+        left: 50%;
+        top: 52%;
+        transform: translate(-50%, -50%);
+        width: min(500px, calc(100vw - 28px));
+        max-height: calc(100dvh - 96px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+        padding: 26px 28px 24px;
+        border-radius: 3px 28px 3px 28px;
+        text-align: left;
+        display: none;
+      }
+
+      #menu.visible { display: block; }
+
+      #menu .menuEyebrow {
+        margin-bottom: 8px;
+        color: #a14f78;
+        font-size: 9px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+      }
+
+      #menu h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 24px;
+        font-weight: 400;
+        letter-spacing: 0.04em;
+      }
+
+      #menu .menuNote {
+        margin: 6px 0 18px;
+        color: var(--ink-soft);
+        font-size: 9px;
+        letter-spacing: 0.12em;
+      }
+
+      #menu .opt {
+        position: relative;
+        display: block;
+        width: 100%;
+        margin: 8px 0;
+        padding: 12px 14px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 2px 14px 2px 14px;
+        background: rgba(255, 255, 255, 0.38);
+        color: var(--ink);
+        text-align: left;
+        cursor: pointer;
+        transition: transform 140ms ease, background 140ms ease, border-color 140ms ease;
+      }
+
+      #menu .opt::after {
+        content: "";
+        position: absolute;
+        right: -22px;
+        top: -22px;
+        width: 54px;
+        height: 54px;
+        border-radius: 50%;
+        background: rgba(236, 136, 173, 0.12);
+      }
+
+      #menu .opt:hover,
+      #menu .opt:focus-visible {
+        transform: translateX(3px);
+        border-color: rgba(161, 79, 120, 0.42);
+        outline: none;
+        background: rgba(255, 238, 236, 0.68);
+      }
+
+      #menu .opt strong {
+        display: block;
+        margin-bottom: 3px;
+        font-size: 13px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+      }
+
+      #menu .opt span {
+        display: block;
+        padding-right: 16px;
+        color: var(--ink-soft);
+        font-size: 10px;
+        line-height: 1.45;
+      }
+
+      #menu .backOpt {
+        margin-top: 15px;
+        opacity: 0.72;
+      }
+
+      #menu .carOpt {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+        min-height: 112px;
+      }
+
+      #menu .carCopy {
+        flex: 1;
+        min-width: 0;
+      }
+
+      #menu .carPreviewCanvas {
+        width: 150px;
+        height: 92px;
+        flex: 0 0 150px;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        border-radius: 2px 13px 2px 13px;
+        background: linear-gradient(180deg, rgba(188, 195, 231, 0.62), rgba(237, 191, 201, 0.48));
+      }
+
       #designHint {
         position: fixed;
         left: 50%;
         top: 50%;
         transform: translate(-50%, -50%);
-        background: rgba(255, 255, 255, 0.92);
-        color: #1f2933;
-        padding: 22px 28px;
-        border-radius: 12px;
-        box-shadow: 0 12px 32px rgba(20, 30, 40, 0.18);
-        font-size: 14px;
-        line-height: 1.55;
         max-width: 420px;
+        padding: 22px 28px;
+        border-radius: 3px 24px 3px 24px;
+        font-size: 13px;
+        line-height: 1.55;
         pointer-events: none;
         text-align: left;
         display: none;
       }
-      #designHint.visible {
-        display: block;
-      }
-      #designHint h2 {
-        margin: 0 0 8px;
-        font-size: 16px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-      }
-      #designHint ol {
-        margin: 8px 0 4px 18px;
-        padding: 0;
-      }
-      #designHint li {
-        margin: 3px 0;
-      }
+
+      #designHint.visible { display: block; }
+      #designHint h2 { margin: 0 0 8px; font: 400 19px Georgia, serif; }
+      #designHint ol { margin: 8px 0 4px 18px; padding: 0; }
+      #designHint li { margin: 3px 0; }
+
       #designHint .key {
         display: inline-block;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        background: #eef1f4;
-        color: #1f2933;
         padding: 1px 6px;
-        border-radius: 4px;
-        font-size: 12px;
-        border: 1px solid #d5dae0;
+        border: 1px solid var(--line);
+        border-radius: 2px 6px 2px 6px;
+        background: rgba(141, 122, 187, 0.11);
+        color: var(--ink);
+        font-size: 11px;
       }
-      #designHint .muted {
-        color: #5a6470;
-        font-size: 12px;
-        margin-top: 10px;
-      }
+
+      #designHint .muted,
+      #designPanel .hint { color: var(--ink-soft); font-size: 10px; }
+
       #designPanel {
         position: fixed;
         right: 16px;
         top: 50%;
         transform: translateY(-50%);
-        width: 220px;
+        width: 224px;
         max-height: calc(100dvh - 24px);
         overflow-y: auto;
-        box-sizing: border-box;
-        background: rgba(255,255,255,0.92);
-        color: #1f2933;
-        padding: 14px;
-        border-radius: 12px;
-        box-shadow: 0 10px 28px rgba(20, 30, 40, 0.18);
-        font-size: 13px;
+        padding: 15px;
+        border-radius: 3px 20px 3px 20px;
+        font-size: 12px;
         display: none;
       }
+
       #designPanel.visible { display: block; }
-      #designPanel label { display: block; margin: 10px 0 4px; color: #5a6470; }
-      #designPanel input, #designPanel select { width: 100%; }
+      #designPanel label { display: block; margin: 10px 0 4px; color: var(--ink-soft); }
+      #designPanel input,
+      #designPanel select { width: 100%; accent-color: var(--pink); }
+
       #designPanel button {
         width: 100%;
         margin-top: 9px;
         padding: 10px 12px;
-        border: 1px solid #d5dae0;
-        border-radius: 8px;
-        background: #f5f7fa;
-        font: inherit;
-      }
-      #designPanel .primary { background: #2f6df0; color: white; border-color: #2f6df0; }
-      #designPanel .hint { margin-top: 8px; color: #5a6470; font-size: 11px; line-height: 1.45; }
-      #menu {
-        position: fixed;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
-        box-sizing: border-box;
-        max-height: calc(100dvh - 24px);
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        -webkit-overflow-scrolling: touch;
-        background: rgba(255, 255, 255, 0.95);
-        color: #1f2933;
-        padding: 24px 28px;
-        border-radius: 12px;
-        box-shadow: 0 12px 32px rgba(20, 30, 40, 0.18);
-        font-size: 14px;
-        line-height: 1.5;
-        max-width: 460px;
-        text-align: left;
-        display: none;
-      }
-      #menu.visible {
-        display: block;
-      }
-      #menu h2 {
-        margin: 0 0 12px;
-        font-size: 18px;
-        font-weight: 600;
-      }
-      #menu .opt {
-        display: block;
-        width: 100%;
-        margin: 8px 0;
-        padding: 12px 14px;
-        background: #f5f7fa;
-        border: 1px solid #d5dae0;
-        border-radius: 8px;
-        font: inherit;
-        color: #1f2933;
-        text-align: left;
+        border: 1px solid var(--line);
+        border-radius: 2px 9px 2px 9px;
+        background: rgba(255, 255, 255, 0.48);
         cursor: pointer;
       }
-      #menu .opt:hover {
-        background: #e8edf3;
+
+      #designPanel .primary {
+        border-color: var(--lavender);
+        background: var(--lavender);
+        color: var(--cream);
       }
-      #menu .opt strong {
-        display: block;
-        font-size: 14px;
-        margin-bottom: 2px;
-      }
-      #menu .opt span {
-        font-size: 12px;
-        color: #5a6470;
-      }
-      #menu .carOpt {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        min-height: 112px;
-      }
-      #menu .carCopy {
-        flex: 1;
-        min-width: 0;
-      }
-      #menu .carPreviewCanvas {
-        width: 150px;
-        height: 92px;
-        flex: 0 0 150px;
-        border-radius: 8px;
-        background: linear-gradient(180deg, rgba(180,205,220,0.45), rgba(230,235,226,0.55));
-      }
+
+      #designPanel .hint { margin-top: 8px; line-height: 1.45; }
 
       /* ── mobile touch controls ─────────────────────────────────────── */
       #mobileControls {
@@ -193,125 +434,152 @@
         --pedal-size: clamp(68px, 14vw, 104px);
         position: fixed;
         inset: 0;
+        z-index: 7;
         pointer-events: none;
         display: none;
       }
+
       #mobileControls.visible { display: block; }
       #mobileControls .driveOnly { display: none; }
       #mobileControls.driving .steeringCluster,
       #mobileControls.driving .pedalCluster,
       #mobileControls.driving .mobileTopBar { display: flex; }
+
       #mobileControls button {
-        border: 1px solid rgba(255, 255, 255, 0.6);
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        border: 1px solid rgba(255, 244, 223, 0.64);
+        font-family: inherit;
         pointer-events: auto;
         user-select: none;
         -webkit-user-select: none;
         -webkit-tap-highlight-color: transparent;
         touch-action: none;
-        box-shadow: 0 5px 16px rgba(20, 30, 40, 0.24);
+        box-shadow: 0 6px 20px rgba(58, 38, 76, 0.2);
         transition: transform 80ms ease, opacity 80ms ease, background 120ms ease;
       }
+
       #mobileControls button:disabled { opacity: 0.45; }
-      #mobileControls button.pressed {
-        transform: scale(0.93);
-        opacity: 1;
-      }
+      #mobileControls button.pressed { transform: scale(0.93); opacity: 1; }
+
       #mobileControls .steeringCluster {
         position: absolute;
         left: max(16px, env(safe-area-inset-left));
         bottom: max(18px, env(safe-area-inset-bottom));
         flex-direction: column;
         gap: 8px;
-        z-index: 4;
       }
-      #mobileControls .steeringRow { display: flex; }
+
       #mobileControls .steeringRow,
       #mobileControls .pedalCluster { gap: 10px; }
+
+      #mobileControls .steeringRow { display: flex; }
+
       #mobileControls .steerBtn {
         width: var(--steer-size);
         height: var(--steer-size);
-        border-radius: 22px;
-        background: rgba(31, 41, 51, 0.76);
-        color: #fff;
-        font-size: 25px;
+        border-radius: 4px 22px 4px 22px;
+        background: rgba(53, 44, 75, 0.72);
+        color: var(--cream);
+        font-size: 24px;
       }
+
       #mobileControls .handbrakeBtn {
         min-height: 38px;
-        border-radius: 999px;
-        background: rgba(31, 41, 51, 0.76);
-        color: #fff;
-        font-size: 11px;
+        border-radius: 4px 18px 4px 18px;
+        background: rgba(53, 44, 75, 0.72);
+        color: var(--cream);
+        font-size: 10px;
         font-weight: 700;
-        letter-spacing: 0.08em;
+        letter-spacing: 0.1em;
       }
+
       #mobileControls .pedalCluster {
         position: absolute;
         right: max(16px, env(safe-area-inset-right));
         bottom: max(18px, env(safe-area-inset-bottom));
         align-items: flex-end;
-        z-index: 4;
       }
+
       #mobileControls .pedal {
         width: var(--pedal-size);
         height: var(--pedal-size);
         border-radius: 50%;
-        color: #fff;
-        font-size: 14px;
+        color: var(--cream);
+        font-size: 12px;
         font-weight: 700;
         line-height: 1.15;
-        opacity: 0.82;
-      }
-      #mobileControls .pedal.throttle {
-        background: #2ea36a;
-      }
-      #mobileControls .pedal.brake {
-        background: #c14545;
-      }
-      #mobileControls .mobileTopBar {
-        position: absolute;
-        left: 50%;
-        top: max(10px, env(safe-area-inset-top));
-        transform: translateX(-50%);
-        gap: 7px;
-        z-index: 4;
-      }
-      #mobileControls .utilityBtn {
-        min-height: 38px;
-        padding: 7px 11px;
-        background: rgba(255, 255, 255, 0.85);
-        color: #1f2933;
-        border: 1px solid #d5dae0;
-        border-radius: 8px;
-        font-size: 11px;
-        font-weight: 700;
-      }
-      #mobileControls .utilityBtn.active {
-        background: #2f6df0;
-        color: #fff;
-        border-color: #2f6df0;
+        opacity: 0.84;
       }
 
-      /* Compact overlays on phones in either portrait or landscape. */
+      #mobileControls .pedal.throttle { background: rgba(102, 164, 139, 0.88); }
+      #mobileControls .pedal.brake { background: rgba(207, 104, 132, 0.86); }
+
+      #mobileControls .mobileTopBar {
+        position: absolute;
+        right: max(9px, env(safe-area-inset-right));
+        top: max(9px, env(safe-area-inset-top));
+        gap: 7px;
+      }
+
+      #mobileControls .utilityBtn {
+        min-height: 36px;
+        padding: 7px 10px;
+        border-radius: 2px 9px 2px 9px;
+        background: rgba(255, 246, 234, 0.76);
+        color: var(--ink);
+        font-size: 9px;
+        font-weight: 700;
+      }
+
+      #mobileControls .utilityBtn.active {
+        border-color: var(--lavender);
+        background: var(--lavender);
+        color: var(--cream);
+      }
+
       @media (max-width: 720px), (max-height: 520px) {
-        #hud { font-size: 11px; opacity: 0.7; }
-        #menu {
-          width: min(460px, 92vw);
-          max-height: calc(100dvh - 20px);
-          padding: 16px;
-          font-size: 12px;
+        #hud { top: 58px; font-size: 9px; opacity: 0.72; }
+        #dreamRadio {
+          top: max(7px, env(safe-area-inset-top));
+          gap: 6px;
+          max-width: calc(100vw - 16px);
+          min-height: 38px;
+          padding: 5px 6px;
         }
+        .radioCopy { min-width: auto; }
+        .radioCopy span { display: none; }
+        #musicTrack { width: min(178px, 42vw); font-size: 8px; }
+        #musicToggle { min-width: 48px; padding-inline: 7px; }
+        #menu {
+          top: calc(50% + 18px);
+          max-height: calc(100dvh - 82px);
+          padding: 18px;
+        }
+        #menu h2 { font-size: 20px; }
         #menu .opt { margin: 6px 0; padding: 10px 12px; }
         #menu .carOpt { gap: 10px; min-height: 82px; }
         #menu .carPreviewCanvas { width: 105px; height: 66px; flex-basis: 105px; }
-        #designHint { max-width: 92vw; font-size: 13px; }
+        #designHint { max-width: 92vw; font-size: 12px; }
+        #dreamCaption { bottom: 16px; max-width: 80vw; overflow: hidden; font-size: 8px; }
         .minimap {
-          width: 132px !important;
-          height: 132px !important;
-          top: max(8px, env(safe-area-inset-top)) !important;
+          width: 126px !important;
+          height: 126px !important;
+          top: 54px !important;
           right: max(8px, env(safe-area-inset-right)) !important;
         }
       }
+
+      @media (max-width: 470px) {
+        .radioCopy { display: none; }
+        #musicTrack { width: min(190px, 56vw); }
+      }
+
+      @media (pointer: coarse) and (max-width: 720px),
+        (pointer: coarse) and (max-height: 520px) {
+        #dreamCaption { bottom: 126px; }
+        #mobileControls .mobileTopBar { top: 54px; }
+        .minimap { top: 100px !important; }
+      }
+
       @media (max-height: 420px) {
         #designHint { display: none !important; }
         #designPanel {
@@ -319,27 +587,38 @@
           width: min(210px, 40vw);
           max-height: calc(100dvh - 16px);
           padding: 10px;
-          font-size: 11px;
+          font-size: 10px;
         }
         #designPanel label { margin-top: 6px; }
         #designPanel button { margin-top: 6px; padding: 7px 9px; }
       }
-      @media (orientation: portrait) and (max-width: 720px) {
-        #mobileControls .mobileTopBar {
-          left: auto;
-          right: max(8px, env(safe-area-inset-right));
-          top: calc(max(8px, env(safe-area-inset-top)) + 140px);
-          transform: none;
-        }
+
+      @media (prefers-reduced-motion: reduce) {
+        #dreamVeil::after,
+        #dreamCaption.changing,
+        #dreamRadio.playing .radioSignal i { animation: none; }
       }
     </style>
   </head>
   <body>
-    <div id="app">
+    <div id="app" data-mode="menu">
       <canvas id="renderCanvas"></canvas>
+      <div id="dreamVeil" aria-hidden="true"></div>
       <div id="hud"></div>
+      <div id="dreamCaption" aria-live="polite">这条路记得你 / THE ROAD REMEMBERS</div>
+
+      <div id="dreamRadio" aria-label="Dream radio">
+        <div class="radioSignal" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="radioCopy">
+          <strong>DREAM RADIO</strong>
+          <span id="musicStatus">SIGNAL SLEEPING</span>
+        </div>
+        <select id="musicTrack" aria-label="Select an original 8-bit dream loop"></select>
+        <button id="musicToggle" type="button" aria-pressed="false">PLAY</button>
+      </div>
+
       <div id="designHint">
-        <h2>Build your rally track</h2>
+        <h2>画一条你记得的路</h2>
         <ol>
           <li>Click empty ground to add key points.</li>
           <li>Drag blue/red/green points to reshape the track.</li>
@@ -349,10 +628,11 @@
           Press <span class="key">Enter</span> or click <span class="key">Start</span> to drive.<br />
           Use the <span class="key">mouse wheel</span> to zoom the top-down view.
         </p>
-        <p class="muted">Green = start, red = end. More points give better control over straight and arc sections.</p>
+        <p class="muted">Green = start, red = end. Some roads only exist after you draw them.</p>
       </div>
+
       <div id="designPanel">
-        <strong>Track editor</strong>
+        <strong>MEMORY MAP / 轨迹编辑</strong>
         <label for="curveSlider">Curve smoothness</label>
         <input id="curveSlider" type="range" min="0" max="100" value="65" />
         <label for="segmentMode">Segment mode</label>
@@ -362,11 +642,13 @@
         </select>
         <label><input id="closedTrackToggle" type="checkbox" /> Closed loop</label>
         <label><input id="editorHintToggle" type="checkbox" checked /> Show center help</label>
-        <button id="clearTrackBtn">Clear points</button>
-        <button id="startTrackBtn" class="primary">Start driving</button>
+        <button id="clearTrackBtn">Forget all points</button>
+        <button id="startTrackBtn" class="primary">Enter this road</button>
         <div id="designStats" class="hint">0 points · view 400 m</div>
       </div>
+
       <div id="menu"></div>
+
       <div id="mobileControls">
         <div class="steeringCluster driveOnly">
           <button id="btnHandbrake" class="handbrakeBtn" aria-label="Handbrake" aria-pressed="false">DRIFT</button>

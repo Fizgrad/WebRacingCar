@@ -47,22 +47,24 @@ export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   // Right-handed to match Rapier. Documented in AGENTS.md.
   scene.useRightHandedSystem = true;
   scene.clearColor = palette.sky;
-  scene.ambientColor = new Color3(0.6, 0.62, 0.65);
+  scene.ambientColor = new Color3(0.68, 0.62, 0.72);
 
-  // Distance fog blends the ground into the sky color near the horizon.
+  // A close peach-lilac haze hides the edge of the sparse world and gives
+  // distant objects the soft, half-remembered dreamcore silhouette.
   scene.fogMode = Scene.FOGMODE_LINEAR;
   scene.fogColor = palette.fog;
-  scene.fogStart = 280;
-  scene.fogEnd = 720;
+  scene.fogStart = 150;
+  scene.fogEnd = 520;
 
   // One hemispheric for fill + one weak directional for shape. No shadows.
   const hemi = new HemisphericLight("hemi", new Vector3(0, 1, 0), scene);
-  hemi.intensity = 0.85;
-  hemi.diffuse = new Color3(1, 1, 0.98);
-  hemi.groundColor = new Color3(0.4, 0.42, 0.45);
+  hemi.intensity = 0.92;
+  hemi.diffuse = new Color3(1.0, 0.90, 0.91);
+  hemi.groundColor = new Color3(0.42, 0.48, 0.58);
 
   const dir = new DirectionalLight("sun", new Vector3(-0.4, -1, -0.3), scene);
-  dir.intensity = 0.35;
+  dir.diffuse = new Color3(1.0, 0.78, 0.68);
+  dir.intensity = 0.28;
 
   const materials = {
     ground: flatMat("mat.ground", scene, palette.ground),

@@ -10,6 +10,7 @@ import {
 } from "../babylon";
 import type { CarSpec } from "../vehicle/cars";
 import type { Materials } from "../render/scene";
+import { palette } from "../render/palette";
 
 export interface CarPreview {
   canvas: HTMLCanvasElement;
@@ -34,7 +35,7 @@ export function createCarPreview(car: CarSpec): CarPreview {
   const scene = new Scene(engine);
   scene.useRightHandedSystem = true;
   scene.clearColor.set(0, 0, 0, 0);
-  scene.ambientColor = new Color3(0.75, 0.78, 0.8);
+  scene.ambientColor = new Color3(0.76, 0.70, 0.81);
 
   const light = new HemisphericLight("preview.light", new Vector3(0.2, 1, 0.4), scene);
   light.intensity = 1.2;
@@ -69,14 +70,14 @@ export function createCarPreview(car: CarSpec): CarPreview {
 
 function createMaterials(scene: Scene, carColor: Color3): Materials {
   return {
-    ground: mat("preview.ground", scene, new Color3(0.55, 0.62, 0.42)),
-    groundDark: mat("preview.groundDark", scene, new Color3(0.42, 0.49, 0.32)),
-    road: mat("preview.road", scene, new Color3(0.32, 0.32, 0.34)),
-    roadEdge: mat("preview.roadEdge", scene, new Color3(0.92, 0.92, 0.9)),
+    ground: mat("preview.ground", scene, palette.ground),
+    groundDark: mat("preview.groundDark", scene, palette.groundDark),
+    road: mat("preview.road", scene, palette.road),
+    roadEdge: mat("preview.roadEdge", scene, palette.roadEdge),
     carBody: mat("preview.carBody", scene, carColor),
-    carDark: mat("preview.carDark", scene, new Color3(0.07, 0.08, 0.09)),
-    cone: mat("preview.cone", scene, new Color3(0.95, 0.55, 0.18)),
-    shadow: mat("preview.shadow", scene, new Color3(0.18, 0.2, 0.22)),
+    carDark: mat("preview.carDark", scene, palette.carDark),
+    cone: mat("preview.cone", scene, palette.cone),
+    shadow: mat("preview.shadow", scene, palette.shadow),
   };
 }
 

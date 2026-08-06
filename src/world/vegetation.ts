@@ -8,6 +8,7 @@ import {
   InstancedMesh,
 } from "../babylon";
 import type { Vec2 } from "../track/spline";
+import { palette } from "../render/palette";
 
 /**
  * Scatter low-poly trees, grass tufts, flowers, rocks, barrels, signs and a
@@ -24,21 +25,21 @@ const TRACK_CLEARANCE = 6.5;
 const SPAWN_CLEARANCE = 12;
 
 const COUNTS = {
-  pineTrees: 140,
-  roundTrees: 140,
-  bushes: 240,
-  grass: 900,
-  flowers: 380,
-  rocks: 220,
-  boulders: 40,
-  barrels: 30,
-  signs: 18,
-  billboards: 6,
-  haybales: 24,
-  houses: 18,
-  warehouses: 7,
-  towers: 5,
-  mountains: 18,
+  pineTrees: 64,
+  roundTrees: 76,
+  bushes: 110,
+  grass: 320,
+  flowers: 160,
+  rocks: 90,
+  boulders: 24,
+  barrels: 16,
+  signs: 22,
+  billboards: 9,
+  haybales: 12,
+  houses: 12,
+  warehouses: 5,
+  towers: 7,
+  mountains: 20,
 };
 
 export interface Vegetation {
@@ -333,28 +334,28 @@ interface Prototypes {
 }
 
 function buildPrototypes(scene: Scene): Prototypes {
-  const trunkMat   = flatMat("veg.trunkMat", scene, new Color3(0.36, 0.25, 0.18));
-  const leafMatA   = flatMat("veg.leafA",    scene, new Color3(0.21, 0.45, 0.20));
-  const leafMatB   = flatMat("veg.leafB",    scene, new Color3(0.30, 0.55, 0.22));
-  const leafMatC   = flatMat("veg.leafC",    scene, new Color3(0.46, 0.50, 0.20));
-  const pineMat    = flatMat("veg.pineMat",  scene, new Color3(0.14, 0.36, 0.22));
-  const bushMat    = flatMat("veg.bushMat",  scene, new Color3(0.27, 0.50, 0.22));
-  const grassMat   = flatMat("veg.grassMat", scene, new Color3(0.40, 0.62, 0.28));
-  const flowerY    = flatMat("veg.flY",      scene, new Color3(0.95, 0.78, 0.30));
-  const flowerP    = flatMat("veg.flP",      scene, new Color3(0.92, 0.50, 0.66));
-  const flowerW    = flatMat("veg.flW",      scene, new Color3(0.98, 0.96, 0.92));
-  const rockMat    = flatMat("veg.rockMat",  scene, new Color3(0.55, 0.55, 0.55));
-  const boulderMat = flatMat("veg.boulderMat", scene, new Color3(0.42, 0.42, 0.44));
-  const barrelMat  = flatMat("veg.barrelMat", scene, new Color3(0.78, 0.32, 0.20));
-  const postMat    = flatMat("veg.postMat",   scene, new Color3(0.32, 0.32, 0.34));
-  const signMat    = flatMat("veg.signMat",   scene, new Color3(0.92, 0.65, 0.18));
-  const bbBoardMat = flatMat("veg.bbBoardMat",scene, new Color3(0.96, 0.95, 0.92));
-  const hayMat     = flatMat("veg.hayMat",    scene, new Color3(0.88, 0.74, 0.38));
-  const wallMatA   = flatMat("veg.wallA",     scene, new Color3(0.78, 0.72, 0.62));
-  const wallMatB   = flatMat("veg.wallB",     scene, new Color3(0.62, 0.67, 0.70));
-  const roofMat    = flatMat("veg.roof",      scene, new Color3(0.52, 0.20, 0.16));
-  const towerMat   = flatMat("veg.towerMat",  scene, new Color3(0.58, 0.55, 0.50));
-  const mountainMat = flatMat("veg.mountainMat", scene, new Color3(0.50, 0.58, 0.62));
+  const trunkMat   = flatMat("veg.trunkMat", scene, new Color3(0.43, 0.33, 0.45));
+  const leafMatA   = flatMat("veg.leafA",    scene, palette.mint);
+  const leafMatB   = flatMat("veg.leafB",    scene, new Color3(0.65, 0.78, 0.70));
+  const leafMatC   = flatMat("veg.leafC",    scene, new Color3(0.73, 0.61, 0.78));
+  const pineMat    = flatMat("veg.pineMat",  scene, new Color3(0.38, 0.55, 0.53));
+  const bushMat    = flatMat("veg.bushMat",  scene, new Color3(0.63, 0.70, 0.60));
+  const grassMat   = flatMat("veg.grassMat", scene, new Color3(0.72, 0.80, 0.67));
+  const flowerY    = flatMat("veg.flY",      scene, palette.cream);
+  const flowerP    = flatMat("veg.flP",      scene, palette.pink);
+  const flowerW    = flatMat("veg.flW",      scene, new Color3(0.82, 0.73, 0.92));
+  const rockMat    = flatMat("veg.rockMat",  scene, new Color3(0.65, 0.60, 0.73));
+  const boulderMat = flatMat("veg.boulderMat", scene, new Color3(0.48, 0.43, 0.58));
+  const barrelMat  = flatMat("veg.barrelMat", scene, new Color3(0.94, 0.51, 0.50));
+  const postMat    = flatMat("veg.postMat",   scene, palette.mauve);
+  const signMat    = flatMat("veg.signMat",   scene, palette.pink);
+  const bbBoardMat = flatMat("veg.bbBoardMat",scene, palette.cream);
+  const hayMat     = flatMat("veg.hayMat",    scene, new Color3(0.94, 0.78, 0.58));
+  const wallMatA   = flatMat("veg.wallA",     scene, new Color3(0.92, 0.82, 0.78));
+  const wallMatB   = flatMat("veg.wallB",     scene, new Color3(0.70, 0.69, 0.82));
+  const roofMat    = flatMat("veg.roof",      scene, new Color3(0.48, 0.31, 0.49));
+  const towerMat   = flatMat("veg.towerMat",  scene, new Color3(0.72, 0.61, 0.76));
+  const mountainMat = flatMat("veg.mountainMat", scene, new Color3(0.62, 0.58, 0.76));
 
   const trunk = cyl("veg.trunk.proto", scene, { diameterTop: 0.18, diameterBottom: 0.28, height: 1.6, tessellation: 8 }, trunkMat);
 

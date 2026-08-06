@@ -17,10 +17,17 @@ import { CARS, APEX_RS, type CarSpec } from "./vehicle/cars";
 import { buildVegetation, type Vegetation } from "./world/vegetation";
 import { buildEndlessProps, type EndlessProps } from "./world/endlessProps";
 import { buildTerrainFeatures, type TerrainFeatures } from "./world/terrain";
+import { buildDreamscape } from "./world/dreamscape";
 import { Input } from "./game/input";
 import { FollowCamera } from "./game/camera";
 import { Minimap } from "./game/minimap";
-import { EngineAudio, TireScreech } from "./game/audio";
+import {
+  DREAM_TRACKS,
+  DreamRadio,
+  EngineAudio,
+  TireScreech,
+  type DreamTrackId,
+} from "./game/audio";
 import { createCarPreview, type CarPreview } from "./game/carPreview";
 import { RaceTimer, formatLap } from "./game/race";
 import { TireEffects } from "./game/tireEffects";
@@ -38,6 +45,10 @@ const startTrackBtn = document.getElementById("startTrackBtn");
 const designStats = document.getElementById("designStats");
 const menuEl = document.getElementById("menu");
 const appRoot = document.getElementById("app");
+const musicTrack = document.getElementById("musicTrack") as HTMLSelectElement | null;
+const musicToggle = document.getElementById("musicToggle") as HTMLButtonElement | null;
+const musicStatus = document.getElementById("musicStatus");
+const dreamCaption = document.getElementById("dreamCaption");
 if (!canvas) throw new Error("renderCanvas not found");
 if (!appRoot) throw new Error("#app not found");
 if (!menuEl) throw new Error("#menu not found");
@@ -45,7 +56,8 @@ if (!menuEl) throw new Error("#menu not found");
 const ctx = createRenderContext(canvas);
 const phys = await createPhysicsWorld();
 
-buildSky(ctx.scene);
+const dreamSky = buildSky(ctx.scene);
+const dreamscape = buildDreamscape(ctx.scene);
 const ground: Ground = buildGround(ctx, phys);
 
 const input = new Input();
@@ -53,9 +65,49 @@ const followCam = new FollowCamera(ctx.scene, canvas);
 const designer = new TrackDesigner(ctx.scene, ctx.engine, canvas);
 const minimap = new Minimap(appRoot);
 const engineAudio = new EngineAudio();
+const dreamRadio = new DreamRadio(engineAudio.ctx);
 const tireScreech = new TireScreech(engineAudio.ctx);
 const tireEffects = new TireEffects(ctx.scene);
 let raceTimer: RaceTimer | null = null;
+
+for (const trackOption of DREAM_TRACKS) {
+  const option = document.createElement("option");
+  option.value = trackOption.id;
+  option.textContent = trackOption.label;
+  musicTrack?.appendChild(option);
+}
+
+function isDreamTrackId(value: string): value is DreamTrackId {
+  return DREAM_TRACKS.some((trackOption) => trackOption.id === value);
+}
+
+function syncRadioUi(): void {
+  const playing = dreamRadio.isPlaying;
+  if (musicTrack) musicTrack.value = dreamRadio.currentTrack;
+  if (musicToggle) {
+    musicToggle.textContent = playing ? "PAUSE" : "PLAY";
+    musicToggle.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  if (musicStatus) {
+    musicStatus.textContent = playing ? "ON AIR · 实时合成" : "SIGNAL SLEEPING";
+  }
+  document.getElementById("dreamRadio")?.classList.toggle("playing", playing);
+}
+
+const onMusicTrackChange = (): void => {
+  const value = musicTrack?.value;
+  if (value && isDreamTrackId(value)) dreamRadio.setTrack(value);
+  syncRadioUi();
+};
+let radioAutoStart = true;
+const onMusicToggle = (): void => {
+  dreamRadio.toggle();
+  radioAutoStart = dreamRadio.isPlaying;
+  syncRadioUi();
+};
+musicTrack?.addEventListener("change", onMusicTrackChange);
+musicToggle?.addEventListener("click", onMusicToggle);
+syncRadioUi();
 
 // ── mobile touch controls ──────────────────────────────────────────────────
 
@@ -121,14 +173,28 @@ let carPreviews: CarPreview[] = [];
 
 let menuStep: "car" | "track" = "car";
 
+function appendMenuHeading(kicker: string, title: string, note: string): void {
+  const eyebrow = document.createElement("div");
+  eyebrow.className = "menuEyebrow";
+  eyebrow.textContent = kicker;
+  const heading = document.createElement("h2");
+  heading.textContent = title;
+  const subtitle = document.createElement("p");
+  subtitle.className = "menuNote";
+  subtitle.textContent = note;
+  menuEl!.append(eyebrow, heading, subtitle);
+}
+
 function renderMenu(): void {
   for (const p of carPreviews) p.dispose();
   carPreviews = [];
   menuEl!.innerHTML = "";
   if (menuStep === "car") {
-    const h = document.createElement("h2");
-    h.textContent = "Choose your car";
-    menuEl!.appendChild(h);
+    appendMenuHeading(
+      "RALLY DREAM / SIGNAL 07",
+      "选择一辆旧梦里的车",
+      "CHOOSE THE CAR YOU REMEMBER",
+    );
 
     for (const car of CARS) {
       const b = document.createElement("button");
@@ -148,9 +214,11 @@ function renderMenu(): void {
       menuEl!.appendChild(b);
     }
   } else {
-    const h = document.createElement("h2");
-    h.textContent = `Choose a track — ${selectedCar.label}`;
-    menuEl!.appendChild(h);
+    appendMenuHeading(
+      `MEMORY VEHICLE / ${selectedCar.label.toUpperCase()}`,
+      "你想开向哪里？",
+      "THE ROAD IS WAITING. IT MAY NOT LEAD BACK.",
+    );
 
     for (const p of PRESETS) {
       const b = document.createElement("button");
@@ -163,22 +231,22 @@ function renderMenu(): void {
     const endlessBtn = document.createElement("button");
     endlessBtn.className = "opt";
     endlessBtn.innerHTML =
-      `<strong>Endless Highway</strong>` +
-      `<span>Procedural mix of straights, sweepers and chicanes that streams forever from a random seed.</span>`;
+      `<strong>Endless Highway / 无尽公路</strong>` +
+      `<span>A road assembled from a memory that never happened.</span>`;
     endlessBtn.addEventListener("click", () => enterDriveModeEndless());
     menuEl!.appendChild(endlessBtn);
 
     const draw = document.createElement("button");
     draw.className = "opt";
     draw.innerHTML =
-      `<strong>Custom — Draw Your Own</strong>` +
-      `<span>Sketch any path on the ground from a top-down view.</span>`;
+      `<strong>Draw a Memory / 绘制记忆</strong>` +
+      `<span>Sketch a road, then enter it.</span>`;
     draw.addEventListener("click", () => enterDesignMode());
     menuEl!.appendChild(draw);
 
     const back = document.createElement("button");
-    back.className = "opt";
-    back.innerHTML = `<strong>← Back</strong><span>Pick a different car.</span>`;
+    back.className = "opt backOpt";
+    back.innerHTML = `<strong>← WAKE UP</strong><span>Pick a different car.</span>`;
     back.addEventListener("click", () => {
       menuStep = "car";
       renderMenu();
@@ -190,6 +258,7 @@ renderMenu();
 
 function showMenu(): void {
   mode = "menu";
+  appRoot!.dataset.mode = mode;
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
@@ -205,6 +274,7 @@ function showMenu(): void {
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
   minimap.hide();
+  dreamCaption?.classList.remove("visible");
   setMobileDrivingControlsVisible(false);
   menuStep = "car";
   renderMenu();
@@ -221,6 +291,7 @@ function setMobileDrivingControlsVisible(v: boolean): void {
 
 function enterDesignMode(): void {
   mode = "design";
+  appRoot!.dataset.mode = mode;
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
@@ -236,6 +307,7 @@ function enterDesignMode(): void {
   designPanel?.classList.add("visible");
   updateDesignStats();
   minimap.hide();
+  dreamCaption?.classList.remove("visible");
   setMobileDrivingControlsVisible(false);
   menuEl!.classList.remove("visible");
 }
@@ -262,11 +334,13 @@ function startDrive(built: BuiltTrack): void {
   followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
   mode = "drive";
+  appRoot!.dataset.mode = mode;
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
   menuEl!.classList.remove("visible");
   minimap.setCenterline(built.centerline, built.closed);
   minimap.show();
+  dreamCaption?.classList.add("visible");
   setMobileDrivingControlsVisible(true);
 }
 
@@ -304,11 +378,13 @@ function enterDriveModeEndless(): void {
   followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
   mode = "drive";
+  appRoot!.dataset.mode = mode;
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
   menuEl!.classList.remove("visible");
   minimap.setCenterline(endless.centerline);
   minimap.show();
+  dreamCaption?.classList.add("visible");
   setMobileDrivingControlsVisible(true);
 }
 
@@ -385,12 +461,17 @@ clearTrackBtn?.addEventListener("click", onClearTrack);
 startTrackBtn?.addEventListener("click", onStartTrack);
 
 const onGlobalKeyDown = (e: KeyboardEvent): void => {
+  engineAudio.start();
   if (e.code === "Enter") {
     if (mode === "design" && designer.hasUsableStroke()) enterDriveModeFromDesigner();
   } else if (e.code === "KeyT") {
     if (mode === "drive") showMenu();
   } else if (e.code === "Escape") {
     if (mode === "design") showMenu();
+  } else if (e.code === "KeyM" && !e.repeat) {
+    dreamRadio.toggle();
+    radioAutoStart = dreamRadio.isPlaying;
+    syncRadioUi();
   }
 };
 window.addEventListener("keydown", onGlobalKeyDown);
@@ -398,8 +479,15 @@ window.addEventListener("keydown", onGlobalKeyDown);
 const onResize = (): void => ctx.engine.resize();
 window.addEventListener("resize", onResize);
 
-const onFirstPointerDown = (): void => engineAudio.start();
-window.addEventListener("pointerdown", onFirstPointerDown, { once: true });
+const onFirstPointerDown = (event: PointerEvent): void => {
+  engineAudio.start();
+  const target = event.target;
+  if (target instanceof Element && target.closest("#dreamRadio")) return;
+  if (radioAutoStart) dreamRadio.start();
+  syncRadioUi();
+  window.removeEventListener("pointerdown", onFirstPointerDown);
+};
+window.addEventListener("pointerdown", onFirstPointerDown);
 
 // Initial state: menu.
 showMenu();
@@ -407,8 +495,16 @@ showMenu();
 // ── render loop ───────────────────────────────────────────────────────────
 
 const tmpQ = new Quaternion();
+const ambienceOrigin = { x: 0, z: 0 };
+const dreamMessages = [
+  "这条路记得你 / THE ROAD REMEMBERS",
+  "你是不是走丢了？ / ARE YOU LOST?",
+  "雨停在昨天 / THE RAIN ENDED YESTERDAY",
+  "继续向前 / KEEP GOING",
+] as const;
 let last = performance.now();
 let frameCounter = 0;
+let lastDreamMessage = -1;
 
 ctx.engine.runRenderLoop(() => {
   const now = performance.now();
@@ -469,6 +565,22 @@ ctx.engine.runRenderLoop(() => {
     if (mode === "design" && frameCounter % 10 === 0) updateDesignStats();
   }
 
+  const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
+  const elapsedSeconds = now / 1000;
+  dreamSky.update(elapsedSeconds, ambienceFocus);
+  dreamscape.update(elapsedSeconds, ambienceFocus);
+
+  if (mode === "drive" && dreamCaption) {
+    const messageIndex = Math.floor(elapsedSeconds / 11) % dreamMessages.length;
+    if (messageIndex !== lastDreamMessage) {
+      lastDreamMessage = messageIndex;
+      dreamCaption.textContent = dreamMessages[messageIndex];
+      dreamCaption.classList.remove("changing");
+      void dreamCaption.offsetWidth;
+      dreamCaption.classList.add("changing");
+    }
+  }
+
   ctx.scene.render();
 
   if (hud) {
@@ -495,7 +607,8 @@ ctx.engine.runRenderLoop(() => {
         : `WASD / Arrows  drive\n` +
           `Space          handbrake\n` +
           `R              reset to start\n` +
-          `T              back to menu`;
+          `T              back to menu\n` +
+          `M              dream radio`;
       const race = raceTimer?.snapshot();
       const raceHud = race?.enabled
         ? `LAP ${race.lap}  CP ${race.checkpoint}/${race.checkpointCount}\nTIME ${formatLap(race.currentLapMs)}\nBEST ${formatLap(race.bestLapMs)}\n`
@@ -524,13 +637,16 @@ if (import.meta.hot) {
     editorHintToggle?.removeEventListener("change", onEditorHintToggle);
     clearTrackBtn?.removeEventListener("click", onClearTrack);
     startTrackBtn?.removeEventListener("click", onStartTrack);
+    musicTrack?.removeEventListener("change", onMusicTrackChange);
+    musicToggle?.removeEventListener("click", onMusicToggle);
     for (const p of carPreviews) p.dispose();
     carPreviews = [];
     input.dispose();
     designer.dispose();
     minimap.dispose();
-    engineAudio.dispose();
+    dreamRadio.dispose();
     tireScreech.dispose();
+    engineAudio.dispose();
     tireEffects.dispose();
     if (raceTimer) raceTimer.dispose();
     if (vehicle) vehicle.dispose();
@@ -540,6 +656,8 @@ if (import.meta.hot) {
     if (terrainFeatures) terrainFeatures.dispose();
     if (endlessProps) endlessProps.dispose();
     ground.dispose();
+    dreamscape.dispose();
+    dreamSky.dispose();
     ctx.engine.stopRenderLoop();
     ctx.scene.dispose();
     ctx.engine.dispose();

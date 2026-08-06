@@ -8,6 +8,7 @@ import {
   TransformNode,
 } from "../babylon";
 import type { Vec2 } from "../track/spline";
+import { palette } from "../render/palette";
 
 const RADIUS = 760;
 const TRACK_CLEARANCE = 10;
@@ -140,12 +141,12 @@ interface Prototypes {
 }
 
 function buildPrototypes(scene: Scene): Prototypes {
-  const meadowMat = flatMat("terrain.meadow", scene, new Color3(0.44, 0.58, 0.30));
-  const dirtMat = flatMat("terrain.dirt", scene, new Color3(0.50, 0.38, 0.25));
-  const sandMat = flatMat("terrain.sand", scene, new Color3(0.74, 0.65, 0.42));
-  const pondMat = flatMat("terrain.pond", scene, new Color3(0.26, 0.52, 0.66));
-  const hillMat = flatMat("terrain.hill", scene, new Color3(0.47, 0.55, 0.32));
-  const rockMat = flatMat("terrain.rock", scene, new Color3(0.48, 0.48, 0.50));
+  const meadowMat = flatMat("terrain.meadow", scene, new Color3(0.58, 0.72, 0.65));
+  const dirtMat = flatMat("terrain.dirt", scene, new Color3(0.73, 0.58, 0.67));
+  const sandMat = flatMat("terrain.sand", scene, new Color3(0.89, 0.75, 0.66));
+  const pondMat = flatMat("terrain.pond", scene, palette.cyan);
+  const hillMat = flatMat("terrain.hill", scene, new Color3(0.58, 0.67, 0.62));
+  const rockMat = flatMat("terrain.rock", scene, new Color3(0.62, 0.57, 0.70));
 
   meadowMat.zOffset = -0.2;
   dirtMat.zOffset = -0.3;
