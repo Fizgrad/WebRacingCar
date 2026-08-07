@@ -180,11 +180,18 @@ let journeyDistance = 0;
 let lastJourneyPosition: { x: number; z: number } | null = null;
 let captionUntil = 0;
 let intrusiveUntil = 0;
-let nextIntrusionAt = 17;
+let nextIntrusionAt = 30;
 let intrusionIndex = 0;
 let memoryIntensity = 0;
 let uiFractureAmount = 0;
 let memoryMood = 0;
+let terminalCycleStartedAt: number | null = null;
+let dreamCaptionSource = dreamCaption?.textContent ?? "";
+let intrusiveCaptionSource = "";
+
+const TEXT_QUIET_SECONDS = 30;
+const TERMINAL_CYCLE_SECONDS = 33;
+const RECOVERED_FRACTURE = 0.08;
 
 const AMBIENT_INTRUSIONS = [
   "不要回头\nDO NOT TURN AROUND",
@@ -205,11 +212,13 @@ function resetDreamJourney(): void {
   lastJourneyPosition = null;
   captionUntil = 0;
   intrusiveUntil = 0;
-  nextIntrusionAt = 17;
+  nextIntrusionAt = TEXT_QUIET_SECONDS;
   intrusionIndex = 0;
   memoryIntensity = 0;
   uiFractureAmount = 0;
   memoryMood = 0;
+  terminalCycleStartedAt = null;
+  intrusiveCaptionSource = "";
   memoryAtmosphere.reset();
   uiFracture.reset();
   minimap.setFracture(0);
@@ -222,6 +231,7 @@ function resetDreamJourney(): void {
 
 function showDreamCaption(message: string, duration = 6.5): void {
   if (!dreamCaption) return;
+  dreamCaptionSource = message;
   dreamCaption.textContent = message;
   dreamCaption.classList.add("visible");
   dreamCaption.classList.remove("changing");
@@ -232,13 +242,33 @@ function showDreamCaption(message: string, duration = 6.5): void {
 
 function showIntrusiveCaption(message: string, duration = 1.75): void {
   if (!intrusiveCaption) return;
-  intrusiveCaption.textContent = uiFracture.isTerminal
-    ? uiFracture.corruptText(message, performance.now() / 1000, 1)
-    : message;
+  intrusiveCaptionSource = message;
+  intrusiveCaption.textContent = message;
   intrusiveCaption.classList.remove("visible");
   void intrusiveCaption.offsetWidth;
   intrusiveCaption.classList.add("visible");
   intrusiveUntil = driveElapsed + duration;
+}
+
+function applyTerminalFractureCycle(baseAmount: number): number {
+  if (baseAmount < 0.995) {
+    terminalCycleStartedAt = null;
+    return baseAmount;
+  }
+
+  terminalCycleStartedAt ??= driveElapsed;
+  const phase = (driveElapsed - terminalCycleStartedAt) % TERMINAL_CYCLE_SECONDS;
+  if (phase < 3) return 1;
+  if (phase < 13) {
+    const recovery = smoothstep01((phase - 3) / 10);
+    return 1 - recovery * (1 - RECOVERED_FRACTURE);
+  }
+  if (phase < 23) return RECOVERED_FRACTURE;
+  if (phase < 33) {
+    const collapse = smoothstep01((phase - 23) / 10);
+    return RECOVERED_FRACTURE + collapse * (1 - RECOVERED_FRACTURE);
+  }
+  return 1;
 }
 
 function installMemoryRoad(
@@ -659,10 +689,18 @@ ctx.engine.runRenderLoop(() => {
       }
     }
 
-    const roadState = memoryRoad?.update({ x: pos.x, z: pos.z }, elapsedSeconds);
+    const textEventsEnabled = driveElapsed >= TEXT_QUIET_SECONDS;
+    const roadState = memoryRoad?.update(
+      { x: pos.x, z: pos.z },
+      elapsedSeconds,
+      textEventsEnabled,
+    );
     memoryIntensity = roadState?.intensity ?? 0;
-    uiFractureAmount = endless
+    const baseFractureAmount = endless
       ? smoothstep01((journeyDistance - 220) / 2200)
+      : 0;
+    uiFractureAmount = endless
+      ? applyTerminalFractureCycle(baseFractureAmount)
       : 0;
     const atmosphere = memoryAtmosphere.update(
       driveElapsed,
@@ -670,7 +708,7 @@ ctx.engine.runRenderLoop(() => {
     );
     memoryMood = atmosphere.mood;
     if (roadState?.caption) showDreamCaption(roadState.caption);
-    else if (atmosphere.caption) showDreamCaption(atmosphere.caption, 7.2);
+    else if (textEventsEnabled && atmosphere.caption) showDreamCaption(atmosphere.caption, 7.2);
 
     const audioDream = clamp01(memoryIntensity * 0.92 + uiFractureAmount * 0.62);
     dreamRadio.updateDreamState(audioDream, elapsedSeconds);
@@ -685,7 +723,7 @@ ctx.engine.runRenderLoop(() => {
     if (roadState?.intrusion) {
       showIntrusiveCaption(roadState.intrusion);
       nextIntrusionAt = Math.max(nextIntrusionAt, driveElapsed + 14);
-    } else if (driveElapsed >= nextIntrusionAt) {
+    } else if (textEventsEnabled && driveElapsed >= nextIntrusionAt) {
       const message = AMBIENT_INTRUSIONS[intrusionIndex % AMBIENT_INTRUSIONS.length];
       showIntrusiveCaption(message);
       intrusionIndex += 1;
@@ -693,17 +731,17 @@ ctx.engine.runRenderLoop(() => {
       nextIntrusionAt = driveElapsed + (uiFracture.isTerminal ? 4.2 : ordinaryGap);
     }
 
-    if (endless && uiFracture.isTerminal) {
+    if (endless) {
       if (dreamCaption?.classList.contains("visible")) {
         dreamCaption.textContent = uiFracture.corruptText(
-          dreamCaption.textContent ?? "",
+          dreamCaptionSource,
           elapsedSeconds,
           1,
         );
       }
       if (intrusiveCaption?.classList.contains("visible")) {
         intrusiveCaption.textContent = uiFracture.corruptText(
-          intrusiveCaption.textContent ?? "",
+          intrusiveCaptionSource,
           elapsedSeconds,
           1,
         );

@@ -95,6 +95,32 @@ export function buildDreamscape(scene: Scene): Dreamscape {
     });
   }
 
+  // Misprinted scenery fragments: room corners with detached walls,
+  // staircases whose middle steps slipped sideways, and ceiling lights
+  // hanging in open air. They follow the same deterministic horizon ring as
+  // the gates, so their wrongness is stable rather than flickering randomly.
+  for (let i = 0; i < 6; i++) {
+    const fragment = makeMisprintCluster(scene, frame, portal, stair, eyePupil, i);
+    const angle = (i / 6) * Math.PI * 2 + 0.28 + random() * 0.34;
+    const distance = 78 + random() * 118;
+    const baseY = 3 + random() * 17;
+    fragment.position.set(
+      Math.cos(angle) * distance,
+      baseY,
+      Math.sin(angle) * distance,
+    );
+    fragment.rotation.y = -angle + (random() - 0.5) * 0.8;
+    fragment.scaling.setAll(0.78 + random() * 0.62);
+    fragment.parent = root;
+    animated.push({
+      node: fragment,
+      baseY,
+      phase: random() * Math.PI * 2,
+      amplitude: 0.25 + random() * 0.65,
+      speed: 0.06 + random() * 0.08,
+    });
+  }
+
   // One distant watching shape: geometric enough to stay playful, but just
   // recognizable enough to make the landscape feel aware of the player.
   const eye = makeEye(scene, eyeWhite, eyeIris, eyePupil);
@@ -175,6 +201,117 @@ function makeEye(
   pupil.isPickable = false;
   pupil.parent = root;
   return root;
+}
+
+function makeMisprintCluster(
+  scene: Scene,
+  frameMaterial: StandardMaterial,
+  lightMaterial: StandardMaterial,
+  fillMaterial: StandardMaterial,
+  darkMaterial: StandardMaterial,
+  index: number,
+): TransformNode {
+  const root = new TransformNode(`dream.misprint.${index}`, scene);
+
+  if (index % 3 === 0) {
+    addDreamBox(scene, root, `dream.misprint.room.floor.${index}`, 9, 0.3, 7, 0, 0, 0, fillMaterial);
+    addDreamBox(scene, root, `dream.misprint.room.back.${index}`, 9, 5.3, 0.28, 0, 2.8, 3.35, frameMaterial);
+    const side = addDreamBox(scene, root, `dream.misprint.room.side.${index}`, 0.28, 5.3, 7, -4.35, 3.7, 0, frameMaterial);
+    side.rotation.z = 0.13;
+    addDreamBox(scene, root, `dream.misprint.room.window.${index}`, 2.4, 2.0, 0.05, 1.8, 3.0, 3.18, lightMaterial);
+    const duplicate = addDreamBox(scene, root, `dream.misprint.room.duplicate.${index}`, 4.8, 0.32, 3.4, 4.7, 6.3, -1.2, fillMaterial);
+    duplicate.rotation.z = -0.22;
+    duplicate.rotation.y = 0.31;
+  } else if (index % 3 === 1) {
+    for (let stepIndex = 0; stepIndex < 10; stepIndex++) {
+      const slipped = stepIndex >= 4 && stepIndex <= 6;
+      const step = addDreamBox(
+        scene,
+        root,
+        `dream.misprint.stair.${index}.${stepIndex}`,
+        4.7,
+        0.38,
+        1.35,
+        slipped ? 2.8 : stepIndex > 6 ? -1.1 : 0,
+        stepIndex * 0.58,
+        stepIndex * 1.22,
+        stepIndex === 5 ? lightMaterial : fillMaterial,
+      );
+      step.rotation.y = stepIndex === 6 ? 0.72 : 0;
+      step.rotation.z = stepIndex === 4 ? 0.14 : 0;
+    }
+    addDreamBox(scene, root, `dream.misprint.stair.top.${index}`, 0.38, 6.2, 0.42, -2.1, 8.7, 11.3, frameMaterial);
+    addDreamBox(scene, root, `dream.misprint.stair.top2.${index}`, 0.38, 6.2, 0.42, 2.1, 8.7, 11.3, frameMaterial);
+    addDreamBox(scene, root, `dream.misprint.stair.header.${index}`, 4.6, 0.38, 0.42, 0, 11.6, 11.3, frameMaterial);
+  } else {
+    addDreamBox(scene, root, `dream.misprint.lamp.beam.${index}`, 14.5, 0.35, 0.42, 0, 9.2, 0, darkMaterial);
+    for (let lampIndex = -1; lampIndex <= 1; lampIndex++) {
+      const poleHeight = 4.2 + (lampIndex + 1) * 1.35;
+      const pole = addDreamBox(
+        scene,
+        root,
+        `dream.misprint.lamp.pole.${index}.${lampIndex}`,
+        0.26,
+        poleHeight,
+        0.26,
+        lampIndex * 4.6,
+        9.0 - poleHeight / 2,
+        lampIndex * 0.8,
+        darkMaterial,
+      );
+      pole.rotation.z = lampIndex * 0.08;
+      const light = addDreamBox(
+        scene,
+        root,
+        `dream.misprint.lamp.light.${index}.${lampIndex}`,
+        2.8,
+        0.18,
+        0.72,
+        lampIndex * 4.6,
+        6.8 - poleHeight,
+        lampIndex * 0.8,
+        lightMaterial,
+      );
+      light.rotation.y = lampIndex * 0.25;
+    }
+    for (let echoIndex = 0; echoIndex < 4; echoIndex++) {
+      const echo = addDreamBox(
+        scene,
+        root,
+        `dream.misprint.lamp.echo.${index}.${echoIndex}`,
+        1.1,
+        1.1,
+        0.18,
+        -5.4 + echoIndex * 3.6,
+        1.2 + echoIndex * 0.7,
+        3.6 + echoIndex * 1.5,
+        echoIndex % 2 === 0 ? fillMaterial : frameMaterial,
+      );
+      echo.rotation.z = echoIndex * 0.17;
+    }
+  }
+
+  return root;
+}
+
+function addDreamBox(
+  scene: Scene,
+  parent: TransformNode,
+  name: string,
+  width: number,
+  height: number,
+  depth: number,
+  x: number,
+  y: number,
+  z: number,
+  material: StandardMaterial,
+): Mesh {
+  const mesh = MeshBuilder.CreateBox(name, { width, height, depth }, scene);
+  mesh.position.set(x, y, z);
+  mesh.material = material;
+  mesh.isPickable = false;
+  mesh.parent = parent;
+  return mesh;
 }
 
 function flatMat(

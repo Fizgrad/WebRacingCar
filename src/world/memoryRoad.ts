@@ -145,7 +145,7 @@ export class MemoryRoad {
 
     while (this.nextEventDistance <= total - endMargin) {
       this.addEncounter(this.nextEventDistance);
-      this.nextEventDistance += 390 + this.random() * 285;
+      this.nextEventDistance += 315 + this.random() * 240;
     }
 
     // Player-drawn roads can be much shorter than the preset/endless roads.
@@ -156,7 +156,11 @@ export class MemoryRoad {
     }
   }
 
-  update(carPosition: { x: number; z: number }, elapsedSeconds: number): MemoryRoadState {
+  update(
+    carPosition: { x: number; z: number },
+    elapsedSeconds: number,
+    allowTextEvents = true,
+  ): MemoryRoadState {
     const progress = this.progressAt(carPosition);
     let intensity = 0;
     let caption: string | null = null;
@@ -172,11 +176,11 @@ export class MemoryRoad {
       const weight = encounter.kind === "portal" ? 1 : 0.78;
       intensity = Math.max(intensity, proximity * proximity * weight);
 
-      if (!encounter.triggered && distance < 62) {
+      if (allowTextEvents && !encounter.triggered && distance < 62) {
         encounter.triggered = true;
         caption ??= encounter.message;
       }
-      if (!encounter.intrusionTriggered && distance < 27) {
+      if (allowTextEvents && !encounter.intrusionTriggered && distance < 27) {
         encounter.intrusionTriggered = true;
         intrusion ??= encounter.intrusion;
       }
@@ -185,7 +189,6 @@ export class MemoryRoad {
 
       if (
         this.streaming &&
-        encounter.triggered &&
         encounter.distanceAlong < progress - 470
       ) {
         encounter.root.dispose(false, false);
@@ -234,6 +237,13 @@ export class MemoryRoad {
       side,
       ordinal,
     );
+    motions.push(...buildSceneryErrors(
+      this.scene,
+      visual,
+      this.materials,
+      side,
+      ordinal,
+    ));
     buildRoadAnomaly(
       this.scene,
       root,
@@ -319,6 +329,109 @@ function buildEncounter(
     case "bus-stop":
       return buildBusStop(scene, parent, materials, side, ordinal);
   }
+}
+
+function buildSceneryErrors(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const motions: MotionPart[] = [];
+
+  if (ordinal % 4 === 0) {
+    for (let i = 0; i < 3; i++) {
+      const echo = new TransformNode(`memory.errorDoor.${ordinal}.${i}`, scene);
+      const baseY = 2.8 + i * 1.45;
+      echo.position.set(-side * (13 + i * 4.2), baseY, -31 + i * 22);
+      echo.rotation.y = -side * (0.16 + i * 0.2);
+      echo.rotation.z = (i - 1) * 0.12;
+      echo.scaling.setAll(0.72 + i * 0.18);
+      echo.parent = parent;
+      addBox(scene, echo, `memory.errorDoor.${ordinal}.${i}.left`, 0.34, 5.6, 0.38, -1.75, 0, 0, materials.cream);
+      addBox(scene, echo, `memory.errorDoor.${ordinal}.${i}.right`, 0.34, 5.6, 0.38, 1.75, 0, 0, materials.cream);
+      addBox(scene, echo, `memory.errorDoor.${ordinal}.${i}.top`, 3.84, 0.34, 0.38, 0, 2.64, 0, materials.cream);
+      if (i === 1) {
+        addBox(scene, echo, `memory.errorDoor.${ordinal}.${i}.void`, 3.15, 5.0, 0.04, 0, -0.16, 0.08, materials.dark);
+      }
+      motions.push({ node: echo, baseY, amplitude: 0.18 + i * 0.06, speed: 0.14, phase: ordinal + i });
+    }
+  } else if (ordinal % 4 === 1) {
+    const stair = new TransformNode(`memory.errorStair.${ordinal}`, scene);
+    stair.position.set(side * 14, 0.4, -24);
+    stair.rotation.y = side * 0.24;
+    stair.parent = parent;
+    for (let i = 0; i < 9; i++) {
+      const broken = i >= 3 && i <= 5;
+      const step = addBox(
+        scene,
+        stair,
+        `memory.errorStair.${ordinal}.${i}`,
+        4.8,
+        0.32,
+        1.25,
+        broken ? -side * 3.2 : i > 5 ? side * 1.15 : 0,
+        i * 0.54,
+        i * 1.16,
+        i === 4 ? materials.pink : materials.lavender,
+      );
+      step.rotation.y = i === 5 ? side * 0.7 : 0;
+      step.rotation.z = i === 3 ? side * 0.12 : 0;
+    }
+    motions.push({ node: stair, baseY: 0.4, amplitude: 0.22, speed: 0.1, phase: ordinal });
+  } else if (ordinal % 4 === 2) {
+    const lights = new TransformNode(`memory.errorLights.${ordinal}`, scene);
+    lights.position.set(-side * 16, 0, -8);
+    lights.rotation.y = -side * 0.2;
+    lights.parent = parent;
+    addBox(scene, lights, `memory.errorLights.${ordinal}.beam`, 15, 0.32, 0.4, 0, 10.2, 0, materials.dark);
+    for (let i = -1; i <= 1; i++) {
+      const length = 4.4 + (i + 1) * 1.5;
+      const pole = addBox(
+        scene,
+        lights,
+        `memory.errorLights.${ordinal}.pole.${i}`,
+        0.24,
+        length,
+        0.24,
+        i * 4.8,
+        10.0 - length / 2,
+        i * 0.65,
+        materials.mauve,
+      );
+      pole.rotation.z = i * 0.08;
+      addBox(
+        scene,
+        lights,
+        `memory.errorLights.${ordinal}.light.${i}`,
+        2.7,
+        0.16,
+        0.65,
+        i * 4.8,
+        9.7 - length,
+        i * 0.65,
+        materials.fluorescent,
+      );
+    }
+    motions.push({ node: lights, baseY: 0, amplitude: 0.16, speed: 0.08, phase: ordinal });
+  } else {
+    for (let i = 0; i < 2; i++) {
+      const room = new TransformNode(`memory.errorRoom.${ordinal}.${i}`, scene);
+      const baseY = 3.4 + i * 3.1;
+      room.position.set((i === 0 ? side : -side) * (15 + i * 4), baseY, -19 + i * 35);
+      room.rotation.set(i * 0.11, side * (0.3 + i * 0.24), (i === 0 ? -1 : 1) * 0.14);
+      room.scaling.setAll(0.78 + i * 0.2);
+      room.parent = parent;
+      addBox(scene, room, `memory.errorRoom.${ordinal}.${i}.floor`, 8.4, 0.28, 6.5, 0, 0, 0, materials.lavender);
+      addBox(scene, room, `memory.errorRoom.${ordinal}.${i}.back`, 8.4, 4.8, 0.26, 0, 2.45, 3.1, materials.cream);
+      addBox(scene, room, `memory.errorRoom.${ordinal}.${i}.side`, 0.26, 4.8, 6.5, -4.05, 3.2, 0, materials.cream);
+      addBox(scene, room, `memory.errorRoom.${ordinal}.${i}.window`, 2.1, 1.65, 0.04, 1.6, 2.7, 2.94, materials.portal);
+      motions.push({ node: room, baseY, amplitude: 0.26, speed: 0.09, phase: ordinal + i * 1.4 });
+    }
+  }
+
+  return motions;
 }
 
 function buildGiants(
