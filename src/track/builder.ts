@@ -39,7 +39,7 @@ export interface BuiltTrack {
   dispose(): void;
 }
 
-const ROAD_WIDTH = 8; // meters
+const DEFAULT_ROAD_WIDTH = 8; // meters
 const EDGE_WIDTH = 0.35;
 /** Road surface y. Bumped well above the ground so depth precision at the
  *  fog limit (~720 m) doesn't let the green plane bleed through. */
@@ -55,10 +55,8 @@ const SAMPLES_PER_SEGMENT = 16;
  *  can fit between. */
 const MIN_INPUT_STEP = 5.0;
 const RESAMPLE_STEP = 0.5; // meters along the smoothed spline
-/** Minimum radius of any corner. Must be > ROAD_WIDTH/2 so the offset ribbon
- *  on the inside of the curve never crosses the centerline (which would flip
- *  triangle winding and tear the road visually). Includes a safety margin. */
-const MIN_CORNER_RADIUS = ROAD_WIDTH * 1.25;
+/** Corner radius is derived from each road's width so the offset ribbon on
+ *  the inside of a curve never crosses the centerline. */
 const SHARP_ANGLE_DEG = 8; // anything that turns more than this is rounded
 const ARC_SAMPLES = 12;
 const SMOOTH_LAMBDA = 0.4;
@@ -82,9 +80,12 @@ export function buildPlayerTrack(
   ctx: RenderContext,
   phys: PhysicsWorld,
   drawn: ReadonlyArray<Vec2>,
-  opts?: { walls?: boolean; closed?: boolean },
+  opts?: { walls?: boolean; closed?: boolean; roadWidth?: number },
 ): BuiltTrack | null {
   if (drawn.length < 2) return null;
+
+  const roadWidth = Math.max(5, opts?.roadWidth ?? DEFAULT_ROAD_WIDTH);
+  const minCornerRadius = roadWidth * 1.25;
 
   const source = opts?.closed && distance2(drawn[0], drawn[drawn.length - 1]) < 1e-6
     ? drawn.slice(0, -1)
@@ -101,8 +102,8 @@ export function buildPlayerTrack(
   //    This mirrors the user's requirement of "曲率高的地方平滑一下".
   const adaptiveSmoothed = closed ? cleaned : adaptiveSmooth(cleaned, 0.4, 8);
   const rounded = closed
-    ? roundSharpCornersClosed(adaptiveSmoothed, MIN_CORNER_RADIUS, SHARP_ANGLE_DEG, ARC_SAMPLES)
-    : roundSharpCorners(adaptiveSmoothed, MIN_CORNER_RADIUS, SHARP_ANGLE_DEG, ARC_SAMPLES);
+    ? roundSharpCornersClosed(adaptiveSmoothed, minCornerRadius, SHARP_ANGLE_DEG, ARC_SAMPLES)
+    : roundSharpCorners(adaptiveSmoothed, minCornerRadius, SHARP_ANGLE_DEG, ARC_SAMPLES);
 
   // 3. Smooth via Catmull-Rom, then uniform resample.
   // Adapt the resample step to total path length: very long tracks (presets
@@ -137,7 +138,7 @@ export function buildPlayerTrack(
   //   Connect consecutive pairs into two triangles.
   //
   // Because the smoothing pipeline (roundSharpCorners + CatmullRom +
-  // Laplacian) already ensures every corner has radius > ROAD_WIDTH/2, the
+  // Laplacian) already ensures every corner has radius > roadWidth/2, the
   // offset ribbon never self-intersects. Edge stripes use the same normal so
   // they stay parallel to the road at all times — no sawtooth or width
   // distortion at bends.
@@ -147,7 +148,7 @@ export function buildPlayerTrack(
   //   Center   zOffset = -2
   //   Edge     zOffset = -3
 
-  const half = ROAD_WIDTH / 2;
+  const half = roadWidth / 2;
   const halfEdge = EDGE_WIDTH / 2;
   const n = centerline.length;
   const segmentCount = closed ? n : n - 1;
@@ -465,6 +466,7 @@ export interface TrackPreset {
   polyline(): Vec2[];
   walls?: boolean;
   closed?: boolean;
+  roadWidth?: number;
 }
 
 export const PRESETS: ReadonlyArray<TrackPreset> = [
@@ -487,6 +489,7 @@ export const PRESETS: ReadonlyArray<TrackPreset> = [
       "A 1.6 km oval that keeps returning to the same quiet place.",
     walls: true,
     closed: true,
+    roadWidth: 12,
     polyline(): Vec2[] {
       const a = 240; // semi-major (along Z)
       const b = 150; // semi-minor (along X)
@@ -513,7 +516,11 @@ export function buildPresetTrack(
 ): BuiltTrack | null {
   const preset = findPreset(presetId);
   if (!preset) return null;
-  return buildPlayerTrack(ctx, phys, preset.polyline(), { walls: preset.walls, closed: preset.closed });
+  return buildPlayerTrack(ctx, phys, preset.polyline(), {
+    walls: preset.walls,
+    closed: preset.closed,
+    roadWidth: preset.roadWidth,
+  });
 }
 
 function distance2(a: Vec2, b: Vec2): number {

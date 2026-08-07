@@ -47,6 +47,7 @@
         isolation: isolate;
         --memory-haze-opacity: 0;
         --fracture-opacity: 0;
+        --fracture-terminal-opacity: 0;
         --fracture-x: 0px;
         --fracture-y: 0px;
         --fracture-ghost-x: 0px;
@@ -113,6 +114,57 @@
         animation: memory-drift 13s linear infinite;
       }
 
+      #signalCollapse {
+        position: fixed;
+        inset: -5%;
+        z-index: 10;
+        overflow: hidden;
+        color: rgba(255, 239, 205, 0.72);
+        background:
+          repeating-linear-gradient(0deg, transparent 0 9px, rgba(51, 30, 66, 0.16) 10px 12px),
+          repeating-linear-gradient(90deg, rgba(238, 128, 174, 0.09) 0 1px, transparent 1px 7px),
+          rgba(25, 16, 34, 0.9);
+        font-size: clamp(10px, 1.35vw, 17px);
+        line-height: 1.16;
+        letter-spacing: 0.12em;
+        white-space: pre;
+        text-shadow:
+          var(--fracture-ghost-x) 0 rgba(236, 94, 153, 0.72),
+          calc(0px - var(--fracture-ghost-x)) 0 rgba(112, 211, 209, 0.48);
+        mix-blend-mode: normal;
+        opacity: var(--fracture-terminal-opacity);
+        transform: translate(var(--fracture-x), var(--fracture-y));
+        pointer-events: none;
+      }
+
+      #signalCollapse::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: repeating-linear-gradient(
+          180deg,
+          transparent 0 13%,
+          rgba(255, 239, 205, 0.25) 13.2% 14.4%,
+          transparent 14.7% 27%
+        );
+        transform: translateY(var(--fracture-scan-y));
+      }
+
+      #app.ui-collapse #signalCollapse {
+        animation: terminal-tear 0.36s steps(2, end) infinite;
+      }
+
+      #app.ui-collapse #renderCanvas {
+        transform: translate(var(--fracture-x), var(--fracture-y)) scale(1.025);
+        filter: saturate(0.58) contrast(1.28);
+      }
+
+      @keyframes terminal-tear {
+        0%, 100% { filter: contrast(1); }
+        33% { filter: contrast(1.45) saturate(0.72); }
+        66% { filter: contrast(0.84) saturate(1.3); }
+      }
+
       @keyframes memory-drift {
         from { transform: translateY(-8px); }
         to { transform: translateY(8px); }
@@ -176,10 +228,51 @@
       #dreamCaption.visible { opacity: 0.86; }
       #dreamCaption.changing { animation: caption-memory 4.5s ease both; }
 
+      #intrusiveCaption {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        z-index: 14;
+        width: min(88vw, 820px);
+        padding: 17px 22px;
+        border-block: 1px solid rgba(255, 241, 217, 0.74);
+        color: rgba(255, 245, 226, 0.98);
+        background: rgba(36, 26, 50, 0.72);
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(17px, 2.4vw, 31px);
+        line-height: 1.32;
+        letter-spacing: 0.17em;
+        text-align: center;
+        text-shadow:
+          5px 0 rgba(232, 94, 151, 0.48),
+          -4px 0 rgba(111, 207, 211, 0.34),
+          0 0 16px rgba(255, 245, 226, 0.85);
+        white-space: pre-line;
+        opacity: 0;
+        visibility: hidden;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+      }
+
+      #intrusiveCaption.visible {
+        visibility: visible;
+        animation: intrusive-memory 1.7s steps(2, end) both;
+      }
+
       @keyframes caption-memory {
         0% { opacity: 0; filter: blur(3px); }
         22%, 76% { opacity: 0.82; filter: blur(0); }
         100% { opacity: 0.48; }
+      }
+
+      @keyframes intrusive-memory {
+        0%, 3% { opacity: 0; transform: translate(-50%, -50%) scale(0.96); }
+        4%, 18% { opacity: 0.98; transform: translate(-50%, -50%) scale(1); }
+        19%, 25% { opacity: 0.12; transform: translate(calc(-50% + 13px), calc(-50% - 4px)); }
+        26%, 54% { opacity: 0.93; transform: translate(calc(-50% - 5px), calc(-50% + 2px)); }
+        55%, 62% { opacity: 0.2; transform: translate(calc(-50% + 8px), -50%) scaleX(1.035); }
+        63%, 86% { opacity: 0.88; transform: translate(-50%, -50%); }
+        100% { opacity: 0; transform: translate(-50%, -50%) scale(1.02); }
       }
 
       /* ── dream radio ──────────────────────────────────────────────── */
@@ -304,6 +397,13 @@
         text-shadow:
           var(--fracture-ghost-x) 0 rgba(224, 111, 153, 0.42),
           0 1px 9px rgba(255, 247, 231, 0.95);
+      }
+
+      #app.ui-fracture #intrusiveCaption {
+        filter: contrast(1.18) saturate(0.72);
+        text-shadow:
+          var(--fracture-ghost-x) 0 rgba(224, 74, 139, 0.62),
+          calc(0px - var(--fracture-ghost-x)) 0 rgba(101, 213, 214, 0.48);
       }
 
       #app.ui-fracture .minimap {
@@ -643,6 +743,7 @@
         #menu .carPreviewCanvas { width: 105px; height: 66px; flex-basis: 105px; }
         #designHint { max-width: 92vw; font-size: 12px; }
         #dreamCaption { bottom: 16px; max-width: 80vw; overflow: hidden; font-size: 8px; }
+        #intrusiveCaption { width: 92vw; padding: 13px 11px; font-size: clamp(14px, 4.8vw, 22px); }
         .minimap {
           width: 126px !important;
           height: 126px !important;
@@ -679,7 +780,10 @@
       @media (prefers-reduced-motion: reduce) {
         #dreamVeil::after,
         #dreamCaption.changing,
+        #intrusiveCaption.visible,
+        #app.ui-collapse #signalCollapse,
         #dreamRadio.playing .radioSignal i { animation: none; }
+        #intrusiveCaption.visible { opacity: 0.92; }
       }
     </style>
   </head>
@@ -687,8 +791,10 @@
     <div id="app" data-mode="menu">
       <canvas id="renderCanvas"></canvas>
       <div id="dreamVeil" aria-hidden="true"></div>
+      <div id="signalCollapse" aria-hidden="true"></div>
       <div id="hud"></div>
       <div id="dreamCaption" aria-live="polite">这条路记得你 / THE ROAD REMEMBERS</div>
+      <div id="intrusiveCaption" role="status" aria-live="assertive" aria-atomic="true"></div>
 
       <div id="dreamRadio" aria-label="Dream radio">
         <div class="radioSignal" aria-hidden="true"><i></i><i></i><i></i></div>

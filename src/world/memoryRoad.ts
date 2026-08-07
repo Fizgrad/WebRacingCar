@@ -10,7 +10,7 @@ import { palette } from "../render/palette";
 import type { Materials } from "../render/scene";
 import type { Vec2 } from "../track/spline";
 
-type EncounterKind = "portal" | "pool" | "playground" | "houses" | "bus-stop";
+type EncounterKind = "backrooms" | "giants" | "portal" | "pool" | "playground" | "houses" | "bus-stop";
 
 interface PathSample {
   x: number;
@@ -35,7 +35,9 @@ interface Encounter {
   position: { x: number; z: number };
   distanceAlong: number;
   message: string;
+  intrusion: string;
   triggered: boolean;
+  intrusionTriggered: boolean;
   motions: MotionPart[];
 }
 
@@ -48,6 +50,9 @@ interface MemoryMaterials {
   cyan: StandardMaterial;
   mint: StandardMaterial;
   mauve: StandardMaterial;
+  yellow: StandardMaterial;
+  fluorescent: StandardMaterial;
+  dark: StandardMaterial;
   glass: StandardMaterial;
   roadMark: StandardMaterial;
 }
@@ -55,6 +60,7 @@ interface MemoryMaterials {
 export interface MemoryRoadState {
   intensity: number;
   caption: string | null;
+  intrusion: string | null;
 }
 
 export interface MemoryRoadOptions {
@@ -64,6 +70,8 @@ export interface MemoryRoadOptions {
 }
 
 const ENCOUNTER_KINDS: ReadonlyArray<EncounterKind> = [
+  "backrooms",
+  "giants",
   "portal",
   "pool",
   "playground",
@@ -72,11 +80,23 @@ const ENCOUNTER_KINDS: ReadonlyArray<EncounterKind> = [
 ];
 
 const ENCOUNTER_MESSAGES: Readonly<Record<EncounterKind, string>> = {
+  backrooms: "灯从来没有熄灭 / THE LIGHTS NEVER WENT OUT",
+  giants: "它们比记忆里更大 / THEY ARE LARGER THAN MEMORY",
   portal: "前方没有出口 / THERE IS NO EXIT AHEAD",
   pool: "泳池记得那个夏天 / THE POOL REMEMBERS THAT SUMMER",
   playground: "他们已经回家了 / EVERYONE WENT HOME",
   houses: "第四栋房子不是你的 / THE FOURTH HOUSE ISN'T YOURS",
   "bus-stop": "末班车昨天离开 / THE LAST BUS LEFT YESTERDAY",
+};
+
+const ENCOUNTER_INTRUSIONS: Readonly<Record<EncounterKind, string>> = {
+  backrooms: "你已经来过这里\nYOU HAVE BEEN HERE BEFORE",
+  giants: "它看见你了\nIT SAW YOU",
+  portal: "不要穿过去\nDO NOT GO THROUGH",
+  pool: "水在你身后\nTHE WATER IS BEHIND YOU",
+  playground: "不要数秋千\nDO NOT COUNT THE SWINGS",
+  houses: "不要看第四扇窗\nDO NOT LOOK AT THE FOURTH WINDOW",
+  "bus-stop": "它不会停\nIT WILL NOT STOP",
 };
 
 /**
@@ -140,6 +160,7 @@ export class MemoryRoad {
     const progress = this.progressAt(carPosition);
     let intensity = 0;
     let caption: string | null = null;
+    let intrusion: string | null = null;
 
     for (let i = this.encounters.length - 1; i >= 0; i--) {
       const encounter = this.encounters[i];
@@ -154,6 +175,10 @@ export class MemoryRoad {
       if (!encounter.triggered && distance < 62) {
         encounter.triggered = true;
         caption ??= encounter.message;
+      }
+      if (!encounter.intrusionTriggered && distance < 27) {
+        encounter.intrusionTriggered = true;
+        intrusion ??= encounter.intrusion;
       }
 
       animateEncounter(encounter, elapsedSeconds);
@@ -170,11 +195,14 @@ export class MemoryRoad {
 
     this.materials.portal.alpha = 0.09 + intensity * 0.17;
     this.materials.glass.alpha = 0.16 + intensity * 0.08;
-    return { intensity: clamp01(intensity), caption };
+    return { intensity: clamp01(intensity), caption, intrusion };
   }
 
   reset(): void {
-    for (const encounter of this.encounters) encounter.triggered = false;
+    for (const encounter of this.encounters) {
+      encounter.triggered = false;
+      encounter.intrusionTriggered = false;
+    }
     this.closestIndex = 0;
   }
 
@@ -222,7 +250,9 @@ export class MemoryRoad {
       position: { x: sample.x, z: sample.z },
       distanceAlong,
       message: ENCOUNTER_MESSAGES[kind],
+      intrusion: ENCOUNTER_INTRUSIONS[kind],
       triggered: false,
+      intrusionTriggered: false,
       motions,
     });
   }
@@ -274,6 +304,10 @@ function buildEncounter(
   ordinal: number,
 ): MotionPart[] {
   switch (kind) {
+    case "backrooms":
+      return buildBackrooms(scene, parent, materials, side, ordinal);
+    case "giants":
+      return buildGiants(scene, parent, materials, side, ordinal);
     case "portal":
       return buildPortal(scene, parent, materials, ordinal);
     case "pool":
@@ -285,6 +319,136 @@ function buildEncounter(
     case "bus-stop":
       return buildBusStop(scene, parent, materials, side, ordinal);
   }
+}
+
+function buildGiants(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const dinosaur = new TransformNode(`memory.giants.${ordinal}.dinosaur`, scene);
+  dinosaur.position.set(side * 28, 0, -3);
+  dinosaur.rotation.y = side * 0.16;
+  dinosaur.parent = parent;
+
+  addLowPolySphere(scene, dinosaur, `memory.giants.${ordinal}.body`, 0, 6.3, 0, 5.8, 2.7, 2.5, materials.mint);
+  addBox(scene, dinosaur, `memory.giants.${ordinal}.legA`, 1.05, 5.6, 1.15, -3.2, 2.8, -0.8, materials.mint);
+  addBox(scene, dinosaur, `memory.giants.${ordinal}.legB`, 1.05, 5.6, 1.15, 2.8, 2.8, -0.8, materials.mint);
+  addBox(scene, dinosaur, `memory.giants.${ordinal}.legC`, 0.95, 5.1, 1.05, -2.8, 2.55, 1.1, materials.mint);
+  addBox(scene, dinosaur, `memory.giants.${ordinal}.legD`, 0.95, 5.1, 1.05, 2.5, 2.55, 1.1, materials.mint);
+
+  const neckA = addBox(scene, dinosaur, `memory.giants.${ordinal}.neckA`, 1.65, 6.8, 1.65, 3.9, 9.0, 0.55, materials.mint);
+  neckA.rotation.z = -0.28;
+  const neckB = addBox(scene, dinosaur, `memory.giants.${ordinal}.neckB`, 1.35, 5.2, 1.35, 5.6, 14.1, 0.55, materials.mint);
+  neckB.rotation.z = -0.14;
+  addLowPolySphere(scene, dinosaur, `memory.giants.${ordinal}.head`, 6.35, 17.0, 0.35, 1.7, 1.25, 1.55, materials.mint);
+  const tailA = addBox(scene, dinosaur, `memory.giants.${ordinal}.tailA`, 8.5, 1.35, 1.5, -7.9, 6.55, 0, materials.mint);
+  tailA.rotation.z = 0.08;
+  const tailB = addBox(scene, dinosaur, `memory.giants.${ordinal}.tailB`, 7.2, 0.72, 0.76, -14.7, 7.15, 0, materials.mint);
+  tailB.rotation.z = 0.09;
+
+  const motions: MotionPart[] = [
+    { node: dinosaur, baseY: 0, amplitude: 0.16, speed: 0.18, phase: ordinal },
+  ];
+  for (let i = 0; i < 3; i++) {
+    const figure = new TransformNode(`memory.giants.${ordinal}.figure.${i}`, scene);
+    const scale = 0.86 + i * 0.18;
+    const baseY = i === 2 ? 1.8 : 0;
+    figure.position.set(-side * (22 + i * 5), baseY, -13 + i * 12);
+    figure.scaling.setAll(scale);
+    figure.parent = parent;
+    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.torso`, 2.5, 6.8, 1.4, 0, 8.3, 0, materials.dark);
+    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.legA`, 0.72, 5.2, 0.8, -0.62, 2.7, 0, materials.dark);
+    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.legB`, 0.72, 5.2, 0.8, 0.62, 2.7, 0, materials.dark);
+    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.armA`, 0.5, 7.8, 0.58, -1.65, 7.3, 0, materials.dark);
+    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.armB`, 0.5, 7.8, 0.58, 1.65, 7.3, 0, materials.dark);
+    addLowPolySphere(scene, figure, `memory.giants.${ordinal}.figure.${i}.head`, 0, 12.5, 0, 1.4, 1.65, 1.3, materials.cream);
+    motions.push({ node: figure, baseY, amplitude: 0.12 + i * 0.06, speed: 0.13, phase: ordinal + i * 1.8 });
+  }
+
+  return motions;
+}
+
+function buildBackrooms(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const x = side * 15.5;
+  const farWallX = x + side * 6.65;
+  const openWallX = x - side * 6.65;
+
+  // A small, impossible roadside room: low ceiling, repeated partitions and
+  // fluorescent bars. The road-facing wall is deliberately broken so the
+  // player catches brief views of the same-looking corridors while passing.
+  addBox(scene, parent, `memory.backrooms.${ordinal}.floor`, 13.5, 0.18, 27, x, 0.09, 0, materials.yellow);
+  addBox(scene, parent, `memory.backrooms.${ordinal}.ceiling`, 13.5, 0.2, 27, x, 3.5, 0, materials.yellow);
+  addBox(scene, parent, `memory.backrooms.${ordinal}.farWall`, 0.24, 3.4, 27, farWallX, 1.7, 0, materials.yellow);
+  addBox(scene, parent, `memory.backrooms.${ordinal}.endA`, 13.5, 3.4, 0.24, x, 1.7, -13.4, materials.yellow);
+  addBox(scene, parent, `memory.backrooms.${ordinal}.endB`, 13.5, 3.4, 0.24, x, 1.7, 13.4, materials.yellow);
+  addBox(scene, parent, `memory.backrooms.${ordinal}.openA`, 0.24, 3.4, 6.2, openWallX, 1.7, -10.2, materials.yellow);
+  addBox(scene, parent, `memory.backrooms.${ordinal}.openB`, 0.24, 3.4, 6.2, openWallX, 1.7, 10.2, materials.yellow);
+
+  for (let i = -2; i <= 2; i++) {
+    const z = i * 5.2;
+    addBox(
+      scene,
+      parent,
+      `memory.backrooms.${ordinal}.column.${i}`,
+      0.46,
+      3.35,
+      0.46,
+      x - side * 2.7,
+      1.7,
+      z,
+      materials.yellow,
+    );
+    addBox(
+      scene,
+      parent,
+      `memory.backrooms.${ordinal}.light.${i}`,
+      4.8,
+      0.07,
+      0.3,
+      x + side * 1.7,
+      3.36,
+      z,
+      materials.fluorescent,
+    );
+  }
+
+  for (const z of [-6.9, 6.9]) {
+    addBox(
+      scene,
+      parent,
+      `memory.backrooms.${ordinal}.partition.${z}`,
+      6.0,
+      3.35,
+      0.24,
+      x + side * 3.7,
+      1.7,
+      z,
+      materials.yellow,
+    );
+  }
+
+  addBox(
+    scene,
+    parent,
+    `memory.backrooms.${ordinal}.doorway`,
+    0.08,
+    2.65,
+    1.9,
+    farWallX - side * 0.14,
+    1.34,
+    3.4,
+    materials.dark,
+  );
+  return [];
 }
 
 function buildPortal(
@@ -501,6 +665,9 @@ function createMaterials(scene: Scene): MemoryMaterials {
     cyan: flatMaterial("memory.mat.cyan", scene, palette.cyan, 0.48),
     mint: flatMaterial("memory.mat.mint", scene, palette.mint, 0.35),
     mauve: flatMaterial("memory.mat.mauve", scene, palette.mauve, 0.25),
+    yellow: flatMaterial("memory.mat.yellow", scene, new Color3(0.72, 0.67, 0.4), 0.28),
+    fluorescent: flatMaterial("memory.mat.fluorescent", scene, new Color3(0.98, 0.93, 0.67), 0.95),
+    dark: flatMaterial("memory.mat.dark", scene, new Color3(0.09, 0.075, 0.12), 0.18),
     glass,
     roadMark: flatMaterial("memory.mat.roadMark", scene, palette.cream, 0.72),
   };
@@ -533,6 +700,28 @@ function addBox(
 ): Mesh {
   const mesh = MeshBuilder.CreateBox(name, { width, height, depth }, scene);
   mesh.position.set(x, y, z);
+  mesh.material = material;
+  mesh.isPickable = false;
+  mesh.receiveShadows = false;
+  mesh.parent = parent;
+  return mesh;
+}
+
+function addLowPolySphere(
+  scene: Scene,
+  parent: TransformNode,
+  name: string,
+  x: number,
+  y: number,
+  z: number,
+  scaleX: number,
+  scaleY: number,
+  scaleZ: number,
+  material: StandardMaterial,
+): Mesh {
+  const mesh = MeshBuilder.CreateSphere(name, { diameter: 2, segments: 6 }, scene);
+  mesh.position.set(x, y, z);
+  mesh.scaling.set(scaleX, scaleY, scaleZ);
   mesh.material = material;
   mesh.isPickable = false;
   mesh.receiveShadows = false;

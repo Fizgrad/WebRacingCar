@@ -52,6 +52,7 @@ const musicTrack = document.getElementById("musicTrack") as HTMLSelectElement | 
 const musicToggle = document.getElementById("musicToggle") as HTMLButtonElement | null;
 const musicStatus = document.getElementById("musicStatus");
 const dreamCaption = document.getElementById("dreamCaption");
+const intrusiveCaption = document.getElementById("intrusiveCaption");
 if (!canvas) throw new Error("renderCanvas not found");
 if (!appRoot) throw new Error("#app not found");
 if (!menuEl) throw new Error("#menu not found");
@@ -178,9 +179,20 @@ let driveElapsed = 0;
 let journeyDistance = 0;
 let lastJourneyPosition: { x: number; z: number } | null = null;
 let captionUntil = 0;
+let intrusiveUntil = 0;
+let nextIntrusionAt = 17;
+let intrusionIndex = 0;
 let memoryIntensity = 0;
 let uiFractureAmount = 0;
 let memoryMood = 0;
+
+const AMBIENT_INTRUSIONS = [
+  "不要回头\nDO NOT TURN AROUND",
+  "你不在车里\nYOU ARE NOT IN THE CAR",
+  "刚才少了一秒\nONE SECOND IS MISSING",
+  "终点在看着你\nTHE FINISH IS WATCHING",
+  "请保持做梦\nPLEASE REMAIN ASLEEP",
+] as const;
 
 function disposeMemoryRoad(): void {
   memoryRoad?.dispose();
@@ -192,6 +204,9 @@ function resetDreamJourney(): void {
   journeyDistance = 0;
   lastJourneyPosition = null;
   captionUntil = 0;
+  intrusiveUntil = 0;
+  nextIntrusionAt = 17;
+  intrusionIndex = 0;
   memoryIntensity = 0;
   uiFractureAmount = 0;
   memoryMood = 0;
@@ -199,6 +214,8 @@ function resetDreamJourney(): void {
   uiFracture.reset();
   minimap.setFracture(0);
   appRoot!.style.setProperty("--memory-haze-opacity", "0");
+  intrusiveCaption?.classList.remove("visible");
+  if (intrusiveCaption) intrusiveCaption.textContent = "";
   dreamRadio.updateDreamState(0, performance.now() / 1000);
   engineAudio.setDreamIntensity(0);
 }
@@ -211,6 +228,17 @@ function showDreamCaption(message: string, duration = 6.5): void {
   void dreamCaption.offsetWidth;
   dreamCaption.classList.add("changing");
   captionUntil = driveElapsed + duration;
+}
+
+function showIntrusiveCaption(message: string, duration = 1.75): void {
+  if (!intrusiveCaption) return;
+  intrusiveCaption.textContent = uiFracture.isTerminal
+    ? uiFracture.corruptText(message, performance.now() / 1000, 1)
+    : message;
+  intrusiveCaption.classList.remove("visible");
+  void intrusiveCaption.offsetWidth;
+  intrusiveCaption.classList.add("visible");
+  intrusiveUntil = driveElapsed + duration;
 }
 
 function installMemoryRoad(
@@ -634,7 +662,7 @@ ctx.engine.runRenderLoop(() => {
     const roadState = memoryRoad?.update({ x: pos.x, z: pos.z }, elapsedSeconds);
     memoryIntensity = roadState?.intensity ?? 0;
     uiFractureAmount = endless
-      ? smoothstep01((journeyDistance - 350) / 2600)
+      ? smoothstep01((journeyDistance - 220) / 2200)
       : 0;
     const atmosphere = memoryAtmosphere.update(
       driveElapsed,
@@ -654,6 +682,34 @@ ctx.engine.runRenderLoop(() => {
     minimap.setFracture(uiFractureAmount);
     uiFracture.update(uiFractureAmount, elapsedSeconds);
 
+    if (roadState?.intrusion) {
+      showIntrusiveCaption(roadState.intrusion);
+      nextIntrusionAt = Math.max(nextIntrusionAt, driveElapsed + 14);
+    } else if (driveElapsed >= nextIntrusionAt) {
+      const message = AMBIENT_INTRUSIONS[intrusionIndex % AMBIENT_INTRUSIONS.length];
+      showIntrusiveCaption(message);
+      intrusionIndex += 1;
+      const ordinaryGap = 22 + ((intrusionIndex * 11) % 13);
+      nextIntrusionAt = driveElapsed + (uiFracture.isTerminal ? 4.2 : ordinaryGap);
+    }
+
+    if (endless && uiFracture.isTerminal) {
+      if (dreamCaption?.classList.contains("visible")) {
+        dreamCaption.textContent = uiFracture.corruptText(
+          dreamCaption.textContent ?? "",
+          elapsedSeconds,
+          1,
+        );
+      }
+      if (intrusiveCaption?.classList.contains("visible")) {
+        intrusiveCaption.textContent = uiFracture.corruptText(
+          intrusiveCaption.textContent ?? "",
+          elapsedSeconds,
+          1,
+        );
+      }
+    }
+
     followCam.update(
       dt,
       vehicle.root.position,
@@ -672,6 +728,9 @@ ctx.engine.runRenderLoop(() => {
     if (dreamCaption && driveElapsed > captionUntil) {
       dreamCaption.classList.remove("visible");
     }
+    if (intrusiveCaption && driveElapsed > intrusiveUntil) {
+      intrusiveCaption.classList.remove("visible");
+    }
 
     if (musicStatus && frameCounter % 8 === 0) {
       const baseStatus = dreamRadio.isPlaying
@@ -679,7 +738,11 @@ ctx.engine.runRenderLoop(() => {
           ? "SIGNAL BENDING"
           : `ON AIR · ${atmosphere.chapterName}`
         : "SIGNAL SLEEPING";
-      musicStatus.textContent = uiFracture.corruptText(baseStatus, elapsedSeconds, 0.85);
+      musicStatus.textContent = uiFracture.corruptText(
+        baseStatus,
+        elapsedSeconds,
+        uiFracture.isTerminal ? 1 : 0.85,
+      );
     }
   } else {
     input.consumeReset();
@@ -729,11 +792,18 @@ ctx.engine.runRenderLoop(() => {
       const brokenSignal = endless && uiFractureAmount > 0.08
         ? `${uiFracture.corruptText("SIGNAL 07", elapsedSeconds, 1)}\n`
         : "";
-      hud.textContent =
+      const readableHud =
         `SPEED ${speed} km/h\n` +
         raceHud +
         brokenSignal +
         controlsHud;
+      hud.textContent = endless
+        ? uiFracture.corruptText(
+            readableHud,
+            elapsedSeconds,
+            uiFracture.isTerminal ? 1 : 0.62,
+          )
+        : readableHud;
     }
   }
 });
