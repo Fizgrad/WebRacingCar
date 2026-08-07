@@ -7,6 +7,7 @@
 export class EngineAudio {
   readonly ctx: AudioContext;
   private masterGain: GainNode;
+  private memoryFilter: BiquadFilterNode;
   private oscs: OscillatorNode[];
   private gainNodes: GainNode[];
   private running = false;
@@ -28,7 +29,12 @@ export class EngineAudio {
     this.ctx = new AudioContext();
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = 0;
-    this.masterGain.connect(this.ctx.destination);
+    this.memoryFilter = this.ctx.createBiquadFilter();
+    this.memoryFilter.type = "lowpass";
+    this.memoryFilter.frequency.value = 16000;
+    this.memoryFilter.Q.value = 0.35;
+    this.masterGain.connect(this.memoryFilter);
+    this.memoryFilter.connect(this.ctx.destination);
 
     this.oscs = [];
     this.gainNodes = [];
@@ -96,11 +102,19 @@ export class EngineAudio {
     this.masterGain.gain.linearRampToValueAtTime(0, now + 0.05);
   }
 
+  setDreamIntensity(amount: number): void {
+    const intensity = clamp01(amount);
+    const now = this.ctx.currentTime;
+    moveAudioParam(this.memoryFilter.frequency, 16000 - intensity * 14200, now, 0.12);
+    moveAudioParam(this.memoryFilter.Q, 0.35 + intensity * 0.8, now, 0.16);
+  }
+
   dispose(): void {
     if (this.running) {
       for (const oscillator of this.oscs) oscillator.stop();
     }
     this.masterGain.disconnect();
+    this.memoryFilter.disconnect();
     this.ctx.close();
   }
 }
@@ -176,12 +190,18 @@ export class DreamRadio {
   private readonly lowPass: BiquadFilterNode;
   private readonly delay: DelayNode;
   private readonly feedback: GainNode;
+  private readonly outputGain: GainNode;
+  private readonly noiseSource: AudioBufferSourceNode;
+  private readonly noiseFilter: BiquadFilterNode;
+  private readonly noiseGain: GainNode;
   private readonly activeVoices = new Set<OscillatorNode>();
   private timer: number | null = null;
   private selectedId: DreamTrackId = "nop-signal";
   private stepIndex = 0;
   private nextStepTime = 0;
   private playing = false;
+  private degradation = 0;
+  private scheduleCounter = 0;
 
   constructor(audioCtx: AudioContext) {
     this.ctx = audioCtx;
@@ -198,12 +218,30 @@ export class DreamRadio {
     this.feedback = this.ctx.createGain();
     this.feedback.gain.value = 0.19;
 
+    this.outputGain = this.ctx.createGain();
+    this.outputGain.gain.value = 1;
+
+    this.noiseFilter = this.ctx.createBiquadFilter();
+    this.noiseFilter.type = "bandpass";
+    this.noiseFilter.frequency.value = 920;
+    this.noiseFilter.Q.value = 0.55;
+    this.noiseGain = this.ctx.createGain();
+    this.noiseGain.gain.value = 0;
+    this.noiseSource = this.ctx.createBufferSource();
+    this.noiseSource.buffer = createRadioNoise(this.ctx, 2.4);
+    this.noiseSource.loop = true;
+
     this.musicGain.connect(this.lowPass);
     this.musicGain.connect(this.delay);
     this.delay.connect(this.feedback);
     this.feedback.connect(this.delay);
     this.delay.connect(this.lowPass);
-    this.lowPass.connect(this.ctx.destination);
+    this.noiseSource.connect(this.noiseFilter);
+    this.noiseFilter.connect(this.noiseGain);
+    this.noiseGain.connect(this.lowPass);
+    this.lowPass.connect(this.outputGain);
+    this.outputGain.connect(this.ctx.destination);
+    this.noiseSource.start();
   }
 
   get currentTrack(): DreamTrackId {
@@ -212,6 +250,10 @@ export class DreamRadio {
 
   get isPlaying(): boolean {
     return this.playing;
+  }
+
+  get degradationLevel(): number {
+    return this.degradation;
   }
 
   setTrack(id: DreamTrackId): void {
@@ -227,6 +269,7 @@ export class DreamRadio {
     void this.ctx.resume();
     this.playing = true;
     this.stepIndex = 0;
+    this.scheduleCounter = 0;
     this.nextStepTime = this.ctx.currentTime + 0.06;
     const now = this.ctx.currentTime;
     this.musicGain.gain.cancelScheduledValues(now);
@@ -246,6 +289,7 @@ export class DreamRadio {
     this.musicGain.gain.cancelScheduledValues(now);
     this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
     this.musicGain.gain.linearRampToValueAtTime(0, now + 0.45);
+    moveAudioParam(this.noiseGain.gain, 0, now, 0.04);
   }
 
   toggle(): boolean {
@@ -254,12 +298,40 @@ export class DreamRadio {
     return this.playing;
   }
 
+  updateDreamState(amount: number, elapsedSeconds: number): void {
+    this.degradation = clamp01(amount);
+    const now = this.ctx.currentTime;
+    const flutter = Math.sin(elapsedSeconds * 2.3) * this.degradation;
+    const dropoutCell = Math.floor(elapsedSeconds * 2.1);
+    const dropoutActive = hash01(dropoutCell * 97 + 41) < this.degradation * 0.12;
+    const dropout = dropoutActive ? this.degradation * 0.52 : 0;
+    const lowPassTarget = 2450 - this.degradation * 1730 + flutter * 110;
+
+    moveAudioParam(this.lowPass.frequency, Math.max(540, lowPassTarget), now, 0.1);
+    moveAudioParam(this.lowPass.Q, 0.65 + this.degradation * 1.1, now, 0.12);
+    moveAudioParam(this.delay.delayTime, 0.31 + this.degradation * 0.095, now, 0.16);
+    moveAudioParam(this.feedback.gain, 0.19 + this.degradation * 0.17, now, 0.16);
+    moveAudioParam(this.outputGain.gain, Math.max(0.42, 1 - dropout), now, 0.035);
+    moveAudioParam(
+      this.noiseGain.gain,
+      this.playing ? 0.0008 + this.degradation * 0.011 : 0,
+      now,
+      0.08,
+    );
+    moveAudioParam(this.noiseFilter.frequency, 920 + flutter * 210, now, 0.12);
+  }
+
   dispose(): void {
     this.stop();
+    try { this.noiseSource.stop(); } catch { /* already stopped */ }
     this.musicGain.disconnect();
     this.delay.disconnect();
     this.feedback.disconnect();
     this.lowPass.disconnect();
+    this.outputGain.disconnect();
+    this.noiseSource.disconnect();
+    this.noiseFilter.disconnect();
+    this.noiseGain.disconnect();
   }
 
   private scheduleAhead(): void {
@@ -280,8 +352,12 @@ export class DreamRadio {
     when: number,
     stepDuration: number,
   ): void {
+    const scheduleId = this.scheduleCounter++;
+    const omitLead =
+      this.degradation > 0.34 &&
+      hash01(scheduleId * 131 + step * 17) < this.degradation * 0.085;
     const lead = track.lead[step];
-    if (lead !== null) {
+    if (lead !== null && !omitLead) {
       this.note(lead, when, stepDuration * 0.82, "square", 0.18, step);
       if (step % 8 === 4) this.note(lead + 12, when, stepDuration * 0.34, "square", 0.055, step + 3);
     }
@@ -311,7 +387,11 @@ export class DreamRadio {
     const envelope = this.ctx.createGain();
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(midiToFrequency(midi), when);
-    oscillator.detune.setValueAtTime(Math.sin(wobbleSeed * 1.91) * 5, when);
+    const detuneDepth = 5 + this.degradation * 19;
+    oscillator.detune.setValueAtTime(
+      Math.sin((wobbleSeed + this.scheduleCounter * 0.13) * 1.91) * detuneDepth,
+      when,
+    );
     envelope.gain.setValueAtTime(0.0001, when);
     envelope.gain.exponentialRampToValueAtTime(volume, when + 0.018);
     envelope.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.04, duration));
@@ -365,6 +445,40 @@ export class DreamRadio {
 
 function midiToFrequency(midi: number): number {
   return 440 * 2 ** ((midi - 69) / 12);
+}
+
+function createRadioNoise(ctx: AudioContext, durationSeconds: number): AudioBuffer {
+  const length = Math.max(1, Math.floor(ctx.sampleRate * durationSeconds));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let state = 0x51f15e;
+  let previous = 0;
+  for (let i = 0; i < data.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const white = (state / 4294967296) * 2 - 1;
+    previous = previous * 0.82 + white * 0.18;
+    data[i] = previous;
+  }
+  return buffer;
+}
+
+function moveAudioParam(
+  parameter: AudioParam,
+  target: number,
+  now: number,
+  timeConstant: number,
+): void {
+  parameter.cancelScheduledValues(now);
+  parameter.setTargetAtTime(target, now, timeConstant);
+}
+
+function hash01(seed: number): number {
+  const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
 }
 
 /**

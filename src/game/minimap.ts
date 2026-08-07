@@ -16,6 +16,8 @@ export class Minimap {
   private size = 180; // CSS px
   private centerline: ReadonlyArray<Vec2> = [];
   private closed = false;
+  private fracture = 0;
+  private glitchFrame = 0;
 
   /** Smoothed visible-radius (m) so the zoom doesn't jitter with speed. */
   private smoothedRadius = 80;
@@ -60,6 +62,9 @@ export class Minimap {
 
   show(): void { this.canvas.style.display = "block"; }
   hide(): void { this.canvas.style.display = "none"; }
+  setFracture(amount: number): void {
+    this.fracture = Math.max(0, Math.min(1, amount));
+  }
 
   /**
    * Draw the minimap.
@@ -82,6 +87,7 @@ export class Minimap {
     const ppm = (s / 2) / r;
     const cx = s / 2;
     const cy = s / 2;
+    this.glitchFrame = Math.floor(performance.now() / 170);
 
     ctx.clearRect(0, 0, s, s);
 
@@ -101,6 +107,13 @@ export class Minimap {
       let pen = false;
       const pointCount = this.centerline.length + (this.closed ? 1 : 0);
       for (let i = 0; i < pointCount; i++) {
+        const fracturedGap =
+          this.fracture > 0.16 &&
+          minimapHash(this.glitchFrame * 89 + i * 31) < this.fracture * 0.025;
+        if (fracturedGap) {
+          pen = false;
+          continue;
+        }
         const p = this.centerline[i % this.centerline.length];
         const dx = p.x - carX;
         const dz = p.z - carZ;
@@ -121,6 +134,17 @@ export class Minimap {
         }
       }
       ctx.stroke();
+      if (this.fracture > 0.12) {
+        const ghostX = minimapSignedHash(this.glitchFrame * 47) * this.fracture * 6;
+        const ghostY = minimapSignedHash(this.glitchFrame * 59) * this.fracture * 3;
+        ctx.save();
+        ctx.translate(ghostX, ghostY);
+        ctx.globalAlpha = this.fracture * 0.28;
+        ctx.strokeStyle = "#e06f99";
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.restore();
+      }
 
       drawDotIfVisible(ctx, this.centerline[0], carX, carZ, yaw, r, cx, cy, ppm, "#69a98b");
       if (!this.closed) {
@@ -150,6 +174,24 @@ export class Minimap {
     ctx.fillStyle = "rgba(53,44,75,0.58)";
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.fillText(`${(r * 2).toFixed(0)} m`, 8, s - 8);
+
+    if (this.fracture > 0.28) {
+      const strips = Math.floor(this.fracture * 4);
+      ctx.save();
+      for (let i = 0; i < strips; i++) {
+        const y = minimapHash(this.glitchFrame * 101 + i * 17) * s;
+        ctx.fillStyle = `rgba(224,111,153,${(this.fracture * 0.08).toFixed(3)})`;
+        ctx.fillRect(0, y, s, 1 + this.fracture * 3);
+      }
+      if (
+        this.fracture > 0.62 &&
+        minimapHash(this.glitchFrame * 127) < this.fracture * 0.45
+      ) {
+        ctx.fillStyle = "rgba(161,79,120,0.72)";
+        ctx.fillText("SIGNAL LOST", 8, 16);
+      }
+      ctx.restore();
+    }
   }
 
   dispose(): void {
@@ -180,6 +222,15 @@ function drawDotIfVisible(
   ctx.beginPath();
   ctx.arc(cx + localX * ppm, cy - localZ * ppm, 3.5, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function minimapHash(seed: number): number {
+  const value = Math.sin(seed * 12.9898 + 31.731) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+function minimapSignedHash(seed: number): number {
+  return minimapHash(seed) * 2 - 1;
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   TransformNode,
 } from "../babylon";
 import { palette } from "./palette";
+import { sampleMemoryChapter, type Rgb } from "./memoryAtmosphere";
 
 interface Floater {
   node: TransformNode;
@@ -17,7 +18,7 @@ interface Floater {
 
 export interface DreamSky {
   root: TransformNode;
-  update(elapsedSeconds: number, focus: { x: number; z: number }): void;
+  update(elapsedSeconds: number, focus: { x: number; z: number }, mood?: number): void;
   dispose(): void;
 }
 
@@ -108,9 +109,21 @@ export function buildSky(scene: Scene): DreamSky {
 
   return {
     root,
-    update(elapsedSeconds, focus): void {
+    update(elapsedSeconds, focus, mood = 0): void {
       root.position.x = focus.x;
       root.position.z = focus.z;
+      const chapter = sampleMemoryChapter(mood);
+      applyMood(cloud, chapter.current.cloud, chapter.next.cloud, chapter.mix);
+      applyMood(cloudBlush, chapter.current.cloudBlush, chapter.next.cloudBlush, chapter.mix);
+      applyMood(sunMat, chapter.current.sun, chapter.next.sun, chapter.mix);
+      applyMood(pink, chapter.current.shardA, chapter.next.shardA, chapter.mix);
+      applyMood(lavender, chapter.current.shardB, chapter.next.shardB, chapter.mix);
+      applyMood(cream, chapter.current.cloud, chapter.next.cloud, chapter.mix);
+
+      const moodAngle = mood * Math.PI * 0.5;
+      sun.position.x = 245 - Math.sin(moodAngle) * 72;
+      sun.position.y = 142 + Math.cos(moodAngle) * 14;
+      sun.scaling.setAll(1 + Math.sin(elapsedSeconds * 0.09) * 0.012);
       for (const floater of floaters) {
         floater.node.position.y =
           floater.baseY + Math.sin(elapsedSeconds * floater.speed + floater.phase) * floater.amplitude;
@@ -122,6 +135,20 @@ export function buildSky(scene: Scene): DreamSky {
       for (const material of materials) material.dispose();
     },
   };
+}
+
+function applyMood(
+  material: StandardMaterial,
+  from: Rgb,
+  to: Rgb,
+  mix: number,
+): void {
+  material.diffuseColor.set(
+    from[0] + (to[0] - from[0]) * mix,
+    from[1] + (to[1] - from[1]) * mix,
+    from[2] + (to[2] - from[2]) * mix,
+  );
+  material.emissiveColor.copyFrom(material.diffuseColor);
 }
 
 function makeCluster(

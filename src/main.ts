@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "./babylon";
 import { createRenderContext } from "./render/scene";
 import { buildSky } from "./render/sky";
+import { MemoryAtmosphere } from "./render/memoryAtmosphere";
 import { createPhysicsWorld } from "./physics/world";
 import {
   buildGround,
@@ -18,6 +19,7 @@ import { buildVegetation, type Vegetation } from "./world/vegetation";
 import { buildEndlessProps, type EndlessProps } from "./world/endlessProps";
 import { buildTerrainFeatures, type TerrainFeatures } from "./world/terrain";
 import { buildDreamscape } from "./world/dreamscape";
+import { MemoryRoad, memorySeedForPath } from "./world/memoryRoad";
 import { Input } from "./game/input";
 import { FollowCamera } from "./game/camera";
 import { Minimap } from "./game/minimap";
@@ -31,6 +33,7 @@ import {
 import { createCarPreview, type CarPreview } from "./game/carPreview";
 import { RaceTimer, formatLap } from "./game/race";
 import { TireEffects } from "./game/tireEffects";
+import { UiFracture } from "./game/uiFracture";
 
 const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement | null;
 const hud = document.getElementById("hud");
@@ -58,12 +61,14 @@ const phys = await createPhysicsWorld();
 
 const dreamSky = buildSky(ctx.scene);
 const dreamscape = buildDreamscape(ctx.scene);
+const memoryAtmosphere = new MemoryAtmosphere(ctx.scene, ctx.materials);
 const ground: Ground = buildGround(ctx, phys);
 
 const input = new Input();
 const followCam = new FollowCamera(ctx.scene, canvas);
 const designer = new TrackDesigner(ctx.scene, ctx.engine, canvas);
 const minimap = new Minimap(appRoot);
+const uiFracture = new UiFracture(appRoot, hud);
 const engineAudio = new EngineAudio();
 const dreamRadio = new DreamRadio(engineAudio.ctx);
 const tireScreech = new TireScreech(engineAudio.ctx);
@@ -166,8 +171,58 @@ let vehicle: Vehicle | null = null;
 let vegetation: Vegetation | null = null;
 let terrainFeatures: TerrainFeatures | null = null;
 let endlessProps: EndlessProps | null = null;
+let memoryRoad: MemoryRoad | null = null;
 let selectedCar: CarSpec = APEX_RS;
 let carPreviews: CarPreview[] = [];
+let driveElapsed = 0;
+let journeyDistance = 0;
+let lastJourneyPosition: { x: number; z: number } | null = null;
+let captionUntil = 0;
+let memoryIntensity = 0;
+let uiFractureAmount = 0;
+let memoryMood = 0;
+
+function disposeMemoryRoad(): void {
+  memoryRoad?.dispose();
+  memoryRoad = null;
+}
+
+function resetDreamJourney(): void {
+  driveElapsed = 0;
+  journeyDistance = 0;
+  lastJourneyPosition = null;
+  captionUntil = 0;
+  memoryIntensity = 0;
+  uiFractureAmount = 0;
+  memoryMood = 0;
+  memoryAtmosphere.reset();
+  uiFracture.reset();
+  minimap.setFracture(0);
+  appRoot!.style.setProperty("--memory-haze-opacity", "0");
+  dreamRadio.updateDreamState(0, performance.now() / 1000);
+  engineAudio.setDreamIntensity(0);
+}
+
+function showDreamCaption(message: string, duration = 6.5): void {
+  if (!dreamCaption) return;
+  dreamCaption.textContent = message;
+  dreamCaption.classList.add("visible");
+  dreamCaption.classList.remove("changing");
+  void dreamCaption.offsetWidth;
+  dreamCaption.classList.add("changing");
+  captionUntil = driveElapsed + duration;
+}
+
+function installMemoryRoad(
+  points: ReadonlyArray<{ x: number; z: number }>,
+  seed: number,
+  streaming: boolean,
+  closed = false,
+): void {
+  disposeMemoryRoad();
+  memoryRoad = new MemoryRoad(ctx.scene, ctx.materials, { seed, streaming, closed });
+  memoryRoad.setCenterline(points);
+}
 
 // ── menu ──────────────────────────────────────────────────────────────────
 
@@ -259,6 +314,7 @@ renderMenu();
 function showMenu(): void {
   mode = "menu";
   appRoot!.dataset.mode = mode;
+  disposeMemoryRoad();
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
@@ -275,6 +331,7 @@ function showMenu(): void {
   designPanel?.classList.remove("visible");
   minimap.hide();
   dreamCaption?.classList.remove("visible");
+  resetDreamJourney();
   setMobileDrivingControlsVisible(false);
   menuStep = "car";
   renderMenu();
@@ -292,6 +349,7 @@ function setMobileDrivingControlsVisible(v: boolean): void {
 function enterDesignMode(): void {
   mode = "design";
   appRoot!.dataset.mode = mode;
+  disposeMemoryRoad();
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
@@ -308,6 +366,7 @@ function enterDesignMode(): void {
   updateDesignStats();
   minimap.hide();
   dreamCaption?.classList.remove("visible");
+  resetDreamJourney();
   setMobileDrivingControlsVisible(false);
   menuEl!.classList.remove("visible");
 }
@@ -317,6 +376,12 @@ function enterDesignMode(): void {
 function startDrive(built: BuiltTrack): void {
   endlessSeed = null;
   track = built;
+  installMemoryRoad(
+    built.centerline,
+    memorySeedForPath(built.centerline),
+    false,
+    built.closed,
+  );
   vehicle = createVehicle(ctx, phys, built.spawn, selectedCar);
   vegetation = buildVegetation(
     ctx.scene,
@@ -340,7 +405,8 @@ function startDrive(built: BuiltTrack): void {
   menuEl!.classList.remove("visible");
   minimap.setCenterline(built.centerline, built.closed);
   minimap.show();
-  dreamCaption?.classList.add("visible");
+  resetDreamJourney();
+  showDreamCaption("这条路记得你 / THE ROAD REMEMBERS", 7.5);
   setMobileDrivingControlsVisible(true);
 }
 
@@ -359,6 +425,7 @@ function enterDriveModePreset(presetId: string): void {
 }
 
 function enterDriveModeEndless(): void {
+  disposeMemoryRoad();
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
@@ -374,6 +441,7 @@ function enterDriveModeEndless(): void {
   const rebuilt = createEndlessWorld(seed);
   endless = rebuilt.stream;
   endlessProps = rebuilt.props;
+  installMemoryRoad(endless.centerline, seed ^ 0x6d2b79f5, true);
   vehicle = createVehicle(ctx, phys, endless.spawn, selectedCar);
   followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
@@ -384,7 +452,8 @@ function enterDriveModeEndless(): void {
   menuEl!.classList.remove("visible");
   minimap.setCenterline(endless.centerline);
   minimap.show();
-  dreamCaption?.classList.add("visible");
+  resetDreamJourney();
+  showDreamCaption("一直走，直到界面忘记你 / DRIVE UNTIL THE SIGNAL FORGETS", 8.5);
   setMobileDrivingControlsVisible(true);
 }
 
@@ -409,18 +478,22 @@ function resetEndlessToStart(): void {
   // every visited chunk alive for the lifetime of the endless run.
   endlessProps?.dispose();
   endlessProps = null;
+  disposeMemoryRoad();
   endless?.dispose();
   endless = null;
 
   const rebuilt = createEndlessWorld(endlessSeed);
   endless = rebuilt.stream;
   endlessProps = rebuilt.props;
+  installMemoryRoad(endless.centerline, endlessSeed ^ 0x6d2b79f5, true);
 
   vehicle.reset(endless.spawn.position, endless.spawn.yaw);
   tireEffects.clear();
   followCam.reset();
   ground.follow({ x: endless.spawn.position.x, z: endless.spawn.position.z });
   minimap.setCenterline(endless.centerline);
+  resetDreamJourney();
+  showDreamCaption("你回到了开始的地方 / YOU RETURNED TO THE BEGINNING", 7.5);
 }
 
 // ── input wiring ──────────────────────────────────────────────────────────
@@ -496,19 +569,13 @@ showMenu();
 
 const tmpQ = new Quaternion();
 const ambienceOrigin = { x: 0, z: 0 };
-const dreamMessages = [
-  "这条路记得你 / THE ROAD REMEMBERS",
-  "你是不是走丢了？ / ARE YOU LOST?",
-  "雨停在昨天 / THE RAIN ENDED YESTERDAY",
-  "继续向前 / KEEP GOING",
-] as const;
 let last = performance.now();
 let frameCounter = 0;
-let lastDreamMessage = -1;
 
 ctx.engine.runRenderLoop(() => {
   const now = performance.now();
   const dt = Math.min(0.05, (now - last) / 1000);
+  const elapsedSeconds = now / 1000;
   last = now;
 
   input.update(dt);
@@ -518,6 +585,9 @@ ctx.engine.runRenderLoop(() => {
     if (input.consumeReset()) {
       if (track) {
         vehicle.reset(track.spawn.position, track.spawn.yaw);
+        memoryRoad?.reset();
+        resetDreamJourney();
+        showDreamCaption("你回到了开始的地方 / YOU RETURNED TO THE BEGINNING", 7.5);
         followCam.reset();
       } else {
         resetEndlessToStart();
@@ -530,18 +600,17 @@ ctx.engine.runRenderLoop(() => {
 
     const r = vehicle.body.rotation();
     tmpQ.set(r.x, r.y, r.z, r.w);
-    followCam.update(dt, vehicle.root.position, tmpQ);
-
     const pos = vehicle.body.translation();
     const siny = 2 * (r.w * r.y + r.x * r.z);
     const cosy = 1 - 2 * (r.y * r.y + r.x * r.x);
     const yaw = Math.atan2(siny, cosy);
-    minimap.draw(pos.x, pos.z, yaw, vehicle.speedKmh() / 3.6, dt);
-    raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
-    tireEffects.update({ x: pos.x, z: pos.z }, yaw, vehicle.tireSlip, vehicle.speedKmh() / 3.6, dt);
 
-    engineAudio.update(vehicle.driveLoad(), vehicle.speedKmh() / 3.6, dt);
-    tireScreech.update(vehicle.tireSlip, vehicle.speedKmh() / 3.6);
+    driveElapsed += dt;
+    if (lastJourneyPosition) {
+      const delta = Math.hypot(pos.x - lastJourneyPosition.x, pos.z - lastJourneyPosition.z);
+      if (delta < 12) journeyDistance += delta;
+    }
+    lastJourneyPosition = { x: pos.x, z: pos.z };
 
     // Keep the ground tile centred under the car so the world feels infinite.
     ground.follow({ x: pos.x, z: pos.z });
@@ -554,32 +623,73 @@ ctx.engine.runRenderLoop(() => {
     // Endless mode: stream more chunks ahead, recycle behind.
     if (endless) {
       endless.update({ x: pos.x, z: pos.z });
+      if (frameCounter % 15 === 0) memoryRoad?.setCenterline(endless.centerline);
       if (frameCounter % 30 === 0) minimap.setCenterline(endless.centerline);
       if (endlessProps) {
         if (frameCounter % 15 === 0) endlessProps.setCenterline(endless.centerline);
         endlessProps.update({ x: pos.x, z: pos.z });
       }
     }
+
+    const roadState = memoryRoad?.update({ x: pos.x, z: pos.z }, elapsedSeconds);
+    memoryIntensity = roadState?.intensity ?? 0;
+    uiFractureAmount = endless
+      ? smoothstep01((journeyDistance - 350) / 2600)
+      : 0;
+    const atmosphere = memoryAtmosphere.update(
+      driveElapsed,
+      clamp01(memoryIntensity + uiFractureAmount * 0.22),
+    );
+    memoryMood = atmosphere.mood;
+    if (roadState?.caption) showDreamCaption(roadState.caption);
+    else if (atmosphere.caption) showDreamCaption(atmosphere.caption, 7.2);
+
+    const audioDream = clamp01(memoryIntensity * 0.92 + uiFractureAmount * 0.62);
+    dreamRadio.updateDreamState(audioDream, elapsedSeconds);
+    engineAudio.setDreamIntensity(audioDream * 0.78);
+    appRoot!.style.setProperty(
+      "--memory-haze-opacity",
+      (memoryIntensity * 0.28 + uiFractureAmount * 0.16).toFixed(3),
+    );
+    minimap.setFracture(uiFractureAmount);
+    uiFracture.update(uiFractureAmount, elapsedSeconds);
+
+    followCam.update(
+      dt,
+      vehicle.root.position,
+      tmpQ,
+      elapsedSeconds,
+      memoryIntensity,
+      uiFractureAmount,
+    );
+    minimap.draw(pos.x, pos.z, yaw, vehicle.speedKmh() / 3.6, dt);
+    raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
+    tireEffects.update({ x: pos.x, z: pos.z }, yaw, vehicle.tireSlip, vehicle.speedKmh() / 3.6, dt);
+
+    engineAudio.update(vehicle.driveLoad(), vehicle.speedKmh() / 3.6, dt);
+    tireScreech.update(vehicle.tireSlip, vehicle.speedKmh() / 3.6);
+
+    if (dreamCaption && driveElapsed > captionUntil) {
+      dreamCaption.classList.remove("visible");
+    }
+
+    if (musicStatus && frameCounter % 8 === 0) {
+      const baseStatus = dreamRadio.isPlaying
+        ? memoryIntensity > 0.48
+          ? "SIGNAL BENDING"
+          : `ON AIR · ${atmosphere.chapterName}`
+        : "SIGNAL SLEEPING";
+      musicStatus.textContent = uiFracture.corruptText(baseStatus, elapsedSeconds, 0.85);
+    }
   } else {
     input.consumeReset();
     if (mode === "design" && frameCounter % 10 === 0) updateDesignStats();
+    memoryMood = 0;
   }
 
   const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
-  const elapsedSeconds = now / 1000;
-  dreamSky.update(elapsedSeconds, ambienceFocus);
+  dreamSky.update(elapsedSeconds, ambienceFocus, memoryMood);
   dreamscape.update(elapsedSeconds, ambienceFocus);
-
-  if (mode === "drive" && dreamCaption) {
-    const messageIndex = Math.floor(elapsedSeconds / 11) % dreamMessages.length;
-    if (messageIndex !== lastDreamMessage) {
-      lastDreamMessage = messageIndex;
-      dreamCaption.textContent = dreamMessages[messageIndex];
-      dreamCaption.classList.remove("changing");
-      void dreamCaption.offsetWidth;
-      dreamCaption.classList.add("changing");
-    }
-  }
 
   ctx.scene.render();
 
@@ -597,29 +707,45 @@ ctx.engine.runRenderLoop(() => {
     } else if (vehicle) {
       const speed = vehicle.speedKmh().toFixed(0).padStart(3, " ");
       const portraitTouch = isTouchDevice && window.innerHeight > window.innerWidth;
-      const controlsHud = isTouchDevice
-        ? portraitTouch
-          ? ""
-          : `Touch      steer / gas / brake-reverse\n` +
-            `DRIFT      handbrake\n` +
-            `RESET      reset to start\n` +
-            `MENU       back to menu`
-        : `WASD / Arrows  drive\n` +
-          `Space          handbrake\n` +
-          `R              reset to start\n` +
-          `T              back to menu\n` +
-          `M              dream radio`;
+      const showControls = driveElapsed < 8;
+      const controlsHud = showControls
+        ? isTouchDevice
+          ? portraitTouch
+            ? ""
+            : `Touch      steer / gas / brake-reverse\n` +
+              `DRIFT      handbrake\n` +
+              `RESET      reset to start\n` +
+              `MENU       back to menu`
+          : `WASD / Arrows  drive\n` +
+            `Space          handbrake\n` +
+            `R              reset to start\n` +
+            `T              back to menu\n` +
+            `M              dream radio`
+        : "";
       const race = raceTimer?.snapshot();
       const raceHud = race?.enabled
         ? `LAP ${race.lap}  CP ${race.checkpoint}/${race.checkpointCount}\nTIME ${formatLap(race.currentLapMs)}\nBEST ${formatLap(race.bestLapMs)}\n`
         : "";
+      const brokenSignal = endless && uiFractureAmount > 0.08
+        ? `${uiFracture.corruptText("SIGNAL 07", elapsedSeconds, 1)}\n`
+        : "";
       hud.textContent =
         `SPEED ${speed} km/h\n` +
         raceHud +
+        brokenSignal +
         controlsHud;
     }
   }
 });
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function smoothstep01(value: number): number {
+  const clamped = clamp01(value);
+  return clamped * clamped * (3 - 2 * clamped);
+}
 
 void Vector3;
 
@@ -644,6 +770,7 @@ if (import.meta.hot) {
     input.dispose();
     designer.dispose();
     minimap.dispose();
+    uiFracture.dispose();
     dreamRadio.dispose();
     tireScreech.dispose();
     engineAudio.dispose();
@@ -655,6 +782,7 @@ if (import.meta.hot) {
     if (vegetation) vegetation.dispose();
     if (terrainFeatures) terrainFeatures.dispose();
     if (endlessProps) endlessProps.dispose();
+    if (memoryRoad) memoryRoad.dispose();
     ground.dispose();
     dreamscape.dispose();
     dreamSky.dispose();

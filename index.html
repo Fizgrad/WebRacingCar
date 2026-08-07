@@ -45,6 +45,27 @@
         position: fixed;
         inset: 0;
         isolation: isolate;
+        --memory-haze-opacity: 0;
+        --fracture-opacity: 0;
+        --fracture-x: 0px;
+        --fracture-y: 0px;
+        --fracture-ghost-x: 0px;
+        --fracture-rotation: 0deg;
+        --fracture-scan-y: 0vh;
+      }
+
+      #app::after {
+        content: "";
+        position: fixed;
+        inset: -10% 0;
+        z-index: 12;
+        pointer-events: none;
+        opacity: var(--fracture-opacity);
+        transform: translateY(var(--fracture-scan-y));
+        background:
+          linear-gradient(180deg, transparent 0 44%, rgba(239, 151, 188, 0.42) 45%, transparent 47%),
+          repeating-linear-gradient(90deg, rgba(255, 244, 223, 0.08) 0 2px, transparent 2px 11px);
+        mix-blend-mode: soft-light;
       }
 
       #renderCanvas {
@@ -65,6 +86,16 @@
           radial-gradient(circle at 73% 25%, rgba(255, 232, 188, 0.19), transparent 18%),
           linear-gradient(180deg, rgba(151, 169, 224, 0.05) 0%, rgba(244, 177, 190, 0.08) 66%, rgba(255, 224, 193, 0.14) 100%);
         box-shadow: inset 0 0 16vw rgba(69, 48, 91, 0.12);
+      }
+
+      #dreamVeil::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        opacity: var(--memory-haze-opacity);
+        background:
+          radial-gradient(circle at 50% 48%, transparent 0 36%, rgba(73, 49, 95, 0.23) 100%),
+          linear-gradient(105deg, rgba(245, 174, 197, 0.12), transparent 38%, rgba(130, 120, 194, 0.14));
       }
 
       #dreamVeil::after {
@@ -110,22 +141,39 @@
         display: none;
       }
 
+      #hud::after {
+        content: attr(data-ghost);
+        position: absolute;
+        inset: 0;
+        padding: inherit;
+        color: rgba(224, 111, 153, 0.78);
+        white-space: pre;
+        pointer-events: none;
+        opacity: var(--fracture-opacity);
+        transform: translateX(var(--fracture-ghost-x));
+        clip-path: inset(33% 0 37% 0);
+      }
+
       #dreamCaption {
         position: fixed;
         left: 50%;
         bottom: 24px;
         z-index: 4;
         transform: translateX(-50%);
-        color: rgba(53, 44, 75, 0.76);
+        padding: 5px 9px;
+        color: rgba(53, 44, 75, 0.9);
+        background: rgba(255, 246, 234, 0.16);
         font-size: 11px;
         letter-spacing: 0.18em;
-        text-shadow: 0 1px 9px rgba(255, 247, 231, 0.95);
+        text-shadow:
+          0 1px 4px rgba(255, 247, 231, 1),
+          0 0 12px rgba(255, 247, 231, 0.96);
         pointer-events: none;
         white-space: nowrap;
         opacity: 0;
       }
 
-      #dreamCaption.visible { opacity: 0.74; }
+      #dreamCaption.visible { opacity: 0.86; }
       #dreamCaption.changing { animation: caption-memory 4.5s ease both; }
 
       @keyframes caption-memory {
@@ -226,6 +274,41 @@
       #dreamRadio.playing #musicToggle {
         background: var(--pink);
         color: #352c4b;
+      }
+
+      #dreamRadio::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: var(--fracture-opacity);
+        background: linear-gradient(180deg, transparent 0 48%, rgba(224, 111, 153, 0.34) 49% 55%, transparent 56%);
+      }
+
+      #app.ui-fracture #hud {
+        transform: translate(var(--fracture-x), var(--fracture-y)) rotate(var(--fracture-rotation));
+      }
+
+      #app.ui-fracture #dreamRadio {
+        transform:
+          translateX(calc(-50% + var(--fracture-x)))
+          translateY(var(--fracture-y))
+          rotate(var(--fracture-rotation));
+      }
+
+      #app.ui-fracture #dreamCaption {
+        transform:
+          translateX(calc(-50% - var(--fracture-x)))
+          translateY(var(--fracture-y));
+        text-shadow:
+          var(--fracture-ghost-x) 0 rgba(224, 111, 153, 0.42),
+          0 1px 9px rgba(255, 247, 231, 0.95);
+      }
+
+      #app.ui-fracture .minimap {
+        transform: translate(calc(0px - var(--fracture-x)), var(--fracture-y)) rotate(var(--fracture-rotation));
+        filter: saturate(0.82) contrast(1.08);
       }
 
       /* ── panels ───────────────────────────────────────────────────── */
