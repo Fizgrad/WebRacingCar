@@ -10,7 +10,22 @@ import { palette } from "../render/palette";
 import type { Materials } from "../render/scene";
 import type { Vec2 } from "../track/spline";
 
-type EncounterKind = "backrooms" | "giants" | "portal" | "pool" | "playground" | "houses" | "bus-stop";
+type EncounterKind =
+  | "backrooms"
+  | "giants"
+  | "stonehenge"
+  | "pyramid"
+  | "sky-garden"
+  | "giant-umbrella"
+  | "moai"
+  | "wounded-giant"
+  | "sun-idol"
+  | "first-pair"
+  | "portal"
+  | "pool"
+  | "playground"
+  | "houses"
+  | "bus-stop";
 
 interface PathSample {
   x: number;
@@ -72,6 +87,14 @@ export interface MemoryRoadOptions {
 const ENCOUNTER_KINDS: ReadonlyArray<EncounterKind> = [
   "backrooms",
   "giants",
+  "stonehenge",
+  "pyramid",
+  "sky-garden",
+  "giant-umbrella",
+  "moai",
+  "wounded-giant",
+  "sun-idol",
+  "first-pair",
   "portal",
   "pool",
   "playground",
@@ -82,6 +105,14 @@ const ENCOUNTER_KINDS: ReadonlyArray<EncounterKind> = [
 const ENCOUNTER_MESSAGES: Readonly<Record<EncounterKind, string>> = {
   backrooms: "灯从来没有熄灭 / THE LIGHTS NEVER WENT OUT",
   giants: "它们比记忆里更大 / THEY ARE LARGER THAN MEMORY",
+  stonehenge: "石头记得另一个天空 / THE STONES REMEMBER ANOTHER SKY",
+  pyramid: "里面的房间比外面更大 / IT IS LARGER ON THE INSIDE",
+  "sky-garden": "花园拒绝落地 / THE GARDEN REFUSES THE GROUND",
+  "giant-umbrella": "这里从来没有下雨 / IT HAS NEVER RAINED HERE",
+  moai: "所有石像都看向同一个梦 / EVERY STATUE FACES THE SAME DREAM",
+  "wounded-giant": "箭来自没有人的方向 / THE ARROWS CAME FROM NOWHERE",
+  "sun-idol": "太阳正在记住你的名字 / THE SUN IS LEARNING YOUR NAME",
+  "first-pair": "第一座花园没有出口 / THE FIRST GARDEN HAS NO EXIT",
   portal: "前方没有出口 / THERE IS NO EXIT AHEAD",
   pool: "泳池记得那个夏天 / THE POOL REMEMBERS THAT SUMMER",
   playground: "他们已经回家了 / EVERYONE WENT HOME",
@@ -92,6 +123,14 @@ const ENCOUNTER_MESSAGES: Readonly<Record<EncounterKind, string>> = {
 const ENCOUNTER_INTRUSIONS: Readonly<Record<EncounterKind, string>> = {
   backrooms: "你已经来过这里\nYOU HAVE BEEN HERE BEFORE",
   giants: "它看见你了\nIT SAW YOU",
+  stonehenge: "不要站在圆心\nDO NOT STAND AT THE CENTRE",
+  pyramid: "它的门刚刚睁开\nITS DOOR JUST OPENED",
+  "sky-garden": "根在寻找你\nTHE ROOTS ARE LOOKING FOR YOU",
+  "giant-umbrella": "不要站在伞下\nDO NOT STAND UNDER IT",
+  moai: "有一张脸转过来了\nONE FACE HAS TURNED",
+  "wounded-giant": "还有一支箭属于你\nONE ARROW IS FOR YOU",
+  "sun-idol": "不要直视第二个太阳\nDO NOT LOOK AT THE SECOND SUN",
+  "first-pair": "不要摘下第二颗果实\nDO NOT TAKE THE SECOND FRUIT",
   portal: "不要穿过去\nDO NOT GO THROUGH",
   pool: "水在你身后\nTHE WATER IS BEHIND YOU",
   playground: "不要数秋千\nDO NOT COUNT THE SWINGS",
@@ -318,6 +357,22 @@ function buildEncounter(
       return buildBackrooms(scene, parent, materials, side, ordinal);
     case "giants":
       return buildGiants(scene, parent, materials, side, ordinal);
+    case "stonehenge":
+      return buildStonehenge(scene, parent, materials, side, ordinal);
+    case "pyramid":
+      return buildPyramid(scene, parent, materials, side, ordinal);
+    case "sky-garden":
+      return buildSkyGarden(scene, parent, materials, side, ordinal);
+    case "giant-umbrella":
+      return buildGiantUmbrella(scene, parent, materials, side, ordinal);
+    case "moai":
+      return buildMoai(scene, parent, materials, side, ordinal);
+    case "wounded-giant":
+      return buildWoundedGiant(scene, parent, materials, side, ordinal);
+    case "sun-idol":
+      return buildSunIdol(scene, parent, materials, side, ordinal);
+    case "first-pair":
+      return buildFirstPair(scene, parent, materials, side, ordinal);
     case "portal":
       return buildPortal(scene, parent, materials, ordinal);
     case "pool":
@@ -479,6 +534,466 @@ function buildGiants(
     addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.armB`, 0.5, 7.8, 0.58, 1.65, 7.3, 0, materials.dark);
     addLowPolySphere(scene, figure, `memory.giants.${ordinal}.figure.${i}.head`, 0, 12.5, 0, 1.4, 1.65, 1.3, materials.cream);
     motions.push({ node: figure, baseY, amplitude: 0.12 + i * 0.06, speed: 0.13, phase: ordinal + i * 1.8 });
+  }
+
+  return motions;
+}
+
+function buildStonehenge(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const monument = new TransformNode(`memory.stonehenge.${ordinal}`, scene);
+  monument.position.set(side * 24, 0, 0);
+  monument.rotation.y = side * 0.08;
+  monument.parent = parent;
+
+  const count = 9;
+  const radius = 7.2;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const nextAngle = ((i + 1) / count) * Math.PI * 2;
+    const x = Math.cos(angle) * radius;
+    const z = Math.sin(angle) * radius;
+    const pillar = addBox(
+      scene,
+      monument,
+      `memory.stonehenge.${ordinal}.pillar.${i}`,
+      1.45,
+      6.2,
+      1.6,
+      x,
+      3.1,
+      z,
+      i % 3 === 0 ? materials.cream : materials.lavender,
+    );
+    pillar.rotation.y = -angle;
+    pillar.rotation.z = Math.sin(i * 2.3) * 0.025;
+
+    const middleAngle = (angle + nextAngle) / 2;
+    const chord = 2 * radius * Math.sin(Math.PI / count) + 0.45;
+    const lintel = addBox(
+      scene,
+      monument,
+      `memory.stonehenge.${ordinal}.lintel.${i}`,
+      chord,
+      0.72,
+      1.55,
+      Math.cos(middleAngle) * radius * Math.cos(Math.PI / count),
+      6.35,
+      Math.sin(middleAngle) * radius * Math.cos(Math.PI / count),
+      i % 3 === 0 ? materials.cream : materials.lavender,
+    );
+    lintel.rotation.y = -middleAngle - Math.PI / 2;
+  }
+
+  addBox(scene, monument, `memory.stonehenge.${ordinal}.innerA`, 1.65, 8.0, 1.7, 0, 4, -2.45, materials.mauve);
+  addBox(scene, monument, `memory.stonehenge.${ordinal}.innerB`, 1.65, 8.0, 1.7, 0, 4, 2.45, materials.mauve);
+  addBox(scene, monument, `memory.stonehenge.${ordinal}.innerTop`, 1.7, 0.85, 6.4, 0, 8.1, 0, materials.mauve);
+  addLowPolySphere(scene, monument, `memory.stonehenge.${ordinal}.centre`, 0, 0.42, 0, 1.25, 0.42, 1.25, materials.pink);
+
+  return [{ node: monument, baseY: 0, amplitude: 0.16, speed: 0.11, phase: ordinal }];
+}
+
+function buildPyramid(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const monument = new TransformNode(`memory.pyramid.${ordinal}`, scene);
+  monument.position.set(side * 28, 0, 0);
+  monument.parent = parent;
+
+  const pyramid = addCylinder(
+    scene,
+    monument,
+    `memory.pyramid.${ordinal}.main`,
+    0.18,
+    22,
+    15.8,
+    4,
+    0,
+    7.9,
+    0,
+    materials.yellow,
+  );
+  pyramid.rotation.y = Math.PI / 4;
+  addBox(
+    scene,
+    monument,
+    `memory.pyramid.${ordinal}.door`,
+    0.12,
+    3.15,
+    2.25,
+    -side * 7.05,
+    1.58,
+    0,
+    materials.dark,
+  );
+
+  for (const [index, z] of [-12.5, 12.5].entries()) {
+    const satellite = addCylinder(
+      scene,
+      monument,
+      `memory.pyramid.${ordinal}.satellite.${index}`,
+      0.12,
+      7.2 - index * 0.8,
+      5.4 - index * 0.45,
+      4,
+      side * (4.3 + index),
+      2.7 - index * 0.225,
+      z,
+      index === 0 ? materials.cream : materials.lavender,
+    );
+    satellite.rotation.y = Math.PI / 4;
+  }
+
+  const floatingTip = addCylinder(
+    scene,
+    monument,
+    `memory.pyramid.${ordinal}.floatingTip`,
+    0.08,
+    2.5,
+    2.0,
+    4,
+    0,
+    18.4,
+    0,
+    materials.pink,
+  );
+  floatingTip.rotation.y = Math.PI / 4;
+
+  return [{ node: monument, baseY: 0, amplitude: 0.12, speed: 0.09, phase: ordinal * 0.7 }];
+}
+
+function buildSkyGarden(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const garden = new TransformNode(`memory.skyGarden.${ordinal}`, scene);
+  garden.position.set(side * 25, 6.4, 0);
+  garden.rotation.y = -side * 0.12;
+  garden.parent = parent;
+
+  const terraces = [
+    { width: 17, depth: 12, y: 0, material: materials.lavender },
+    { width: 12.5, depth: 9.2, y: 3.0, material: materials.cream },
+    { width: 8.5, depth: 6.2, y: 6.0, material: materials.mint },
+  ] as const;
+
+  for (const [level, terrace] of terraces.entries()) {
+    addBox(
+      scene,
+      garden,
+      `memory.skyGarden.${ordinal}.terrace.${level}`,
+      terrace.width,
+      0.72,
+      terrace.depth,
+      0,
+      terrace.y,
+      0,
+      terrace.material,
+    );
+    for (let i = 0; i < 4; i++) {
+      const x = (i % 2 === 0 ? -1 : 1) * (terrace.width * 0.27);
+      const z = (i < 2 ? -1 : 1) * (terrace.depth * 0.28);
+      addLowPolySphere(
+        scene,
+        garden,
+        `memory.skyGarden.${ordinal}.foliage.${level}.${i}`,
+        x,
+        terrace.y + 1.25 + (i % 2) * 0.25,
+        z,
+        1.55 - level * 0.12,
+        1.35 + (i % 2) * 0.22,
+        1.45,
+        i === 3 && level === 2 ? materials.pink : materials.mint,
+      );
+    }
+  }
+
+  addBox(scene, garden, `memory.skyGarden.${ordinal}.waterfall`, 0.14, 10.5, 2.1, -side * 8.42, 0.25, 1.7, materials.cyan);
+  for (let i = 0; i < 7; i++) {
+    const length = 4.5 + (i % 3) * 1.25;
+    const root = addBox(
+      scene,
+      garden,
+      `memory.skyGarden.${ordinal}.root.${i}`,
+      0.18 + (i % 2) * 0.08,
+      length,
+      0.2,
+      -6.6 + i * 2.2,
+      -0.3 - length / 2,
+      i % 2 === 0 ? -3.7 : 3.7,
+      i % 3 === 0 ? materials.pink : materials.mauve,
+    );
+    root.rotation.z = (i - 3) * 0.025;
+  }
+
+  return [{ node: garden, baseY: 6.4, amplitude: 0.48, speed: 0.12, phase: ordinal * 0.6 }];
+}
+
+function buildGiantUmbrella(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const umbrella = new TransformNode(`memory.umbrella.${ordinal}`, scene);
+  umbrella.position.set(side * 24, 0, 0);
+  umbrella.rotation.z = side * 0.025;
+  umbrella.parent = parent;
+
+  addCylinder(scene, umbrella, `memory.umbrella.${ordinal}.shaft`, 0.5, 0.62, 14.8, 8, 0, 7.5, 0, materials.mauve);
+  const canopy = addCylinder(
+    scene,
+    umbrella,
+    `memory.umbrella.${ordinal}.canopy`,
+    1.2,
+    19.5,
+    3.2,
+    12,
+    0,
+    16.0,
+    0,
+    materials.pink,
+  );
+  canopy.rotation.y = Math.PI / 12;
+  addLowPolySphere(scene, umbrella, `memory.umbrella.${ordinal}.cap`, 0, 18.0, 0, 0.55, 0.72, 0.55, materials.cream);
+
+  addBox(scene, umbrella, `memory.umbrella.${ordinal}.handleA`, 0.58, 2.5, 0.58, 0, 0.75, 0, materials.mauve);
+  const handleB = addBox(scene, umbrella, `memory.umbrella.${ordinal}.handleB`, 2.8, 0.58, 0.58, -side * 1.1, -0.3, 0, materials.mauve);
+  handleB.rotation.z = side * 0.22;
+  addBox(scene, umbrella, `memory.umbrella.${ordinal}.handleEnd`, 0.58, 2.1, 0.58, -side * 2.42, 0.45, 0, materials.mauve);
+
+  for (let i = -1; i <= 1; i++) {
+    const chair = new TransformNode(`memory.umbrella.${ordinal}.chair.${i}`, scene);
+    chair.position.set(i * 4.1, 0, 3.1 + Math.abs(i) * 1.4);
+    chair.rotation.y = i * 0.28;
+    chair.parent = umbrella;
+    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.seat`, 2.2, 0.3, 2.0, 0, 1.2, 0, materials.cream);
+    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.back`, 2.2, 2.6, 0.3, 0, 2.45, 0.85, materials.cream);
+    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.legA`, 0.22, 1.2, 0.22, -0.8, 0.6, -0.65, materials.dark);
+    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.legB`, 0.22, 1.2, 0.22, 0.8, 0.6, -0.65, materials.dark);
+  }
+
+  return [{ node: umbrella, baseY: 0, amplitude: 0.22, speed: 0.13, phase: ordinal }];
+}
+
+function buildMoai(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const island = new TransformNode(`memory.moai.${ordinal}`, scene);
+  island.position.set(side * 23, 0, 0);
+  island.rotation.y = -side * 0.06;
+  island.parent = parent;
+
+  const motions: MotionPart[] = [];
+  for (let i = 0; i < 4; i++) {
+    const statue = new TransformNode(`memory.moai.${ordinal}.statue.${i}`, scene);
+    const scale = 0.82 + i * 0.09;
+    statue.position.set((i % 2 === 0 ? -side : side) * 1.1, 0, -13.5 + i * 9);
+    statue.rotation.y = side * (i - 1.5) * 0.035;
+    statue.scaling.setAll(scale);
+    statue.parent = island;
+
+    addBox(scene, statue, `memory.moai.${ordinal}.body.${i}`, 3.8, 6.0, 3.1, 0, 3.0, 0, materials.lavender);
+    addLowPolySphere(scene, statue, `memory.moai.${ordinal}.head.${i}`, 0, 9.0, 0, 2.05, 3.55, 1.7, materials.cream);
+    addBox(scene, statue, `memory.moai.${ordinal}.brow.${i}`, 0.18, 0.5, 2.65, -side * 1.88, 9.65, 0, materials.mauve);
+    addBox(scene, statue, `memory.moai.${ordinal}.nose.${i}`, 2.25, 0.72, 0.78, -side * 2.3, 9.1, 0, materials.cream);
+    addBox(scene, statue, `memory.moai.${ordinal}.mouth.${i}`, 0.16, 0.32, 1.55, -side * 1.94, 7.85, 0, materials.dark);
+    addBox(scene, statue, `memory.moai.${ordinal}.base.${i}`, 5.2, 0.7, 4.5, 0, 0.35, 0, materials.mauve);
+
+    motions.push({
+      node: statue,
+      baseY: 0,
+      amplitude: i === 2 ? 0.38 : 0.08,
+      speed: 0.08 + i * 0.012,
+      phase: ordinal + i * 1.7,
+    });
+  }
+
+  return motions;
+}
+
+function buildWoundedGiant(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const giant = new TransformNode(`memory.woundedGiant.${ordinal}`, scene);
+  giant.position.set(side * 26, 0, 0);
+  giant.rotation.z = side * 0.1;
+  giant.rotation.y = -side * 0.14;
+  giant.parent = parent;
+
+  addBox(scene, giant, `memory.woundedGiant.${ordinal}.torso`, 4.8, 8.0, 2.65, 0, 10.0, 0, materials.dark);
+  addBox(scene, giant, `memory.woundedGiant.${ordinal}.legA`, 1.35, 7.2, 1.4, -1.25, 3.65, 0, materials.dark);
+  addBox(scene, giant, `memory.woundedGiant.${ordinal}.legB`, 1.35, 7.2, 1.4, 1.25, 3.65, 0, materials.dark);
+  addBox(scene, giant, `memory.woundedGiant.${ordinal}.footA`, 2.4, 0.8, 3.1, -1.25, 0.42, -0.55, materials.dark);
+  addBox(scene, giant, `memory.woundedGiant.${ordinal}.footB`, 2.4, 0.8, 3.1, 1.25, 0.42, -0.55, materials.dark);
+
+  const armA = addBox(scene, giant, `memory.woundedGiant.${ordinal}.armA`, 1.0, 9.0, 1.15, -3.1, 9.2, 0, materials.dark);
+  armA.rotation.z = -side * 0.18;
+  const armB = addBox(scene, giant, `memory.woundedGiant.${ordinal}.armB`, 1.0, 9.0, 1.15, 3.2, 10.5, 0, materials.dark);
+  armB.rotation.z = side * 0.35;
+  addLowPolySphere(scene, giant, `memory.woundedGiant.${ordinal}.head`, 0, 16.2, 0, 2.0, 2.35, 1.85, materials.cream);
+  addBox(scene, giant, `memory.woundedGiant.${ordinal}.blindfold`, 4.0, 0.65, 2.0, 0, 16.55, -0.05, materials.mauve);
+  addBox(scene, giant, `memory.woundedGiant.${ordinal}.sash`, 5.15, 1.6, 2.85, 0, 6.55, 0, materials.lavender);
+
+  const arrowHeights = [8.0, 10.6, 12.55] as const;
+  for (const [index, height] of arrowHeights.entries()) {
+    const arrow = new TransformNode(`memory.woundedGiant.${ordinal}.arrow.${index}`, scene);
+    arrow.position.set(0, height, (index - 1) * 0.72);
+    arrow.rotation.z = side * (-0.18 + index * 0.16);
+    arrow.parent = giant;
+    addBox(scene, arrow, `memory.woundedGiant.${ordinal}.shaft.${index}`, 12.5, 0.2, 0.2, 0, 0, 0, materials.pink);
+    const arrowhead = addCylinder(
+      scene,
+      arrow,
+      `memory.woundedGiant.${ordinal}.head.${index}`,
+      0.08,
+      1.35,
+      2.0,
+      4,
+      -side * 6.6,
+      0,
+      0,
+      materials.pink,
+    );
+    arrowhead.rotation.z = side * Math.PI / 2;
+  }
+
+  return [{ node: giant, baseY: 0, amplitude: 0.12, speed: 0.1, phase: ordinal * 0.85 }];
+}
+
+function buildSunIdol(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const idol = new TransformNode(`memory.sunIdol.${ordinal}`, scene);
+  idol.position.set(side * 25, 0, 0);
+  idol.parent = parent;
+
+  addBox(scene, idol, `memory.sunIdol.${ordinal}.stepA`, 9.5, 1.0, 8.2, 0, 0.5, 0, materials.mauve);
+  addBox(scene, idol, `memory.sunIdol.${ordinal}.stepB`, 6.8, 1.0, 6.0, 0, 1.5, 0, materials.lavender);
+  addBox(scene, idol, `memory.sunIdol.${ordinal}.body`, 3.9, 8.0, 4.8, 0, 6.0, 0, materials.yellow);
+  addBox(scene, idol, `memory.sunIdol.${ordinal}.belt`, 4.15, 1.0, 5.05, 0, 4.0, 0, materials.pink);
+
+  const armA = addBox(scene, idol, `memory.sunIdol.${ordinal}.armA`, 1.0, 7.5, 1.1, 0, 8.3, -4.15, materials.yellow);
+  armA.rotation.x = -0.34;
+  const armB = addBox(scene, idol, `memory.sunIdol.${ordinal}.armB`, 1.0, 7.5, 1.1, 0, 8.3, 4.15, materials.yellow);
+  armB.rotation.x = 0.34;
+
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 12) * Math.PI * 2;
+    const ray = addBox(
+      scene,
+      idol,
+      `memory.sunIdol.${ordinal}.ray.${i}`,
+      0.62,
+      4.2,
+      0.62,
+      0,
+      15.4 + Math.cos(angle) * 5.05,
+      Math.sin(angle) * 5.05,
+      i % 3 === 0 ? materials.pink : materials.yellow,
+    );
+    ray.rotation.x = angle;
+  }
+
+  const sun = addCylinder(
+    scene,
+    idol,
+    `memory.sunIdol.${ordinal}.sun`,
+    7.4,
+    7.4,
+    0.75,
+    12,
+    0,
+    15.4,
+    0,
+    materials.yellow,
+  );
+  sun.rotation.z = Math.PI / 2;
+  const faceX = -side * 0.43;
+  addBox(scene, idol, `memory.sunIdol.${ordinal}.eyeA`, 0.13, 0.62, 0.76, faceX, 16.15, -1.25, materials.dark);
+  addBox(scene, idol, `memory.sunIdol.${ordinal}.eyeB`, 0.13, 0.62, 0.76, faceX, 16.15, 1.25, materials.dark);
+  addBox(scene, idol, `memory.sunIdol.${ordinal}.mouth`, 0.13, 0.38, 2.2, faceX, 14.3, 0, materials.dark);
+
+  return [{ node: idol, baseY: 0, amplitude: 0.24, speed: 0.085, phase: ordinal * 0.72 }];
+}
+
+function buildFirstPair(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const garden = new TransformNode(`memory.firstPair.${ordinal}`, scene);
+  garden.position.set(side * 24, 0, 0);
+  garden.rotation.y = side * 0.08;
+  garden.parent = parent;
+
+  const tree = new TransformNode(`memory.firstPair.${ordinal}.tree`, scene);
+  tree.position.set(side * 2.6, 0, 0);
+  tree.parent = garden;
+  addBox(scene, tree, `memory.firstPair.${ordinal}.trunk`, 1.25, 9.5, 1.25, 0, 4.75, 0, materials.mauve);
+  const branchA = addBox(scene, tree, `memory.firstPair.${ordinal}.branchA`, 0.7, 5.2, 0.72, 0, 8.2, -2.0, materials.mauve);
+  branchA.rotation.x = -0.62;
+  const branchB = addBox(scene, tree, `memory.firstPair.${ordinal}.branchB`, 0.7, 5.2, 0.72, 0, 8.2, 2.0, materials.mauve);
+  branchB.rotation.x = 0.62;
+  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.crownA`, 0, 11.2, 0, 4.4, 3.6, 4.5, materials.mint);
+  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.crownB`, 0, 10.0, -3.1, 2.7, 2.5, 2.8, materials.mint);
+  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.crownC`, 0, 10.0, 3.1, 2.7, 2.5, 2.8, materials.mint);
+  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.fruitA`, -side * 3.1, 10.5, -2.2, 0.48, 0.48, 0.48, materials.pink);
+  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.fruitB`, -side * 3.2, 9.25, 2.45, 0.48, 0.48, 0.48, materials.pink);
+
+  const motions: MotionPart[] = [
+    { node: tree, baseY: 0, amplitude: 0.16, speed: 0.1, phase: ordinal },
+  ];
+  for (let i = 0; i < 2; i++) {
+    const figure = new TransformNode(`memory.firstPair.${ordinal}.figure.${i}`, scene);
+    figure.position.set(-side * 2.0, 0, i === 0 ? -4.8 : 4.8);
+    figure.rotation.y = side * (i === 0 ? -0.08 : 0.08);
+    figure.parent = garden;
+    const bodyMaterial = i === 0 ? materials.cream : materials.lavender;
+    addBox(scene, figure, `memory.firstPair.${ordinal}.torso.${i}`, 1.8, 5.0, 2.3, 0, 6.8, 0, bodyMaterial);
+    addBox(scene, figure, `memory.firstPair.${ordinal}.legA.${i}`, 0.68, 4.2, 0.72, 0, 2.2, -0.58, bodyMaterial);
+    addBox(scene, figure, `memory.firstPair.${ordinal}.legB.${i}`, 0.68, 4.2, 0.72, 0, 2.2, 0.58, bodyMaterial);
+    addBox(scene, figure, `memory.firstPair.${ordinal}.armA.${i}`, 0.5, 5.6, 0.56, 0, 6.4, -1.5, bodyMaterial);
+    addBox(scene, figure, `memory.firstPair.${ordinal}.armB.${i}`, 0.5, 5.6, 0.56, 0, 6.4, 1.5, bodyMaterial);
+    addLowPolySphere(scene, figure, `memory.firstPair.${ordinal}.head.${i}`, 0, 10.2, 0, 1.15, 1.38, 1.15, bodyMaterial);
+    addBox(scene, figure, `memory.firstPair.${ordinal}.leaf.${i}`, 2.1, 1.6, 2.65, 0, 4.55, 0, materials.mint);
+    if (i === 1) {
+      addBox(scene, figure, `memory.firstPair.${ordinal}.hair.${i}`, 0.48, 3.6, 2.4, side * 0.82, 9.0, 0, materials.dark);
+    }
+    motions.push({
+      node: figure,
+      baseY: 0,
+      amplitude: 0.12,
+      speed: 0.09,
+      phase: ordinal + i * Math.PI,
+    });
   }
 
   return motions;
@@ -812,6 +1327,32 @@ function addBox(
   material: StandardMaterial,
 ): Mesh {
   const mesh = MeshBuilder.CreateBox(name, { width, height, depth }, scene);
+  mesh.position.set(x, y, z);
+  mesh.material = material;
+  mesh.isPickable = false;
+  mesh.receiveShadows = false;
+  mesh.parent = parent;
+  return mesh;
+}
+
+function addCylinder(
+  scene: Scene,
+  parent: TransformNode,
+  name: string,
+  diameterTop: number,
+  diameterBottom: number,
+  height: number,
+  tessellation: number,
+  x: number,
+  y: number,
+  z: number,
+  material: StandardMaterial,
+): Mesh {
+  const mesh = MeshBuilder.CreateCylinder(
+    name,
+    { diameterTop, diameterBottom, height, tessellation },
+    scene,
+  );
   mesh.position.set(x, y, z);
   mesh.material = material;
   mesh.isPickable = false;

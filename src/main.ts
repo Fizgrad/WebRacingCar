@@ -195,7 +195,7 @@ let dreamCaptionSource = dreamCaption?.textContent ?? "";
 let intrusiveCaptionSource = "";
 
 const TEXT_QUIET_SECONDS = 30;
-const TERMINAL_CYCLE_SECONDS = 31;
+const TERMINAL_CYCLE_SECONDS = 30.1;
 const RECOVERED_FRACTURE = 0.08;
 const SUDDEN_GLITCH_GAPS = [13, 19, 11, 21, 15] as const;
 const SUDDEN_GLITCH_DURATIONS = [0.18, 0.28, 0.16, 0.42, 0.24] as const;
@@ -271,14 +271,14 @@ function applyTerminalFractureCycle(baseAmount: number): number {
 
   terminalCycleStartedAt ??= driveElapsed;
   const phase = (driveElapsed - terminalCycleStartedAt) % TERMINAL_CYCLE_SECONDS;
-  if (phase < 1) return 1;
-  if (phase < 11) {
-    const recovery = smoothstep01((phase - 1) / 10);
+  if (phase < 0.1) return 1;
+  if (phase < 10.1) {
+    const recovery = smoothstep01((phase - 0.1) / 10);
     return 1 - recovery * (1 - RECOVERED_FRACTURE);
   }
-  if (phase < 21) return RECOVERED_FRACTURE;
-  if (phase < 31) {
-    const collapse = smoothstep01((phase - 21) / 10);
+  if (phase < 20.1) return RECOVERED_FRACTURE;
+  if (phase < 30.1) {
+    const collapse = smoothstep01((phase - 20.1) / 10);
     return RECOVERED_FRACTURE + collapse * (1 - RECOVERED_FRACTURE);
   }
   return 1;
