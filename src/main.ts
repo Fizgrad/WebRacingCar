@@ -186,12 +186,20 @@ let memoryIntensity = 0;
 let uiFractureAmount = 0;
 let memoryMood = 0;
 let terminalCycleStartedAt: number | null = null;
+let suddenGlitchIndex = 0;
+let nextSuddenGlitchAt = 8;
+let suddenGlitchStartedAt = 0;
+let suddenGlitchUntil = 0;
+let suddenGlitchStrength = 0;
 let dreamCaptionSource = dreamCaption?.textContent ?? "";
 let intrusiveCaptionSource = "";
 
 const TEXT_QUIET_SECONDS = 30;
-const TERMINAL_CYCLE_SECONDS = 33;
+const TERMINAL_CYCLE_SECONDS = 31;
 const RECOVERED_FRACTURE = 0.08;
+const SUDDEN_GLITCH_GAPS = [13, 19, 11, 21, 15] as const;
+const SUDDEN_GLITCH_DURATIONS = [0.18, 0.28, 0.16, 0.42, 0.24] as const;
+const SUDDEN_GLITCH_STRENGTHS = [0.48, 0.72, 0.58, 0.86, 0.66] as const;
 
 const AMBIENT_INTRUSIONS = [
   "不要回头\nDO NOT TURN AROUND",
@@ -218,6 +226,11 @@ function resetDreamJourney(): void {
   uiFractureAmount = 0;
   memoryMood = 0;
   terminalCycleStartedAt = null;
+  suddenGlitchIndex = 0;
+  nextSuddenGlitchAt = 8;
+  suddenGlitchStartedAt = 0;
+  suddenGlitchUntil = 0;
+  suddenGlitchStrength = 0;
   intrusiveCaptionSource = "";
   memoryAtmosphere.reset();
   uiFracture.reset();
@@ -258,17 +271,35 @@ function applyTerminalFractureCycle(baseAmount: number): number {
 
   terminalCycleStartedAt ??= driveElapsed;
   const phase = (driveElapsed - terminalCycleStartedAt) % TERMINAL_CYCLE_SECONDS;
-  if (phase < 3) return 1;
-  if (phase < 13) {
-    const recovery = smoothstep01((phase - 3) / 10);
+  if (phase < 1) return 1;
+  if (phase < 11) {
+    const recovery = smoothstep01((phase - 1) / 10);
     return 1 - recovery * (1 - RECOVERED_FRACTURE);
   }
-  if (phase < 23) return RECOVERED_FRACTURE;
-  if (phase < 33) {
-    const collapse = smoothstep01((phase - 23) / 10);
+  if (phase < 21) return RECOVERED_FRACTURE;
+  if (phase < 31) {
+    const collapse = smoothstep01((phase - 21) / 10);
     return RECOVERED_FRACTURE + collapse * (1 - RECOVERED_FRACTURE);
   }
   return 1;
+}
+
+function updateSuddenVisualGlitch(): number {
+  if (driveElapsed >= nextSuddenGlitchAt && driveElapsed >= suddenGlitchUntil) {
+    const patternIndex = suddenGlitchIndex % SUDDEN_GLITCH_GAPS.length;
+    suddenGlitchStartedAt = driveElapsed;
+    suddenGlitchUntil = driveElapsed + SUDDEN_GLITCH_DURATIONS[patternIndex];
+    suddenGlitchStrength = SUDDEN_GLITCH_STRENGTHS[patternIndex];
+    nextSuddenGlitchAt = driveElapsed + SUDDEN_GLITCH_GAPS[patternIndex];
+    suddenGlitchIndex += 1;
+  }
+
+  if (driveElapsed >= suddenGlitchUntil) return 0;
+  const duration = Math.max(0.001, suddenGlitchUntil - suddenGlitchStartedAt);
+  const progress = clamp01((driveElapsed - suddenGlitchStartedAt) / duration);
+  if (progress < 0.35) return suddenGlitchStrength;
+  const fade = smoothstep01((progress - 0.35) / 0.65);
+  return suddenGlitchStrength * (1 - fade);
 }
 
 function installMemoryRoad(
@@ -699,9 +730,13 @@ ctx.engine.runRenderLoop(() => {
     const baseFractureAmount = endless
       ? smoothstep01((journeyDistance - 220) / 2200)
       : 0;
-    uiFractureAmount = endless
+    const journeyFractureAmount = endless
       ? applyTerminalFractureCycle(baseFractureAmount)
       : 0;
+    uiFractureAmount = Math.max(
+      journeyFractureAmount,
+      updateSuddenVisualGlitch(),
+    );
     const atmosphere = memoryAtmosphere.update(
       driveElapsed,
       clamp01(memoryIntensity + uiFractureAmount * 0.22),
@@ -731,21 +766,19 @@ ctx.engine.runRenderLoop(() => {
       nextIntrusionAt = driveElapsed + (uiFracture.isTerminal ? 4.2 : ordinaryGap);
     }
 
-    if (endless) {
-      if (dreamCaption?.classList.contains("visible")) {
-        dreamCaption.textContent = uiFracture.corruptText(
-          dreamCaptionSource,
-          elapsedSeconds,
-          1,
-        );
-      }
-      if (intrusiveCaption?.classList.contains("visible")) {
-        intrusiveCaption.textContent = uiFracture.corruptText(
-          intrusiveCaptionSource,
-          elapsedSeconds,
-          1,
-        );
-      }
+    if (dreamCaption?.classList.contains("visible")) {
+      dreamCaption.textContent = uiFracture.corruptText(
+        dreamCaptionSource,
+        elapsedSeconds,
+        1,
+      );
+    }
+    if (intrusiveCaption?.classList.contains("visible")) {
+      intrusiveCaption.textContent = uiFracture.corruptText(
+        intrusiveCaptionSource,
+        elapsedSeconds,
+        1,
+      );
     }
 
     followCam.update(
@@ -835,13 +868,11 @@ ctx.engine.runRenderLoop(() => {
         raceHud +
         brokenSignal +
         controlsHud;
-      hud.textContent = endless
-        ? uiFracture.corruptText(
-            readableHud,
-            elapsedSeconds,
-            uiFracture.isTerminal ? 1 : 0.62,
-          )
-        : readableHud;
+      hud.textContent = uiFracture.corruptText(
+        readableHud,
+        elapsedSeconds,
+        uiFracture.isTerminal ? 1 : 0.62,
+      );
     }
   }
 });
