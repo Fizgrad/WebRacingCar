@@ -53,6 +53,7 @@ interface Encounter {
   intrusion: string;
   triggered: boolean;
   intrusionTriggered: boolean;
+  glitchTriggered: boolean;
   motions: MotionPart[];
 }
 
@@ -76,6 +77,7 @@ export interface MemoryRoadState {
   intensity: number;
   caption: string | null;
   intrusion: string | null;
+  signalBurst: boolean;
 }
 
 export interface MemoryRoadOptions {
@@ -101,6 +103,22 @@ const ENCOUNTER_KINDS: ReadonlyArray<EncounterKind> = [
   "houses",
   "bus-stop",
 ];
+
+// These large or impossible landmarks briefly interrupt the signal when the
+// car passes them. Familiar roadside memories stay readable and do not flash.
+const SIGNAL_BURST_KINDS: ReadonlySet<EncounterKind> = new Set([
+  "backrooms",
+  "giants",
+  "stonehenge",
+  "pyramid",
+  "sky-garden",
+  "giant-umbrella",
+  "moai",
+  "wounded-giant",
+  "sun-idol",
+  "first-pair",
+  "portal",
+]);
 
 const ENCOUNTER_MESSAGES: Readonly<Record<EncounterKind, string>> = {
   backrooms: "灯从来没有熄灭 / THE LIGHTS NEVER WENT OUT",
@@ -204,6 +222,7 @@ export class MemoryRoad {
     let intensity = 0;
     let caption: string | null = null;
     let intrusion: string | null = null;
+    let signalBurst = false;
 
     for (let i = this.encounters.length - 1; i >= 0; i--) {
       const encounter = this.encounters[i];
@@ -223,6 +242,14 @@ export class MemoryRoad {
         encounter.intrusionTriggered = true;
         intrusion ??= encounter.intrusion;
       }
+      if (
+        !encounter.glitchTriggered &&
+        distance < 27 &&
+        SIGNAL_BURST_KINDS.has(encounter.kind)
+      ) {
+        encounter.glitchTriggered = true;
+        signalBurst = true;
+      }
 
       animateEncounter(encounter, elapsedSeconds);
 
@@ -237,13 +264,14 @@ export class MemoryRoad {
 
     this.materials.portal.alpha = 0.09 + intensity * 0.17;
     this.materials.glass.alpha = 0.16 + intensity * 0.08;
-    return { intensity: clamp01(intensity), caption, intrusion };
+    return { intensity: clamp01(intensity), caption, intrusion, signalBurst };
   }
 
   reset(): void {
     for (const encounter of this.encounters) {
       encounter.triggered = false;
       encounter.intrusionTriggered = false;
+      encounter.glitchTriggered = false;
     }
     this.closestIndex = 0;
   }
@@ -302,6 +330,7 @@ export class MemoryRoad {
       intrusion: ENCOUNTER_INTRUSIONS[kind],
       triggered: false,
       intrusionTriggered: false,
+      glitchTriggered: false,
       motions,
     });
   }

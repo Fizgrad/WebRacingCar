@@ -1,13 +1,14 @@
 /**
- * Progressive UI corruption used only by the endless road. Core controls
- * remain interactive; the class only drives CSS offsets/ghosting and
- * produces optional corrupted status copy.
+ * Progressive UI corruption plus brief landmark-triggered signal loss.
+ * Ambient damage only drives mild offsets/ghosting; collapseAmount is the
+ * explicit, short-lived full-screen layer.
  */
 export class UiFracture {
   private readonly root: HTMLElement;
   private readonly hud: HTMLElement | null;
   private readonly collapseLayer: HTMLElement | null;
   private amount = 0;
+  private collapseAmount = 0;
   private lastNoiseTick = -1;
 
   constructor(root: HTMLElement, hud: HTMLElement | null) {
@@ -22,17 +23,20 @@ export class UiFracture {
   }
 
   get isTerminal(): boolean {
-    return this.amount >= 0.88;
+    return this.collapseAmount >= 0.72;
   }
 
-  update(amount: number, elapsedSeconds: number): void {
+  update(amount: number, elapsedSeconds: number, collapseAmount = 0): void {
     this.amount = clamp01(amount);
-    if (this.amount < 0.015) {
+    this.collapseAmount = clamp01(collapseAmount);
+    if (this.amount < 0.015 && this.collapseAmount < 0.015) {
       this.resetStyles();
       return;
     }
 
-    const collapse = smoothstep01((this.amount - 0.62) / 0.38);
+    // The ambient fracture amount never drives the full-screen noise layer.
+    // Only an explicit landmark interaction supplies collapseAmount.
+    const collapse = this.collapseAmount;
     const tick = Math.floor(elapsedSeconds * (3 + this.amount * 12));
     const x = signedHash(tick * 11 + 1) * this.amount * (7 + collapse * 19);
     const y = signedHash(tick * 17 + 2) * this.amount * (4 + collapse * 11);
@@ -44,7 +48,7 @@ export class UiFracture {
     this.root.classList.toggle("ui-collapse", collapse > 0.02);
     this.root.style.setProperty(
       "--fracture-opacity",
-      Math.min(0.78, this.amount * 0.4 + collapse * 0.36).toFixed(3),
+      Math.min(0.5, this.amount * 0.4 + collapse * 0.1).toFixed(3),
     );
     this.root.style.setProperty("--fracture-terminal-opacity", collapse.toFixed(3));
     this.root.style.setProperty("--fracture-x", `${x.toFixed(2)}px`);
@@ -68,9 +72,9 @@ export class UiFracture {
   }
 
   corruptText(text: string, elapsedSeconds: number, strength = 1): string {
-    if (this.amount < 0.12 || text.length === 0) return text;
+    if ((this.amount < 0.12 && this.collapseAmount < 0.12) || text.length === 0) return text;
     const tick = Math.floor(elapsedSeconds * (4.5 + this.amount * 4));
-    const collapse = smoothstep01((this.amount - 0.62) / 0.38);
+    const collapse = this.collapseAmount;
     const probability = clamp01(
       (this.amount * 0.24 + collapse * 0.8) * clamp01(strength),
     );
@@ -91,6 +95,7 @@ export class UiFracture {
 
   reset(): void {
     this.amount = 0;
+    this.collapseAmount = 0;
     this.resetStyles();
   }
 
@@ -148,9 +153,4 @@ function signedHash(seed: number): number {
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
-}
-
-function smoothstep01(value: number): number {
-  const clamped = clamp01(value);
-  return clamped * clamped * (3 - 2 * clamped);
 }

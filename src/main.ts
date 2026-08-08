@@ -185,7 +185,8 @@ let intrusionIndex = 0;
 let memoryIntensity = 0;
 let uiFractureAmount = 0;
 let memoryMood = 0;
-let terminalCycleStartedAt: number | null = null;
+let ambientCycleStartedAt: number | null = null;
+let landmarkSignalStartedAt: number | null = null;
 let suddenGlitchIndex = 0;
 let nextSuddenGlitchAt = 8;
 let suddenGlitchStartedAt = 0;
@@ -195,8 +196,12 @@ let dreamCaptionSource = dreamCaption?.textContent ?? "";
 let intrusiveCaptionSource = "";
 
 const TEXT_QUIET_SECONDS = 30;
-const TERMINAL_CYCLE_SECONDS = 30.1;
-const RECOVERED_FRACTURE = 0.08;
+const AMBIENT_CYCLE_SECONDS = 30;
+const AMBIENT_FRACTURE_MIN = 0.04;
+const AMBIENT_FRACTURE_MAX = 0.3;
+const LANDMARK_SIGNAL_ATTACK_SECONDS = 0.07;
+const LANDMARK_SIGNAL_HOLD_SECONDS = 0.1;
+const LANDMARK_SIGNAL_RELEASE_SECONDS = 0.18;
 const SUDDEN_GLITCH_GAPS = [13, 19, 11, 21, 15] as const;
 const SUDDEN_GLITCH_DURATIONS = [0.18, 0.28, 0.16, 0.42, 0.24] as const;
 const SUDDEN_GLITCH_STRENGTHS = [0.48, 0.72, 0.58, 0.86, 0.66] as const;
@@ -225,7 +230,8 @@ function resetDreamJourney(): void {
   memoryIntensity = 0;
   uiFractureAmount = 0;
   memoryMood = 0;
-  terminalCycleStartedAt = null;
+  ambientCycleStartedAt = null;
+  landmarkSignalStartedAt = null;
   suddenGlitchIndex = 0;
   nextSuddenGlitchAt = 8;
   suddenGlitchStartedAt = 0;
@@ -263,25 +269,48 @@ function showIntrusiveCaption(message: string, duration = 1.75): void {
   intrusiveUntil = driveElapsed + duration;
 }
 
-function applyTerminalFractureCycle(baseAmount: number): number {
-  if (baseAmount < 0.995) {
-    terminalCycleStartedAt = null;
-    return baseAmount;
+function applyAmbientFractureCycle(progress: number): number {
+  const limitedAmount = clamp01(progress) * AMBIENT_FRACTURE_MAX;
+  if (progress < 0.995) {
+    ambientCycleStartedAt = null;
+    return limitedAmount;
   }
 
-  terminalCycleStartedAt ??= driveElapsed;
-  const phase = (driveElapsed - terminalCycleStartedAt) % TERMINAL_CYCLE_SECONDS;
-  if (phase < 0.1) return 1;
-  if (phase < 10.1) {
-    const recovery = smoothstep01((phase - 0.1) / 10);
-    return 1 - recovery * (1 - RECOVERED_FRACTURE);
+  ambientCycleStartedAt ??= driveElapsed;
+  const phase = (driveElapsed - ambientCycleStartedAt) % AMBIENT_CYCLE_SECONDS;
+  if (phase < 10) {
+    const recovery = smoothstep01(phase / 10);
+    return AMBIENT_FRACTURE_MAX - recovery * (
+      AMBIENT_FRACTURE_MAX - AMBIENT_FRACTURE_MIN
+    );
   }
-  if (phase < 20.1) return RECOVERED_FRACTURE;
-  if (phase < 30.1) {
-    const collapse = smoothstep01((phase - 20.1) / 10);
-    return RECOVERED_FRACTURE + collapse * (1 - RECOVERED_FRACTURE);
+  if (phase < 20) return AMBIENT_FRACTURE_MIN;
+  const returnProgress = smoothstep01((phase - 20) / 10);
+  return AMBIENT_FRACTURE_MIN + returnProgress * (
+    AMBIENT_FRACTURE_MAX - AMBIENT_FRACTURE_MIN
+  );
+}
+
+function triggerLandmarkSignal(): void {
+  landmarkSignalStartedAt = driveElapsed;
+}
+
+function updateLandmarkSignal(): number {
+  if (landmarkSignalStartedAt === null) return 0;
+  const elapsed = driveElapsed - landmarkSignalStartedAt;
+  if (elapsed < LANDMARK_SIGNAL_ATTACK_SECONDS) {
+    return smoothstep01(elapsed / LANDMARK_SIGNAL_ATTACK_SECONDS);
   }
-  return 1;
+  const releaseStart = LANDMARK_SIGNAL_ATTACK_SECONDS + LANDMARK_SIGNAL_HOLD_SECONDS;
+  if (elapsed < releaseStart) return 1;
+  const releaseEnd = releaseStart + LANDMARK_SIGNAL_RELEASE_SECONDS;
+  if (elapsed < releaseEnd) {
+    return 1 - smoothstep01(
+      (elapsed - releaseStart) / LANDMARK_SIGNAL_RELEASE_SECONDS,
+    );
+  }
+  landmarkSignalStartedAt = null;
+  return 0;
 }
 
 function updateSuddenVisualGlitch(): number {
@@ -726,13 +755,15 @@ ctx.engine.runRenderLoop(() => {
       elapsedSeconds,
       textEventsEnabled,
     );
+    if (roadState?.signalBurst) triggerLandmarkSignal();
     memoryIntensity = roadState?.intensity ?? 0;
-    const baseFractureAmount = endless
+    const fractureProgress = endless
       ? smoothstep01((journeyDistance - 220) / 2200)
       : 0;
     const journeyFractureAmount = endless
-      ? applyTerminalFractureCycle(baseFractureAmount)
+      ? applyAmbientFractureCycle(fractureProgress)
       : 0;
+    const landmarkSignalAmount = updateLandmarkSignal();
     uiFractureAmount = Math.max(
       journeyFractureAmount,
       updateSuddenVisualGlitch(),
@@ -753,7 +784,7 @@ ctx.engine.runRenderLoop(() => {
       (memoryIntensity * 0.28 + uiFractureAmount * 0.16).toFixed(3),
     );
     minimap.setFracture(uiFractureAmount);
-    uiFracture.update(uiFractureAmount, elapsedSeconds);
+    uiFracture.update(uiFractureAmount, elapsedSeconds, landmarkSignalAmount);
 
     if (roadState?.intrusion) {
       showIntrusiveCaption(roadState.intrusion);
