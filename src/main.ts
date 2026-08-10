@@ -196,6 +196,7 @@ let dreamCaptionSource = dreamCaption?.textContent ?? "";
 let intrusiveCaptionSource = "";
 
 const TEXT_QUIET_SECONDS = 30;
+const AMBIENT_FRACTURE_ENABLED = false;
 const AMBIENT_CYCLE_SECONDS = 30;
 const AMBIENT_FRACTURE_MIN = 0.04;
 const AMBIENT_FRACTURE_MAX = 0.3;
@@ -760,7 +761,7 @@ ctx.engine.runRenderLoop(() => {
     const fractureProgress = endless
       ? smoothstep01((journeyDistance - 220) / 2200)
       : 0;
-    const journeyFractureAmount = endless
+    const journeyFractureAmount = endless && AMBIENT_FRACTURE_ENABLED
       ? applyAmbientFractureCycle(fractureProgress)
       : 0;
     const landmarkSignalAmount = updateLandmarkSignal();

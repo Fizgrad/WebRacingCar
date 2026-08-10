@@ -304,6 +304,13 @@ export class MemoryRoad {
       side,
       ordinal,
     );
+    motions.push(...buildDreamcoreVignette(
+      this.scene,
+      visual,
+      this.materials,
+      side,
+      ordinal,
+    ));
     motions.push(...buildSceneryErrors(
       this.scene,
       visual,
@@ -413,6 +420,260 @@ function buildEncounter(
     case "bus-stop":
       return buildBusStop(scene, parent, materials, side, ordinal);
   }
+}
+
+function buildDreamcoreVignette(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const vignette = new TransformNode(`memory.dreamcore.${ordinal}`, scene);
+  const baseY = ordinal % 5 === 4 ? 1.2 : 0;
+  vignette.position.set(
+    -side * (22 + (ordinal % 2) * 3),
+    baseY,
+    ordinal % 2 === 0 ? 39 : -41,
+  );
+  vignette.rotation.y = side * (0.1 + (ordinal % 3) * 0.07);
+  vignette.scaling.setAll(0.88);
+  vignette.parent = parent;
+
+  const motions: MotionPart[] = [];
+  switch (ordinal % 5) {
+    case 0:
+      motions.push(...buildOpenBedroom(scene, vignette, materials, ordinal));
+      break;
+    case 1:
+      motions.push(...buildFloatingClassroom(scene, vignette, materials, side, ordinal));
+      break;
+    case 2:
+      motions.push(...buildEmptyBirthday(scene, vignette, materials, ordinal));
+      break;
+    case 3:
+      motions.push(...buildWalllessLivingRoom(scene, vignette, materials, side, ordinal));
+      break;
+    case 4:
+      motions.push(...buildGiantTelephone(scene, vignette, materials, side, ordinal));
+      break;
+  }
+  motions.push({
+    node: vignette,
+    baseY,
+    amplitude: ordinal % 5 === 4 ? 0.34 : 0.12,
+    speed: 0.07 + (ordinal % 3) * 0.015,
+    phase: ordinal * 0.91,
+  });
+  return motions;
+}
+
+function buildOpenBedroom(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  ordinal: number,
+): MotionPart[] {
+  addBox(scene, parent, `memory.bedroom.${ordinal}.frame`, 8.4, 0.55, 5.2, 0, 0.55, 0, materials.mauve);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.mattress`, 7.8, 0.8, 4.7, 0, 1.18, 0, materials.cream);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.headboard`, 0.5, 4.2, 5.5, -4.05, 2.1, 0, materials.lavender);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.blanket`, 4.25, 0.16, 4.75, 1.55, 1.67, 0, materials.pink);
+  addLowPolySphere(scene, parent, `memory.bedroom.${ordinal}.pillowA`, -2.25, 1.72, -1.18, 1.15, 0.38, 0.86, materials.fluorescent);
+  addLowPolySphere(scene, parent, `memory.bedroom.${ordinal}.pillowB`, -2.25, 1.72, 1.18, 1.15, 0.38, 0.86, materials.fluorescent);
+
+  addBox(scene, parent, `memory.bedroom.${ordinal}.table`, 2.1, 0.3, 2.1, -2.7, 1.5, -4.0, materials.lavender);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.tableLeg`, 0.38, 1.5, 0.38, -2.7, 0.75, -4.0, materials.mauve);
+  addCylinder(scene, parent, `memory.bedroom.${ordinal}.lampStand`, 0.22, 0.28, 2.4, 7, -2.7, 2.85, -4.0, materials.dark);
+  addCylinder(scene, parent, `memory.bedroom.${ordinal}.lampShade`, 0.75, 2.1, 1.55, 8, -2.7, 4.55, -4.0, materials.fluorescent);
+
+  // A window with no wall behind it makes the otherwise ordinary bed feel
+  // like a remembered room that failed to load.
+  addBox(scene, parent, `memory.bedroom.${ordinal}.windowTop`, 0.32, 0.32, 6.2, 4.5, 6.5, 0, materials.cream);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.windowBottom`, 0.32, 0.32, 6.2, 4.5, 2.2, 0, materials.cream);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.windowA`, 0.32, 4.6, 0.32, 4.5, 4.35, -2.95, materials.cream);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.windowB`, 0.32, 4.6, 0.32, 4.5, 4.35, 2.95, materials.cream);
+  addBox(scene, parent, `memory.bedroom.${ordinal}.windowCross`, 0.18, 4.15, 0.2, 4.34, 4.35, 0, materials.cyan);
+  return [];
+}
+
+function buildFloatingClassroom(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  const boardX = side * 4.8;
+  addBox(scene, parent, `memory.classroom.${ordinal}.board`, 0.26, 4.3, 10.5, boardX, 5.0, 0, materials.dark);
+  addBox(scene, parent, `memory.classroom.${ordinal}.boardTop`, 0.4, 0.28, 11.0, boardX, 7.2, 0, materials.cream);
+  addBox(scene, parent, `memory.classroom.${ordinal}.boardBottom`, 0.4, 0.28, 11.0, boardX, 2.8, 0, materials.cream);
+
+  const clock = addCylinder(
+    scene,
+    parent,
+    `memory.classroom.${ordinal}.clock`,
+    1.9,
+    1.9,
+    0.34,
+    12,
+    boardX - side * 0.22,
+    8.65,
+    3.4,
+    materials.fluorescent,
+  );
+  clock.rotation.z = Math.PI / 2;
+  addBox(scene, parent, `memory.classroom.${ordinal}.clockHandA`, 0.12, 0.14, 0.72, boardX - side * 0.42, 8.65, 3.65, materials.mauve);
+  const clockHandB = addBox(scene, parent, `memory.classroom.${ordinal}.clockHandB`, 0.12, 0.16, 0.58, boardX - side * 0.43, 8.9, 3.4, materials.mauve);
+  clockHandB.rotation.x = 0.68;
+
+  for (let i = 0; i < 4; i++) {
+    const row = Math.floor(i / 2);
+    const column = i % 2;
+    const desk = new TransformNode(`memory.classroom.${ordinal}.desk.${i}`, scene);
+    desk.position.set(-side * (1.0 + row * 3.2), 0, (column === 0 ? -1 : 1) * 3.0);
+    desk.rotation.y = side * (column === 0 ? -0.05 : 0.05);
+    desk.parent = parent;
+    addBox(scene, desk, `memory.classroom.${ordinal}.deskTop.${i}`, 2.4, 0.28, 3.6, 0, 2.5, 0, materials.lavender);
+    addBox(scene, desk, `memory.classroom.${ordinal}.deskLegA.${i}`, 0.25, 2.45, 0.25, -0.85, 1.23, -1.35, materials.mauve);
+    addBox(scene, desk, `memory.classroom.${ordinal}.deskLegB.${i}`, 0.25, 2.45, 0.25, 0.85, 1.23, 1.35, materials.mauve);
+    addBox(scene, desk, `memory.classroom.${ordinal}.chair.${i}`, 1.6, 0.28, 2.4, -side * 2.15, 1.3, 0, materials.cream);
+  }
+
+  const light = addBox(scene, parent, `memory.classroom.${ordinal}.light`, 4.8, 0.18, 0.65, 0, 10.8, 0, materials.fluorescent);
+  light.rotation.y = side * 0.15;
+  return [{ node: light, baseY: 10.8, amplitude: 0.32, speed: 0.16, phase: ordinal }];
+}
+
+function buildEmptyBirthday(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  ordinal: number,
+): MotionPart[] {
+  addBox(scene, parent, `memory.birthday.${ordinal}.tableTop`, 3.6, 0.42, 9.2, 0, 3.0, 0, materials.cream);
+  for (const z of [-3.5, 3.5]) {
+    addBox(scene, parent, `memory.birthday.${ordinal}.tableLegA.${z}`, 0.38, 3.0, 0.38, -1.25, 1.5, z, materials.mauve);
+    addBox(scene, parent, `memory.birthday.${ordinal}.tableLegB.${z}`, 0.38, 3.0, 0.38, 1.25, 1.5, z, materials.mauve);
+  }
+
+  addCylinder(scene, parent, `memory.birthday.${ordinal}.cakeBase`, 2.6, 2.8, 1.1, 12, 0, 3.78, 0, materials.pink);
+  addCylinder(scene, parent, `memory.birthday.${ordinal}.cakeTop`, 1.65, 1.85, 0.82, 12, 0, 4.7, 0, materials.fluorescent);
+  for (let candle = -1; candle <= 1; candle++) {
+    addBox(scene, parent, `memory.birthday.${ordinal}.candle.${candle}`, 0.16, 1.0, 0.16, 0, 5.55, candle * 0.52, materials.cyan);
+    addLowPolySphere(scene, parent, `memory.birthday.${ordinal}.flame.${candle}`, 0, 6.12, candle * 0.52, 0.2, 0.34, 0.2, materials.fluorescent);
+  }
+
+  for (const [index, z] of [-5.7, 5.7].entries()) {
+    addBox(scene, parent, `memory.birthday.${ordinal}.chairSeat.${index}`, 2.4, 0.3, 2.2, 0, 1.45, z, materials.lavender);
+    addBox(scene, parent, `memory.birthday.${ordinal}.chairBack.${index}`, 2.4, 2.8, 0.3, 0, 2.75, z + (index === 0 ? -1 : 1), materials.lavender);
+  }
+
+  const motions: MotionPart[] = [];
+  for (let i = 0; i < 5; i++) {
+    const balloon = new TransformNode(`memory.birthday.${ordinal}.balloon.${i}`, scene);
+    const baseY = 7.2 + (i % 2) * 1.4;
+    balloon.position.set(i % 2 === 0 ? -3.9 : 3.9, baseY, -4.5 + i * 2.2);
+    balloon.parent = parent;
+    addLowPolySphere(scene, balloon, `memory.birthday.${ordinal}.balloonBody.${i}`, 0, 0, 0, 0.85, 1.1, 0.85, i % 2 === 0 ? materials.pink : materials.cyan);
+    addBox(scene, balloon, `memory.birthday.${ordinal}.balloonString.${i}`, 0.08, 4.5, 0.08, 0, -2.7, 0, materials.mauve);
+    motions.push({ node: balloon, baseY, amplitude: 0.28, speed: 0.13 + i * 0.012, phase: ordinal + i });
+  }
+  return motions;
+}
+
+function buildWalllessLivingRoom(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  addBox(scene, parent, `memory.living.${ordinal}.rug`, 11.5, 0.1, 13.5, 0, 0.08, 0, materials.pink);
+  addBox(scene, parent, `memory.living.${ordinal}.sofaBase`, 3.2, 2.0, 8.0, side * 1.2, 1.4, 0, materials.lavender);
+  addBox(scene, parent, `memory.living.${ordinal}.sofaBack`, 1.0, 4.2, 8.4, side * 2.8, 3.0, 0, materials.lavender);
+  addBox(scene, parent, `memory.living.${ordinal}.cushionA`, 2.7, 0.55, 3.3, -side * 0.1, 2.55, -2.05, materials.cream);
+  addBox(scene, parent, `memory.living.${ordinal}.cushionB`, 2.7, 0.55, 3.3, -side * 0.1, 2.55, 2.05, materials.cream);
+
+  const television = new TransformNode(`memory.living.${ordinal}.television`, scene);
+  television.position.set(-side * 4.4, 0, 0);
+  television.parent = parent;
+  addBox(scene, television, `memory.living.${ordinal}.tvBody`, 1.8, 5.1, 6.8, 0, 4.1, 0, materials.dark);
+  addBox(scene, television, `memory.living.${ordinal}.tvScreen`, 0.1, 3.6, 5.3, side * 0.96, 4.35, 0, materials.cyan);
+  addBox(scene, television, `memory.living.${ordinal}.tvGlow`, 0.05, 1.15, 4.1, side * 1.03, 4.35, 0, materials.portal);
+  addBox(scene, television, `memory.living.${ordinal}.tvStand`, 2.1, 1.3, 2.1, 0, 0.65, 0, materials.mauve);
+  addBox(scene, television, `memory.living.${ordinal}.antennaA`, 0.18, 3.4, 0.18, 0, 8.0, -1.25, materials.mauve).rotation.x = -0.5;
+  addBox(scene, television, `memory.living.${ordinal}.antennaB`, 0.18, 3.4, 0.18, 0, 8.0, 1.25, materials.mauve).rotation.x = 0.5;
+
+  addCylinder(scene, parent, `memory.living.${ordinal}.lampPole`, 0.2, 0.28, 6.8, 7, side * 3.5, 3.4, -5.2, materials.mauve);
+  addCylinder(scene, parent, `memory.living.${ordinal}.lampShade`, 0.75, 3.0, 2.0, 9, side * 3.5, 7.6, -5.2, materials.fluorescent);
+  return [{ node: television, baseY: 0, amplitude: 0.18, speed: 0.11, phase: ordinal * 1.3 }];
+}
+
+function buildGiantTelephone(
+  scene: Scene,
+  parent: TransformNode,
+  materials: MemoryMaterials,
+  side: -1 | 1,
+  ordinal: number,
+): MotionPart[] {
+  addBox(scene, parent, `memory.telephone.${ordinal}.base`, 7.2, 2.8, 9.5, 0, 1.5, 0, materials.pink);
+  const dial = addCylinder(
+    scene,
+    parent,
+    `memory.telephone.${ordinal}.dial`,
+    4.3,
+    4.3,
+    0.46,
+    14,
+    side * 3.75,
+    1.75,
+    0,
+    materials.cream,
+  );
+  dial.rotation.z = Math.PI / 2;
+  addCylinder(scene, parent, `memory.telephone.${ordinal}.dialCentre`, 1.25, 1.25, 0.52, 12, side * 4.02, 1.75, 0, materials.dark).rotation.z = Math.PI / 2;
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    addLowPolySphere(
+      scene,
+      parent,
+      `memory.telephone.${ordinal}.dialHole.${i}`,
+      side * 4.05,
+      1.75 + Math.cos(angle) * 1.55,
+      Math.sin(angle) * 1.55,
+      0.18,
+      0.3,
+      0.3,
+      materials.dark,
+    );
+  }
+
+  const receiver = new TransformNode(`memory.telephone.${ordinal}.receiver`, scene);
+  const receiverBaseY = 5.6;
+  receiver.position.set(0, receiverBaseY, 0);
+  receiver.rotation.x = 0.05;
+  receiver.parent = parent;
+  addBox(scene, receiver, `memory.telephone.${ordinal}.receiverGrip`, 1.6, 1.3, 7.2, 0, 0, 0, materials.mauve);
+  addLowPolySphere(scene, receiver, `memory.telephone.${ordinal}.receiverA`, 0, 0, -4.3, 1.4, 1.45, 1.8, materials.mauve);
+  addLowPolySphere(scene, receiver, `memory.telephone.${ordinal}.receiverB`, 0, 0, 4.3, 1.4, 1.45, 1.8, materials.mauve);
+
+  for (let i = 0; i < 6; i++) {
+    const cord = addBox(
+      scene,
+      parent,
+      `memory.telephone.${ordinal}.cord.${i}`,
+      0.2,
+      0.2,
+      2.2,
+      side * (3.5 + i * 0.55),
+      0.5 + (i % 2) * 0.45,
+      5.5 + i * 1.35,
+      materials.dark,
+    );
+    cord.rotation.y = side * (0.2 + i * 0.06);
+  }
+
+  return [{ node: receiver, baseY: receiverBaseY, amplitude: 0.38, speed: 0.18, phase: ordinal }];
 }
 
 function buildSceneryErrors(
