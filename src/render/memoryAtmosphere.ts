@@ -1,5 +1,4 @@
-import { Color3, Scene, StandardMaterial } from "../babylon";
-import type { Materials } from "./scene";
+import { Color3, Scene } from "../babylon";
 
 export type Rgb = readonly [number, number, number];
 
@@ -12,7 +11,6 @@ export interface MemoryChapterStyle {
   cloudBlush: Rgb;
   sun: Rgb;
   ground: Rgb;
-  groundDark: Rgb;
   road: Rgb;
   roadEdge: Rgb;
   shardA: Rgb;
@@ -36,7 +34,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     cloudBlush: [0.96, 0.78, 0.84],
     sun: [1.0, 0.84, 0.63],
     ground: [0.63, 0.73, 0.61],
-    groundDark: [0.49, 0.60, 0.55],
     road: [0.31, 0.28, 0.39],
     roadEdge: [0.96, 0.77, 0.83],
     shardA: [0.94, 0.52, 0.68],
@@ -51,7 +48,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     cloudBlush: [0.92, 0.86, 0.69],
     sun: [1.0, 0.94, 0.72],
     ground: [0.74, 0.78, 0.61],
-    groundDark: [0.58, 0.66, 0.53],
     road: [0.39, 0.35, 0.44],
     roadEdge: [1.0, 0.92, 0.77],
     shardA: [0.98, 0.70, 0.69],
@@ -66,7 +62,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     cloudBlush: [0.84, 0.55, 0.72],
     sun: [1.0, 0.63, 0.61],
     ground: [0.48, 0.60, 0.56],
-    groundDark: [0.38, 0.49, 0.50],
     road: [0.22, 0.18, 0.32],
     roadEdge: [0.90, 0.60, 0.76],
     shardA: [0.94, 0.52, 0.68],
@@ -81,7 +76,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     cloudBlush: [0.68, 0.52, 0.72],
     sun: [0.96, 0.56, 0.66],
     ground: [0.36, 0.48, 0.48],
-    groundDark: [0.27, 0.37, 0.43],
     road: [0.15, 0.14, 0.24],
     roadEdge: [0.72, 0.67, 0.88],
     shardA: [0.88, 0.48, 0.73],
@@ -90,18 +84,15 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
 ] as const;
 
 /**
- * Slowly moves the existing flat scene materials through four memory
- * chapters. It owns no meshes or textures and can therefore be reset without
- * rebuilding the world.
+ * Controls fog distance, chapter timing and caption transitions. Daylight
+ * applies this same mood to all the materials without rebuilding the world.
  */
 export class MemoryAtmosphere {
   private readonly scene: Scene;
-  private readonly materials: Materials;
   private lastChapterIndex = 0;
 
-  constructor(scene: Scene, materials: Materials) {
+  constructor(scene: Scene) {
     this.scene = scene;
-    this.materials = materials;
   }
 
   update(journeySeconds: number, eventIntensity: number): MemoryAtmosphereState {
@@ -119,11 +110,6 @@ export class MemoryAtmosphere {
     setColor3(this.scene.fogColor, sample.current.fog, sample.next.fog, sample.mix);
     this.scene.fogStart = 150 - event * 58 + Math.sin(journeySeconds * 0.18) * event * 7;
     this.scene.fogEnd = 520 - event * 165 + Math.sin(journeySeconds * 0.13) * event * 12;
-
-    applyMaterial(this.materials.ground, sample.current.ground, sample.next.ground, sample.mix, 0.25);
-    applyMaterial(this.materials.groundDark, sample.current.groundDark, sample.next.groundDark, sample.mix, 0.25);
-    applyMaterial(this.materials.road, sample.current.road, sample.next.road, sample.mix, 0.22);
-    applyMaterial(this.materials.roadEdge, sample.current.roadEdge, sample.next.roadEdge, sample.mix, 0.32);
 
     let caption: string | null = null;
     if (chapterIndex !== this.lastChapterIndex) {
@@ -160,18 +146,7 @@ export function sampleMemoryChapter(mood: number): {
   };
 }
 
-function applyMaterial(
-  material: StandardMaterial,
-  from: Rgb,
-  to: Rgb,
-  mix: number,
-  emissiveScale: number,
-): void {
-  setColor3(material.diffuseColor, from, to, mix);
-  material.emissiveColor.copyFrom(material.diffuseColor).scaleInPlace(emissiveScale);
-}
-
-function setColor3(target: Color3, from: Rgb, to: Rgb, mix: number): void {
+export function setColor3(target: Color3, from: Rgb, to: Rgb, mix: number): void {
   target.set(
     lerp(from[0], to[0], mix),
     lerp(from[1], to[1], mix),

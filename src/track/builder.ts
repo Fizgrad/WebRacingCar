@@ -1,10 +1,10 @@
+import { buildBarrier } from "./barrier";
+import { SceneryMesh, sceneryMaterial } from "../world/sceneryMesh";
+import { buildRibbon } from "./ribbon";
 import {
-  Mesh,
   MeshBuilder,
   TransformNode,
   Vector3,
-  VertexData,
-  Scene,
   StandardMaterial,
 } from "../babylon";
 import type { RenderContext } from "../render/scene";
@@ -40,14 +40,6 @@ export interface BuiltTrack {
 }
 
 const DEFAULT_ROAD_WIDTH = 8; // meters
-const EDGE_WIDTH = 0.35;
-/** Road surface y. Bumped well above the ground so depth precision at the
- *  fog limit (~720 m) doesn't let the green plane bleed through. */
-const ROAD_Y = 0.06;
-/** Edge stripes sit a hair above the road. With zOffset we *also* push them
- *  toward the camera in the depth buffer — Y separation alone isn't enough
- *  at long distances. */
-const EDGE_Y = 0.09;
 const SAMPLES_PER_SEGMENT = 16;
 /** Distance between accepted drawn points. Must be on the order of the road
  *  half-width so a hand-scribbled cluster of points doesn't create a chain
@@ -68,10 +60,7 @@ const SMOOTH_ITERS = 6;
  * Pipeline:
  *   raw points -> dedupe -> Catmull-Rom -> resample uniformly -> ribbon
  *
- * Visuals: a filled road quad strip + thin white edge strips. The ground
- * material uses zOffset so the road (y=0.02) wins the depth test cleanly
- * without needing a separate rendering group (which would break car<->track
- * occlusion).
+ * Visuals: a single metre-mapped ribbon for the road, markings and shoulders.
  *
  * Physics: a static trimesh of the road surface. The car can also drive off
  * the track because the ground is its own collider.
@@ -124,136 +113,15 @@ export function buildPlayerTrack(
   //    endpoints are pinned; a closed loop is smoothed cyclically at its seam.
   const centerline = laplacianSmooth(resampled, SMOOTH_LAMBDA, SMOOTH_ITERS, closed);
 
-  const { scene, materials } = ctx;
+  const { scene } = ctx;
   const { world, rapier } = phys;
 
   const root = new TransformNode("track.root", scene);
 
-  // ── ribbon construction ────────────────────────────────────────────────
-  //
-  // Simple per-point approach as requested:
-  //   For each centerline point, compute the tangent → normal (t.z, -t.x).
-  //   Offset left  = center + normal * halfWidth
-  //   Offset right = center - normal * halfWidth
-  //   Connect consecutive pairs into two triangles.
-  //
-  // Because the smoothing pipeline (roundSharpCorners + CatmullRom +
-  // Laplacian) already ensures every corner has radius > roadWidth/2, the
-  // offset ribbon never self-intersects. Edge stripes use the same normal so
-  // they stay parallel to the road at all times — no sawtooth or width
-  // distortion at bends.
-  //
-  // Depth layering via zOffset (negative pulls toward camera):
-  //   Road     zOffset = -1
-  //   Center   zOffset = -2
-  //   Edge     zOffset = -3
-
   const half = roadWidth / 2;
-  const halfEdge = EDGE_WIDTH / 2;
   const n = centerline.length;
   const segmentCount = closed ? n : n - 1;
-
-  // Each entry = { leftX, leftZ, rightX, rightZ } for one centerline point.
-  interface RibbonRow { lx: number; lz: number; rx: number; rz: number }
-  const rows: RibbonRow[] = [];
-
-  for (let i = 0; i < n; i++) {
-    const c = centerline[i];
-    const t = tangentAt(centerline, i, closed);
-    const nx = t.z, nz = -t.x;
-    rows.push({
-      lx: c.x + nx * half, lz: c.z + nz * half,
-      rx: c.x - nx * half, rz: c.z - nz * half,
-    });
-  }
-
-  // ── Road surface ────────────────────────────────────────────────────────
-
-  const roadPos: number[] = [];
-  const roadIdx: number[] = [];
-  for (const r of rows) {
-    roadPos.push(r.lx, ROAD_Y, r.lz);
-    roadPos.push(r.rx, ROAD_Y, r.rz);
-  }
-  for (let i = 0; i < segmentCount; i++) {
-    const ni = (i + 1) % n;
-    const a = i * 2, b = i * 2 + 1, c = ni * 2, d = ni * 2 + 1;
-    roadIdx.push(a, c, b, b, c, d);
-  }
-  const roadMesh = buildMesh("track.road", scene, roadPos, roadIdx, materials.road, -1);
-  roadMesh.parent = root;
-
-  // ── Edge stripes ────────────────────────────────────────────────────────
-
-  const edgePos: number[] = [];
-  const edgeIdx: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const r = rows[i];
-    const t = tangentAt(centerline, i, closed);
-    const nx = t.z, nz = -t.x;
-    edgePos.push(
-      r.lx + nx * halfEdge, EDGE_Y, r.lz + nz * halfEdge,
-      r.lx - nx * halfEdge, EDGE_Y, r.lz - nz * halfEdge,
-      r.rx + nx * halfEdge, EDGE_Y, r.rz + nz * halfEdge,
-      r.rx - nx * halfEdge, EDGE_Y, r.rz - nz * halfEdge,
-    );
-  }
-  for (let i = 0; i < segmentCount; i++) {
-    const ni = (i + 1) % n;
-    const s = i * 4;
-    const ns = ni * 4;
-    edgeIdx.push(s, ns, s + 1, s + 1, ns, ns + 1);     // left edge
-    edgeIdx.push(s + 2, ns + 2, s + 3, s + 3, ns + 2, ns + 3); // right edge
-  }
-  const edgeMesh = buildMesh("track.edge", scene, edgePos, edgeIdx, materials.roadEdge, -3);
-  edgeMesh.parent = root;
-
-  // ── Center dashed line ─────────────────────────────────────────────────
-
-  const dashLen = 2.5;
-  const gapLen = 5.0;
-  const dashHalf = 0.12;
-  const dashPos: number[] = [];
-  const dashIdx: number[] = [];
-  let d = 0;
-  let dashOn = true;
-  let cursor = 0;
-  for (let i = 0; i < segmentCount; i++) {
-    const a = centerline[i];
-    const b = centerline[(i + 1) % n];
-    const seg = Math.hypot(b.x - a.x, b.z - a.z);
-    const segEnd = d + seg;
-    while (cursor < segEnd) {
-      const t = (cursor - d) / seg;
-      const cx = a.x + (b.x - a.x) * t;
-      const cz = a.z + (b.z - a.z) * t;
-      const advance = dashOn ? dashLen : gapLen;
-      const t2 = Math.min(1, (cursor + advance - d) / seg);
-      const ex = a.x + (b.x - a.x) * t2;
-      const ez = a.z + (b.z - a.z) * t2;
-      if (dashOn) {
-        const dx = ex - cx, dz = ez - cz;
-        const ln = Math.hypot(dx, dz) || 1;
-        const nx = dz / ln, nz = -dx / ln;
-        const base = dashPos.length / 3;
-        dashPos.push(cx + nx * dashHalf, ROAD_Y + 0.01, cz + nz * dashHalf);
-        dashPos.push(cx - nx * dashHalf, ROAD_Y + 0.01, cz - nz * dashHalf);
-        dashPos.push(ex + nx * dashHalf, ROAD_Y + 0.01, ez + nz * dashHalf);
-        dashPos.push(ex - nx * dashHalf, ROAD_Y + 0.01, ez - nz * dashHalf);
-        dashIdx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-      }
-      cursor += advance;
-      dashOn = !dashOn;
-      if (t2 >= 1) break;
-    }
-    d = segEnd;
-  }
-  if (dashPos.length > 0) {
-    const dashMesh = buildMesh("track.centerDash", scene, dashPos, dashIdx, materials.roadEdge, -2);
-    dashMesh.parent = root;
-  }
-
-  // ── Physics ────────────────────────────────────────────────────────────
+  const { roadPos, roadIdx } = buildRibbon(ctx, root, "track.road", centerline, half, closed);
 
   const vertices = new Float32Array(roadPos);
   const indices = new Uint32Array(roadIdx);
@@ -288,18 +156,8 @@ export function buildPlayerTrack(
         const a = i * 2, b = i * 2 + 1, c2 = ni * 2, d = ni * 2 + 1;
         wIdx.push(a, b, c2, b, d, c2);
       }
-      const wallMat = materials.roadEdge.clone(`track.wall.${side}.mat`);
-      wallMat.backFaceCulling = false;
-      const wallMesh = new Mesh(`track.wall.${side}`, scene);
-      const wvd = new VertexData();
-      wvd.positions = wPos;
-      wvd.indices = wIdx;
-      const wn: number[] = [];
-      for (let i = 0; i < wPos.length / 3; i++) wn.push(0, 1, 0);
-      wvd.normals = wn;
-      wvd.applyToMesh(wallMesh, false);
-      wallMesh.material = wallMat;
-      wallMesh.parent = root;
+      const wallMat = sceneryMaterial(scene, `track.wall.${side}.mat`);
+      buildBarrier(scene, side, wPos, wallMat).parent = root;
 
       const verts = new Float32Array(wPos);
       const indsW = new Uint32Array(wIdx);
@@ -316,12 +174,20 @@ export function buildPlayerTrack(
 
   const startC = centerline[0];
   const startT = tangentAt(centerline, 0, closed);
-  const startNx = startT.z, startNz = -startT.x;
-  for (const side of [-1, 1] as const) {
-    const post = createPost(scene, materials.carDark);
-    post.position.set(startC.x + startNx * half * side, 1.25, startC.z + startNz * half * side);
-    post.parent = root;
+  const markers = new SceneryMesh();
+  for (const side of [-1, 1]) {
+    const x = side * (half + .342);
+    markers.box([.18,.175,.21],x,.88,0,.159,1.76,.169);
+    markers.box([.51,.465,.48],x,.188,0,.52,.376,.56);
+    markers.box([.957,.312,.246],x,1.78,0,.372,.913,.096);
+    for (let i = 0; i < 3; i++) {
+      markers.box([.968,.855,.669],x,1.519+i*.259,-.056,.373,.093,.024);
+    }
   }
+  const startMarkers = markers.mesh(scene,"track.markers",sceneryMaterial(scene,"track.markers.mat"));
+  startMarkers.position.set(startC.x,0,startC.z);
+  startMarkers.parent = root;
+  startMarkers.rotation.y = Math.atan2(startT.x,startT.z);
 
   const yaw = Math.atan2(startT.x, startT.z);
   const spawnPos = new Vector3(startC.x - startT.x * 2.0, 0.52, startC.z - startT.z * 2.0);
@@ -334,8 +200,6 @@ export function buildPlayerTrack(
     closed,
     dispose() {
       const mats = collectNodeMaterials(root, "track.");
-      // Start posts use the scene's shared carDark material; only dispose
-      // track-owned clones collected above.
       root.dispose(false, false);
       world.removeCollider(collider, false);
       world.removeRigidBody(body);
@@ -348,37 +212,6 @@ export function buildPlayerTrack(
   };
 }
 
-function buildMesh(
-  name: string,
-  scene: Scene,
-  positions: number[],
-  indices: number[],
-  mat: StandardMaterial,
-  zOffset: number,
-): Mesh {
-  const mesh = new Mesh(name, scene);
-  const vd = new VertexData();
-  vd.positions = positions;
-  vd.indices = indices;
-  // Flat top-facing normals — we lay the ribbons in the XZ plane so the
-  // surface is always (0, 1, 0). Compute-from-geometry can flip on near-
-  // colinear tris and produce dark spots; hard-coding the normal sidesteps
-  // that and matches our minimalist flat-shaded look.
-  const normals: number[] = [];
-  for (let i = 0; i < positions.length / 3; i++) normals.push(0, 1, 0);
-  vd.normals = normals;
-  vd.applyToMesh(mesh, false);
-  // Clone the material so we can tweak its zOffset without affecting other
-  // meshes that share the same StandardMaterial. backFaceCulling stays ON;
-  // the ribbon is now built with a mitered offset that never inverts the
-  // winding, so we don't need (and shouldn't have) double-sided rendering.
-  const m = mat.clone(`${name}.mat`);
-  m.backFaceCulling = true;
-  m.zOffset = zOffset;
-  mesh.material = m;
-  return mesh;
-}
-
 function collectNodeMaterials(root: TransformNode, ownedPrefix: string): Set<StandardMaterial> {
   const mats = new Set<StandardMaterial>();
   for (const mesh of root.getChildMeshes(false)) {
@@ -389,17 +222,6 @@ function collectNodeMaterials(root: TransformNode, ownedPrefix: string): Set<Sta
   return mats;
 }
 
-function createPost(scene: Scene, mat: StandardMaterial): Mesh {
-  const m = MeshBuilder.CreateBox("post", { size: 1 }, scene);
-  m.scaling.set(0.3, 2.5, 0.3);
-  m.material = mat;
-  return m;
-}
-
-/**
- * Build the static ground (visual + physics). Returns a disposer because the
- * ground is created once per game and never rebuilt.
- */
 /**
  * Build the static ground (visual + physics) and return a controller that
  * the main loop can call each frame to recenter the ground tile under the
@@ -414,13 +236,11 @@ export interface Ground {
 }
 
 export function buildGround(ctx: RenderContext, phys: PhysicsWorld): Ground {
-  const { scene, materials } = ctx;
+  const { scene, landscape } = ctx;
   const { world, rapier } = phys;
 
   const ground = MeshBuilder.CreateGround("ground", { width: 1500, height: 1500, subdivisions: 1 }, scene);
-  const groundMat = materials.ground.clone("ground.mat");
-  groundMat.zOffset = 4;
-  ground.material = groundMat;
+  ground.material = landscape.ground;
   ground.position.y = 0;
 
   const groundBody = world.createRigidBody(rapier.RigidBodyDesc.fixed());
@@ -448,7 +268,6 @@ export function buildGround(ctx: RenderContext, phys: PhysicsWorld): Ground {
       world.removeCollider(collider, false);
       world.removeRigidBody(groundBody);
       ground.dispose();
-      groundMat.dispose();
     },
   };
 }

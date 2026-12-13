@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from "./babylon";
 import { createRenderContext } from "./render/scene";
+import { DrivingResolution } from "./render/resolution";
 import { buildSky } from "./render/sky";
 import { MemoryAtmosphere } from "./render/memoryAtmosphere";
 import { createPhysicsWorld } from "./physics/world";
@@ -58,15 +59,16 @@ if (!appRoot) throw new Error("#app not found");
 if (!menuEl) throw new Error("#menu not found");
 
 const ctx = createRenderContext(canvas);
+const drivingResolution = new DrivingResolution(ctx.engine);
 const phys = await createPhysicsWorld();
 
-const dreamSky = buildSky(ctx.scene);
+const dreamSky = buildSky(ctx);
 const dreamscape = buildDreamscape(ctx.scene);
-const memoryAtmosphere = new MemoryAtmosphere(ctx.scene, ctx.materials);
+const memoryAtmosphere = new MemoryAtmosphere(ctx.scene);
 const ground: Ground = buildGround(ctx, phys);
 
 const input = new Input();
-const followCam = new FollowCamera(ctx.scene, canvas);
+const followCam = new FollowCamera(ctx.scene);
 const designer = new TrackDesigner(ctx.scene, ctx.engine, canvas);
 const minimap = new Minimap(appRoot);
 const uiFracture = new UiFracture(appRoot, hud);
@@ -339,7 +341,7 @@ function installMemoryRoad(
   closed = false,
 ): void {
   disposeMemoryRoad();
-  memoryRoad = new MemoryRoad(ctx.scene, ctx.materials, { seed, streaming, closed });
+  memoryRoad = new MemoryRoad(ctx.scene, ctx.landscape.road, { seed, streaming, closed });
   memoryRoad.setCenterline(points);
 }
 
@@ -428,9 +430,9 @@ function renderMenu(): void {
     menuEl!.appendChild(back);
   }
 }
-renderMenu();
 
 function showMenu(): void {
+  drivingResolution.reset();
   mode = "menu";
   appRoot!.dataset.mode = mode;
   disposeMemoryRoad();
@@ -446,6 +448,10 @@ function showMenu(): void {
   tireScreech.stop();
   tireEffects.clear();
   designer.deactivate();
+  followCam.camera.position.set(0, 5, -10);
+  followCam.camera.setTarget(new Vector3(0, 4, 0));
+  ctx.scene.activeCamera = followCam.camera;
+  ground.follow({ x: 0, z: 0 });
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
   minimap.hide();
@@ -693,7 +699,8 @@ let frameCounter = 0;
 
 ctx.engine.runRenderLoop(() => {
   const now = performance.now();
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const elapsed = (now - last) / 1000;
+  const dt = Math.min(0.05, elapsed);
   const elapsedSeconds = now / 1000;
   last = now;
 
@@ -701,6 +708,7 @@ ctx.engine.runRenderLoop(() => {
   frameCounter += 1;
 
   if (mode === "drive" && vehicle && (track || endless)) {
+    drivingResolution.sample(elapsed);
     if (input.consumeReset()) {
       if (track) {
         vehicle.reset(track.spawn.position, track.spawn.yaw);
@@ -813,14 +821,7 @@ ctx.engine.runRenderLoop(() => {
       );
     }
 
-    followCam.update(
-      dt,
-      vehicle.root.position,
-      tmpQ,
-      elapsedSeconds,
-      memoryIntensity,
-      uiFractureAmount,
-    );
+    followCam.update(dt, vehicle.root.position, tmpQ);
     minimap.draw(pos.x, pos.z, yaw, vehicle.speedKmh() / 3.6, dt);
     raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
     tireEffects.update({ x: pos.x, z: pos.z }, yaw, vehicle.tireSlip, vehicle.speedKmh() / 3.6, dt);
@@ -854,6 +855,7 @@ ctx.engine.runRenderLoop(() => {
   }
 
   const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
+  ctx.daylight.update(memoryMood, elapsedSeconds);
   dreamSky.update(elapsedSeconds, ambienceFocus, memoryMood);
   dreamscape.update(elapsedSeconds, ambienceFocus);
 
@@ -872,11 +874,11 @@ ctx.engine.runRenderLoop(() => {
         `Esc                    back to menu`;
     } else if (vehicle) {
       const speed = vehicle.speedKmh().toFixed(0).padStart(3, " ");
-      const portraitTouch = isTouchDevice && window.innerHeight > window.innerWidth;
+      const compactTouch = isTouchDevice && (window.innerHeight > window.innerWidth || window.innerHeight < 520);
       const showControls = driveElapsed < 8;
       const controlsHud = showControls
         ? isTouchDevice
-          ? portraitTouch
+          ? compactTouch
             ? ""
             : `Touch      steer / gas / brake-reverse\n` +
               `DRIFT      handbrake\n` +
@@ -917,8 +919,6 @@ function smoothstep01(value: number): number {
   const clamped = clamp01(value);
   return clamped * clamped * (3 - 2 * clamped);
 }
-
-void Vector3;
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {

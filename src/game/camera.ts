@@ -1,95 +1,56 @@
 import { FreeCamera, Scene, Vector3, Quaternion } from "../babylon";
 
-/**
- * Simple chase camera: smoothly trails a target's position + yaw.
- * No mouse/keyboard control to avoid stealing input.
- */
+/** Follow yaw only. Suspension, cornering and memory events never roll the horizon. */
 export class FollowCamera {
   readonly camera: FreeCamera;
-  private smoothedPos = new Vector3();
-  private smoothedTarget = new Vector3();
+  private yaw = 0;
   private initialized = false;
 
-  // Tunables
-  private distance = 7.5;
-  private height = 3.0;
-  private targetHeight = 1.2;
-  private posLerp = 6; // higher = snappier
-  private tgtLerp = 9;
-
-  constructor(scene: Scene, canvas: HTMLCanvasElement) {
+  constructor(scene: Scene) {
     this.camera = new FreeCamera("chase", new Vector3(0, 5, -10), scene);
-    this.camera.fov = 0.9;
+    this.camera.fov = 0.86;
     this.camera.minZ = 0.1;
     this.camera.maxZ = 1500;
-    // Don't capture input — driving uses keyboard directly.
     this.camera.detachControl();
-    void canvas;
   }
 
   /** Snap on the next update, for respawns and switching tracks. */
   reset(): void {
     this.initialized = false;
-    this.camera.fov = 0.9;
     this.camera.rotation.z = 0;
   }
 
-  update(
-    dt: number,
-    targetPos: Vector3,
-    targetQ: Quaternion,
-    elapsedSeconds: number,
-    dreamIntensity: number,
-    fracture: number,
-  ): void {
-    const yaw = quaternionYaw(targetQ);
-    const back = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    const dream = Math.max(0, Math.min(1, dreamIntensity));
-    const broken = Math.max(0, Math.min(1, fracture));
-    const breath = Math.sin(elapsedSeconds * 0.23) * (0.05 + dream * 0.08);
-    const sideDrift = Math.sin(elapsedSeconds * 0.17 + 1.4) * dream * 0.08;
-
-    const desiredPos = new Vector3(
-      targetPos.x + back.x * (this.distance + breath) + Math.cos(yaw) * sideDrift,
-      targetPos.y + this.height + Math.sin(elapsedSeconds * 0.19) * dream * 0.045,
-      targetPos.z + back.z * (this.distance + breath) - Math.sin(yaw) * sideDrift,
-    );
-    const desiredTarget = new Vector3(
-      targetPos.x,
-      targetPos.y + this.targetHeight,
-      targetPos.z,
-    );
-
-    if (!this.initialized) {
-      this.smoothedPos.copyFrom(desiredPos);
-      this.smoothedTarget.copyFrom(desiredTarget);
-      this.initialized = true;
+  update(dt: number, position: Vector3, q: Quaternion): void {
+    // Heading of the chassis' +Z axis projected onto the horizontal plane.
+    const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    if (this.initialized) {
+      const delta = yaw - this.yaw;
+      this.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-8 * dt));
     } else {
-      const dreamLag = 1 - dream * 0.18;
-      const tp = 1 - Math.exp(-this.posLerp * dreamLag * dt);
-      const tt = 1 - Math.exp(-this.tgtLerp * dt);
-      this.smoothedPos.x += (desiredPos.x - this.smoothedPos.x) * tp;
-      this.smoothedPos.y += (desiredPos.y - this.smoothedPos.y) * tp;
-      this.smoothedPos.z += (desiredPos.z - this.smoothedPos.z) * tp;
-      this.smoothedTarget.x += (desiredTarget.x - this.smoothedTarget.x) * tt;
-      this.smoothedTarget.y += (desiredTarget.y - this.smoothedTarget.y) * tt;
-      this.smoothedTarget.z += (desiredTarget.z - this.smoothedTarget.z) * tt;
+      this.yaw = yaw;
+      this.initialized = true;
     }
 
-    this.camera.position.copyFrom(this.smoothedPos);
-    this.camera.setTarget(this.smoothedTarget);
-    this.camera.fov =
-      0.9 +
-      Math.sin(elapsedSeconds * 0.31) * (0.003 + dream * 0.006) +
-      Math.sin(elapsedSeconds * 1.37) * broken * 0.004;
-    this.camera.rotation.z =
-      Math.sin(elapsedSeconds * 0.21) * dream * 0.0035 +
-      Math.sin(elapsedSeconds * 1.61) * broken * 0.002;
+    // Ease the boom's direction, not its world position. This keeps framing
+    // constant under acceleration and leaves room for the car in portrait.
+    const aspect = this.camera.getEngine().getAspectRatio(this.camera);
+    const distance = Math.max(7.1, 2.1 + 3.5 / aspect);
+    const pitch = Math.atan(0.145);
+    let height = 2.25 + (distance - 7.1) * 0.27;
+    if (aspect < 1) {
+      // Leave 180 CSS pixels below the rear diffuser for two lines of
+      // captions and touch controls. Move the boom, never tilt the lens.
+      const margin = Math.min(0.31, 180 / window.innerHeight);
+      const angle = pitch + Math.atan((1 - 2 * margin) * Math.tan(this.camera.fov / 2));
+      height = Math.min(height, (distance - 2.3) * Math.tan(angle) - 0.48);
+    }
+    this.camera.position.set(
+      position.x - Math.sin(this.yaw) * distance,
+      position.y + height,
+      position.z - Math.cos(this.yaw) * distance,
+    );
+    // Assign the angles directly. setTarget nudges the camera when looking
+    // exactly along X and can perturb the pitch as the heading crosses 90°.
+    this.camera.rotation.set(pitch, this.yaw, 0);
   }
-}
-
-function quaternionYaw(q: Quaternion): number {
-  const siny = 2 * (q.w * q.y + q.x * q.z);
-  const cosy = 1 - 2 * (q.y * q.y + q.x * q.x);
-  return Math.atan2(siny, cosy);
 }

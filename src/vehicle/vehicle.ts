@@ -3,13 +3,12 @@ import {
   Vector3,
   Quaternion,
   Mesh,
-  MeshBuilder,
-  StandardMaterial,
 } from "../babylon";
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
 import type { InputState } from "../game/input";
+import { createCarModel } from "./model";
 import type { CarSpec } from "./cars";
 import {
   resolveLongitudinalCommands,
@@ -77,7 +76,7 @@ export function createVehicle(
   spawn: { position: Vector3; yaw: number },
   spec: CarSpec,
 ): Vehicle {
-  const { scene, materials } = ctx;
+  const { scene, daylight } = ctx;
   const { world, rapier } = phys;
 
   const RAY_LENGTH =
@@ -105,17 +104,8 @@ export function createVehicle(
   world.createCollider(colDesc, body);
 
   // ── visual ──
-  const root = new TransformNode(`${spec.id}.root`, scene);
-  spec.buildVisual(root, scene, materials, spec);
-
-  // Shadow disc.
-  const shadow = MeshBuilder.CreateDisc(
-    `${spec.id}.shadow`,
-    { radius: 1.8, tessellation: 24 },
-    scene,
-  );
-  shadow.rotation.x = Math.PI / 2;
-  shadow.material = materials.shadow;
+  const model = createCarModel(scene, daylight, spec);
+  const { root, shadow } = model;
 
   // ── wheels ──
   const w = spec.wheelLocalPos;
@@ -127,16 +117,7 @@ export function createVehicle(
   ];
 
   const wheels: Wheel[] = wheelConfigs.map((cfg, i) => {
-    const isRearWheel = cfg.localPos.z < 0;
-    const visualWidth = isRearWheel ? 0.31 : 0.25;
-    const mesh = MeshBuilder.CreateCylinder(
-      `${spec.id}.wheel.${i}`,
-      { diameter: cfg.radius * 2, height: visualWidth, tessellation: 20 },
-      scene,
-    );
-    mesh.material = materials.carDark;
-    mesh.rotation.z = Math.PI / 2;
-    mesh.bakeCurrentTransformIntoVertices();
+    const mesh = model.wheels[i];
     return {
       cfg, mesh,
       grounded: false, compression: 0, lastSuspensionForce: 0,
@@ -205,6 +186,7 @@ export function createVehicle(
       brakeSmoothed,
       signedForwardSpeed,
     );
+    model.setLights(input.handbrake || longitudinal.serviceBrake > .05, longitudinal.reverseDrive > .05);
     currentDriveLoad = Math.max(longitudinal.forwardDrive, longitudinal.reverseDrive);
 
     // ── speed-sensitive steering ──
@@ -389,7 +371,8 @@ export function createVehicle(
     if (!root.rotationQuaternion) root.rotationQuaternion = new Quaternion();
     root.rotationQuaternion.copyFrom(tmpQ);
 
-    shadow.position.set(t.x, 0.05, t.z);
+    shadow.position.set(t.x, .078, t.z);
+    shadow.rotation.y = Math.atan2(2 * (r.w*r.y + r.x*r.z), 1 - 2 * (r.y*r.y + r.x*r.x));
 
     for (const wheel of wheels) {
       const attach = localToWorld(t, tmpQ, wheel.cfg.localPos, tmpV);
@@ -407,13 +390,7 @@ export function createVehicle(
   }
 
   function dispose(): void {
-    const ownedMats = collectOwnedVehicleMaterials(root);
-    // Vehicle visuals mix owned materials with shared scene materials.
-    // Dispose the owned clones explicitly without invalidating the shared set.
-    root.dispose(false, false);
-    shadow.dispose();
-    for (const wh of wheels) wh.mesh.dispose();
-    for (const mat of ownedMats) mat.dispose();
+    model.dispose();
     world.removeRigidBody(body);
   }
 
@@ -444,20 +421,6 @@ export function createVehicle(
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────
-
-function collectOwnedVehicleMaterials(root: TransformNode): Set<StandardMaterial> {
-  const mats = new Set<StandardMaterial>();
-  for (const mesh of root.getChildMeshes(false)) {
-    if (mesh.material instanceof StandardMaterial && isOwnedVehicleMaterial(mesh.material.name)) {
-      mats.add(mesh.material);
-    }
-  }
-  return mats;
-}
-
-function isOwnedVehicleMaterial(name: string): boolean {
-  return name.startsWith("apex.") || name.startsWith("retro.") || name.startsWith("strada.");
-}
 
 function setYaw(body: RAPIER.RigidBody, yaw: number): void {
   const h = yaw * 0.5;

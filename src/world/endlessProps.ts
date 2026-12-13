@@ -1,3 +1,4 @@
+import { pine } from "./foliage";
 import {
   Mesh,
   MeshBuilder,
@@ -25,7 +26,7 @@ import {
  * world is reproducible even though we only generate it lazily.
  */
 
-const STAMP_SPACING = 18;        // meters between scenery decision points
+const STAMP_SPACING = 12;        // meters between scenery decision points
 const LATERAL_MIN = 8;           // closest a prop may sit from the centerline
 const LATERAL_MAX = 38;          // farthest the lateral spread reaches
 const KEEP_RADIUS = 380;         // dispose stamps farther than this from car
@@ -64,12 +65,9 @@ export function buildEndlessProps(
   let totalLen = 0;
 
   function setCenterline(newLine: ReadonlyArray<Vec2>): void {
+    if (newLine !== line || newLine.length < cumLen.length) cumLen = [0];
     line = newLine;
-    if (cumLen.length !== line.length) {
-      cumLen = new Array(line.length).fill(0);
-    }
-    // Extend cumulative length from wherever it left off.
-    for (let i = Math.max(1, cumLen.length - line.length + 1); i < line.length; i++) {
+    for (let i = Math.max(1, cumLen.length); i < line.length; i++) {
       const dx = line[i].x - line[i - 1].x;
       const dz = line[i].z - line[i - 1].z;
       cumLen[i] = cumLen[i - 1] + Math.hypot(dx, dz);
@@ -216,11 +214,10 @@ function spawnProp(
     inst.rotation.y = rng() * Math.PI * 2;
     return inst;
   } else if (kind < 0.55) {
-    // Pine: stretched cone (one mesh — fast to dispose).
     const s = 1.0 + rng() * 0.8;
     const layer = proto.pineLayer.createInstance(`ep.pine.${++propCounter}`);
-    layer.position.set(x, 1.0 * s, z);
-    layer.scaling.set(s, s * 1.6, s);
+    layer.position.set(x, 0, z);
+    layer.scaling.set(s, s * (.82 + rng()*.47), s);
     layer.rotation.y = rng() * Math.PI * 2;
     return layer;
   } else if (kind < 0.85) {
@@ -256,7 +253,6 @@ let propCounter = 0;
 function buildProtos(scene: Scene): Protos {
   const trunkMat = flatMat("ep.trunkMat", scene, new Color3(0.43, 0.33, 0.45));
   const leafMat  = flatMat("ep.leafMat",  scene, palette.mint);
-  const pineMat  = flatMat("ep.pineMat",  scene, new Color3(0.38, 0.55, 0.53));
   const rockMat  = flatMat("ep.rockMat",  scene, new Color3(0.65, 0.60, 0.73));
   const postMat  = flatMat("ep.postMat",  scene, palette.mauve);
   const signMat  = flatMat("ep.signMat",  scene, palette.pink);
@@ -270,9 +266,7 @@ function buildProtos(scene: Scene): Protos {
   trunk.material = trunkMat;
   const foliage = MeshBuilder.CreateSphere("ep.foliage.proto", { diameter: 1.6, segments: 3 }, scene);
   foliage.material = leafMat;
-  const pineLayer = MeshBuilder.CreateCylinder("ep.pineLayer.proto",
-    { diameterTop: 0, diameterBottom: 1.6, height: 1.4, tessellation: 7 }, scene);
-  pineLayer.material = pineMat;
+  const pineLayer = pine(scene);
   const rock = MeshBuilder.CreatePolyhedron("ep.rock.proto", { type: 1, size: 0.6 }, scene);
   rock.material = rockMat;
   const signPost = MeshBuilder.CreateCylinder("ep.signpost.proto",

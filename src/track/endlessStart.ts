@@ -1,11 +1,5 @@
-import {
-  Color3,
-  Mesh,
-  MeshBuilder,
-  Scene,
-  StandardMaterial,
-  TransformNode,
-} from "../babylon";
+import { Color3, Scene, TransformNode } from "../babylon";
+import { SceneryMesh, sceneryMaterial, type Tint } from "../world/sceneryMesh";
 import type { SceneryExclusion } from "../world/sceneryExclusion";
 
 export interface EndlessStartArea {
@@ -31,104 +25,83 @@ export function buildEndlessStartArea(
   root.rotation.y = yaw;
   root.parent = parent;
 
-  const dark = flatMat("endless.start.dark", scene, new Color3(0.20, 0.16, 0.28));
-  const slate = flatMat("endless.start.slate", scene, new Color3(0.49, 0.43, 0.62));
-  const ivory = flatMat("endless.start.ivory", scene, new Color3(1.0, 0.94, 0.84));
-  const amber = flatMat("endless.start.amber", scene, new Color3(0.97, 0.70, 0.58));
-  const red = flatMat("endless.start.red", scene, new Color3(0.92, 0.43, 0.58));
-  const green = flatMat("endless.start.green", scene, new Color3(0.47, 0.75, 0.64));
-  const materials = [dark, slate, ivory, amber, red, green];
+  const frame = new SceneryMesh();
+  const shadow = new SceneryMesh();
+  const steel: Tint = [0.31, 0.33, 0.39];
+  const dark: Tint = [0.095, 0.097, 0.134];
+  const silver: Tint = [0.68, 0.675, 0.67];
+  const ivory: Tint = [0.83, 0.79, 0.705];
+  const coral: Tint = [0.96, 0.217, 0.14];
+  const concrete: Tint = [0.493, 0.46, 0.47];
 
-  const addBox = (
-    name: string,
-    size: { width: number; height: number; depth: number },
-    position: { x: number; y: number; z: number },
-    material: StandardMaterial,
-  ): Mesh => {
-    const mesh = MeshBuilder.CreateBox(name, size, scene);
-    mesh.position.set(position.x, position.y, position.z);
-    mesh.material = material;
-    mesh.isPickable = false;
-    mesh.parent = root;
-    return mesh;
-  };
-
-  // Two slim towers outside the 8 m road, joined by a low-poly header.
-  for (const side of [-1, 1] as const) {
-    addBox(
-      `endless.start.base.${side}`,
-      { width: 1.25, height: 0.16, depth: 2.8 },
-      { x: side * 5.0, y: 0.08, z: 0 },
-      slate,
-    );
-    addBox(
-      `endless.start.post.${side}`,
-      { width: 0.46, height: 4.8, depth: 0.64 },
-      { x: side * 5.0, y: 2.48, z: 0 },
-      dark,
-    );
-    addBox(
-      `endless.start.postAccent.${side}`,
-      { width: 0.52, height: 0.16, depth: 0.7 },
-      { x: side * 5.0, y: 3.25, z: -0.02 },
-      amber,
-    );
+  // Trussed steel columns on weighted feet. Lights sit forward of the
+  // cross-bracing, leaving the road and the horizon unobstructed.
+  for (const s of [-1, 1]) {
+    const x = 5.12 * s;
+    frame.box(concrete, x, 0.155, 0, 1.04, 0.31, 1.75);
+    frame.box(steel, x, 0.335, 0, 0.89, 0.053, 1.27);
+    for (const z of [-0.42, 0.42]) {
+      for (const d of [-0.31, 0.31]) {
+        frame.box(steel, x + d, 2.868, z, 0.095, 5.01, 0.095);
+        frame.box(dark, x + d, 0.515, z, 0.155, 0.31, 0.155);
+      }
+      for (let i = 0; i < 8; i++) {
+        const d = i % 2 ? 0.30 : -0.30;
+        const y = 0.37 + i * 0.621;
+        frame.beam(silver, [x + d, y, z], [x - d, y + 0.62, z], 0.052);
+        frame.beam(steel, [x - 0.30, y, z], [x + 0.30, y, z], 0.049);
+      }
+      frame.box(steel, s * 2.73, 5.35, z, 5.46, 0.102, 0.092);
+      frame.box(steel, s * 2.73, 4.48, z, 5.46, 0.102, 0.092);
+      // The upper crosspiece is shared; each side extends from the centre.
+      for (let i = 0; i < 7; i++) {
+        const y = i % 2 ? 4.49 : 5.35;
+        frame.beam(silver, [s * 0.69 * i, y, z], [s * 0.69 * (i + 1), 9.84 - y, z], 0.064);
+      }
+    }
+    frame.box(dark, x, 1.383, 0, 0.78, 1.99, 1.04);
+    for (let i = 0; i < 4; i++) {
+      const y = 0.68 + 0.448 * i;
+      frame.beam(i === 3 ? ivory : coral, [x - 0.37, y - 0.155, -0.531], [x + 0.37, y + 0.155, -0.531], 0.196, 0.023);
+    }
+    frame.beam(steel, [x, 4.9, -0.41], [x, 4.9, 0.41], 0.089);
+    frame.box(coral, s * 3.699, 0.099, -4.76, 0.067, 0.004, 7.84);
+    // Project the column and the footing onto the ground.
+    shadow.quad(dark, [x - 0.45, 0.074, 0.3], [x + 0.4, 0.074, 0.3], [x - 1.25, 0.074, -5], [x - 1.84, 0.074, -5]);
   }
-
-  addBox(
-    "endless.start.header",
-    { width: 10.5, height: 0.7, depth: 0.72 },
-    { x: 0, y: 4.78, z: 0 },
-    dark,
-  );
-  addBox(
-    "endless.start.headerAccent",
-    { width: 10.1, height: 0.12, depth: 0.78 },
-    { x: 0, y: 4.49, z: 0 },
-    amber,
-  );
-
-  // Five jewel-like start lamps on the face seen by the driver.
-  const lampMaterials = [red, red, amber, green, green] as const;
-  for (let i = 0; i < lampMaterials.length; i++) {
-    const lamp = MeshBuilder.CreateSphere(
-      `endless.start.lamp.${i}`,
-      { diameter: 0.34, segments: 6 },
-      scene,
-    );
-    lamp.position.set((i - 2) * 0.72, 4.8, -0.43);
-    lamp.material = lampMaterials[i];
-    lamp.isPickable = false;
-    lamp.parent = root;
-  }
-
-  // A two-row start grid reads clearly at speed without using a texture.
-  const columns = 8;
-  for (let row = 0; row < 2; row++) {
-    for (let column = 0; column < columns; column++) {
-      addBox(
-        `endless.start.grid.${row}.${column}`,
-        { width: 0.98, height: 0.025, depth: 0.54 },
-        {
-          x: (column - (columns - 1) / 2) * 1.0,
-          y: 0.105,
-          z: (row - 0.5) * 0.55,
-        },
-        (row + column) % 2 === 0 ? ivory : slate,
-      );
+  frame.box(dark, 0, 4.914, -0.516, 4.034, 0.876, 0.327);
+  frame.box(steel, 0, 5.374, -0.648, 4.114, 0.068, 0.49);
+  frame.box(silver, 0, 4.505, -0.704, 4.063, 0.037, 0.064);
+  for (let i = -2; i <= 2; i++) {
+    const x = i * 0.748;
+    const lens: Tint = i === 0 ? [1, 0.68, 0.21] : i < 0 ? [1, 0.091, 0.098] : [0.232, 0.986, 0.597];
+    frame.box(steel, x, 4.951, -0.697, 0.615, 0.615, 0.047);
+    frame.box(dark, x, 4.951, -0.73, 0.572, 0.572, 0.025);
+    frame.box(dark, x, 5.248, -0.814, 0.65, 0.039, 0.249);
+    for (let j = 0; j < 20; j++) {
+      const a = j * Math.PI / 10, b = (j + 1) * Math.PI / 10;
+      frame.triangle(lens,
+        [x + 0.227 * Math.sin(a), 4.947 + 0.227 * Math.cos(a), -0.757],
+        [x + 0.227 * Math.sin(b), 4.947 + 0.227 * Math.cos(b), -0.757],
+        [x, 4.947, -0.794], 0.7, 2.9);
     }
   }
-
-  // Short amber guides make the launch lane feel intentional and stay flush
-  // with the road surface.
-  for (const side of [-1, 1] as const) {
-    addBox(
-      `endless.start.guide.${side}`,
-      { width: 0.14, height: 0.025, depth: 8 },
-      { x: side * 3.72, y: 0.104, z: -4.6 },
-      amber,
-    );
+  for (let row = 0; row < 2; row++) {
+    const z = 0.48 * row;
+    for (let col = 0; col < 16; col++) {
+      const x = (col - 8) * 0.47;
+      frame.quad((col + row) % 2 ? ivory : dark,
+        [x, 0.099, z], [x, 0.099, z + 0.48], [x + 0.47, 0.099, z + 0.48], [x + 0.47, 0.099, z]);
+    }
   }
+  const frameMat = sceneryMaterial(scene, "endless.start.steel");
+  frame.mesh(scene, "endless.start.structure", frameMat).parent = root;
+  const shadowMat = sceneryMaterial(scene, "endless.start.shadow");
+  shadowMat.emissiveColor = Color3.Black();
+  shadowMat.alpha = 0.41;
+  shadowMat.zOffset = -3;
+  shadow.quad(dark, [-7, 0.074, -5], [3.63, 0.074, -5], [3.63, 0.074, -4.33], [-7, 0.074, -4.33]);
+  shadow.mesh(scene, "endless.start.projection", shadowMat).parent = root;
 
   // Shift the clearing slightly forward so the spawn, gantry and first
   // acceleration zone all remain free of generated props.
@@ -144,15 +117,8 @@ export function buildEndlessStartArea(
     sceneryExclusion,
     dispose(): void {
       root.dispose(false, false);
-      for (const material of materials) material.dispose();
+      frameMat.dispose();
+      shadowMat.dispose();
     },
   };
-}
-
-function flatMat(name: string, scene: Scene, color: Color3): StandardMaterial {
-  const material = new StandardMaterial(name, scene);
-  material.diffuseColor = color;
-  material.specularColor = new Color3(0, 0, 0);
-  material.emissiveColor = color.scale(0.2);
-  return material;
 }

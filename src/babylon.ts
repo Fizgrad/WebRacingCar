@@ -11,6 +11,8 @@ export { Engine } from "@babylonjs/core/Engines/engine";
 export { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 export { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 export { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+export { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
+export { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 export { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 export { Plane } from "@babylonjs/core/Maths/math.plane";
 export { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";

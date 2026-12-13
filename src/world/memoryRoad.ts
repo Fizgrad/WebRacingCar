@@ -1,13 +1,18 @@
+import { pyramidCourses, stoneRing } from "./stone";
+import { contactMaterial, Footprints } from "./contact";
+import { sceneryMaterial } from "./sceneryMesh";
+import { buildCorridor, buildSauropod, buildWatcher } from "./landmarks";
 import {
   Color3,
   Mesh,
   MeshBuilder,
   Scene,
+  ShaderMaterial,
   StandardMaterial,
   TransformNode,
+  Vector3,
 } from "../babylon";
 import { palette } from "../render/palette";
-import type { Materials } from "../render/scene";
 import type { Vec2 } from "../track/spline";
 
 type EncounterKind =
@@ -58,6 +63,8 @@ interface Encounter {
 }
 
 interface MemoryMaterials {
+  contact: StandardMaterial;
+  scenery: StandardMaterial;
   frame: StandardMaterial;
   portal: StandardMaterial;
   cream: StandardMaterial;
@@ -164,7 +171,7 @@ const ENCOUNTER_INTRUSIONS: Readonly<Record<EncounterKind, string>> = {
  */
 export class MemoryRoad {
   private readonly scene: Scene;
-  private readonly roadMaterials: Materials;
+  private readonly asphalt: ShaderMaterial;
   private readonly root: TransformNode;
   private readonly materials: MemoryMaterials;
   private readonly streaming: boolean;
@@ -180,11 +187,11 @@ export class MemoryRoad {
 
   constructor(
     scene: Scene,
-    roadMaterials: Materials,
+    asphalt: ShaderMaterial,
     options: MemoryRoadOptions,
   ) {
     this.scene = scene;
-    this.roadMaterials = roadMaterials;
+    this.asphalt = asphalt;
     this.streaming = options.streaming;
     this.closed = options.closed ?? false;
     this.random = mulberry32(options.seed >>> 0);
@@ -195,6 +202,7 @@ export class MemoryRoad {
 
   setCenterline(points: ReadonlyArray<Vec2>): void {
     if (points.length < 2) return;
+    if (this.centerline === points && this.cumulative.length === points.length) return;
     this.centerline = points;
     this.cumulative = cumulativeDistances(points);
     const total = this.cumulative[this.cumulative.length - 1] ?? 0;
@@ -251,7 +259,11 @@ export class MemoryRoad {
         signalBurst = true;
       }
 
-      animateEncounter(encounter, elapsedSeconds);
+      // Hide whole encounter hierarchies behind the far fog before testing
+      // every prop individually. Triggers and progress continue to update.
+      const visible = distance < this.scene.fogEnd + 70;
+      if (encounter.root.isEnabled() !== visible) encounter.root.setEnabled(visible);
+      if (visible) animateEncounter(encounter, elapsedSeconds);
 
       if (
         this.streaming &&
@@ -296,6 +308,7 @@ export class MemoryRoad {
 
     const visual = new TransformNode(`memory.${kind}.${ordinal}.visual`, this.scene);
     visual.parent = root;
+    groundLandmark(root, this.materials.contact, kind, side);
     const motions = buildEncounter(
       this.scene,
       visual,
@@ -318,13 +331,13 @@ export class MemoryRoad {
       side,
       ordinal,
     ));
-    buildRoadAnomaly(
-      this.scene,
-      root,
-      this.roadMaterials.road,
-      this.materials.roadMark,
-      ordinal,
-    );
+    const mark = samplePath(this.centerline, this.cumulative, Math.max(0, distanceAlong - 27));
+    if (mark) {
+      const anomaly = buildRoadAnomaly(this.scene, root, this.asphalt, this.materials.roadMark, ordinal);
+      root.computeWorldMatrix(true);
+      anomaly.setAbsolutePosition(new Vector3(mark.x, 0, mark.z));
+      anomaly.rotation.y = mark.yaw - sample.yaw;
+    }
 
     this.encounters.push({
       ordinal,
@@ -378,6 +391,37 @@ export function memorySeedForPath(points: ReadonlyArray<Vec2>): number {
     seed ^= Math.round(points[i].z * 10) + 0x85ebca6b + (seed << 6) + (seed >>> 2);
   }
   return seed >>> 0;
+}
+
+function groundLandmark(parent: TransformNode, material: StandardMaterial, kind: EncounterKind, side: number): void {
+  const shadow = new Footprints();
+  switch (kind) {
+    case "backrooms":
+      shadow.spot(side*15.5,-.5,10,19,.75);
+      break;
+    case "giants":
+      shadow.spot(side*28,-4.6,9,5.8,.64);
+      for (let i=0; i<3; i++) shadow.spot(-side*(22+i*5),-14+i*12,3,4.4,i===2 ? .51 : 1);
+      break;
+    case "stonehenge": shadow.spot(side*24,-1,11.6,11.8); break;
+    case "pyramid": shadow.spot(side*28,-1,14,14); break;
+    case "sky-garden": shadow.spot(side*25,-2,12,9,.49); break;
+    case "giant-umbrella": shadow.spot(side*24,-3,12,10,.61); break;
+    case "moai": shadow.spot(side*23,-.58,7,14); break;
+    case "wounded-giant":
+    case "sun-idol":
+    case "first-pair": shadow.spot(side*25,-1,6,9); break;
+    case "portal":
+      for (const s of [-1,1]) shadow.spot(s*4.75,0,1.2,1.32);
+      break;
+    case "pool": shadow.spot(side*17,-.67,9.1,12.1); break;
+    case "playground": shadow.spot(side*15,-.57,5.4,2.8,.6); break;
+    case "houses":
+      for (let i=0; i<4; i++) shadow.spot(side*(18+.7*i),-18+i*12,6,5);
+      break;
+    case "bus-stop": shadow.spot(side*11.5,-.44,6.2,3.35); break;
+  }
+  shadow.attach(parent,material);
 }
 
 function buildEncounter(
@@ -791,21 +835,7 @@ function buildGiants(
   dinosaur.rotation.y = side * 0.16;
   dinosaur.parent = parent;
 
-  addLowPolySphere(scene, dinosaur, `memory.giants.${ordinal}.body`, 0, 6.3, 0, 5.8, 2.7, 2.5, materials.mint);
-  addBox(scene, dinosaur, `memory.giants.${ordinal}.legA`, 1.05, 5.6, 1.15, -3.2, 2.8, -0.8, materials.mint);
-  addBox(scene, dinosaur, `memory.giants.${ordinal}.legB`, 1.05, 5.6, 1.15, 2.8, 2.8, -0.8, materials.mint);
-  addBox(scene, dinosaur, `memory.giants.${ordinal}.legC`, 0.95, 5.1, 1.05, -2.8, 2.55, 1.1, materials.mint);
-  addBox(scene, dinosaur, `memory.giants.${ordinal}.legD`, 0.95, 5.1, 1.05, 2.5, 2.55, 1.1, materials.mint);
-
-  const neckA = addBox(scene, dinosaur, `memory.giants.${ordinal}.neckA`, 1.65, 6.8, 1.65, 3.9, 9.0, 0.55, materials.mint);
-  neckA.rotation.z = -0.28;
-  const neckB = addBox(scene, dinosaur, `memory.giants.${ordinal}.neckB`, 1.35, 5.2, 1.35, 5.6, 14.1, 0.55, materials.mint);
-  neckB.rotation.z = -0.14;
-  addLowPolySphere(scene, dinosaur, `memory.giants.${ordinal}.head`, 6.35, 17.0, 0.35, 1.7, 1.25, 1.55, materials.mint);
-  const tailA = addBox(scene, dinosaur, `memory.giants.${ordinal}.tailA`, 8.5, 1.35, 1.5, -7.9, 6.55, 0, materials.mint);
-  tailA.rotation.z = 0.08;
-  const tailB = addBox(scene, dinosaur, `memory.giants.${ordinal}.tailB`, 7.2, 0.72, 0.76, -14.7, 7.15, 0, materials.mint);
-  tailB.rotation.z = 0.09;
+  buildSauropod(scene, dinosaur, materials.scenery);
 
   const motions: MotionPart[] = [
     { node: dinosaur, baseY: 0, amplitude: 0.16, speed: 0.18, phase: ordinal },
@@ -817,12 +847,7 @@ function buildGiants(
     figure.position.set(-side * (22 + i * 5), baseY, -13 + i * 12);
     figure.scaling.setAll(scale);
     figure.parent = parent;
-    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.torso`, 2.5, 6.8, 1.4, 0, 8.3, 0, materials.dark);
-    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.legA`, 0.72, 5.2, 0.8, -0.62, 2.7, 0, materials.dark);
-    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.legB`, 0.72, 5.2, 0.8, 0.62, 2.7, 0, materials.dark);
-    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.armA`, 0.5, 7.8, 0.58, -1.65, 7.3, 0, materials.dark);
-    addBox(scene, figure, `memory.giants.${ordinal}.figure.${i}.armB`, 0.5, 7.8, 0.58, 1.65, 7.3, 0, materials.dark);
-    addLowPolySphere(scene, figure, `memory.giants.${ordinal}.figure.${i}.head`, 0, 12.5, 0, 1.4, 1.65, 1.3, materials.cream);
+    buildWatcher(scene, figure, materials.scenery, i);
     motions.push({ node: figure, baseY, amplitude: 0.12 + i * 0.06, speed: 0.13, phase: ordinal + i * 1.8 });
   }
 
@@ -841,48 +866,7 @@ function buildStonehenge(
   monument.rotation.y = side * 0.08;
   monument.parent = parent;
 
-  const count = 9;
-  const radius = 7.2;
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2;
-    const nextAngle = ((i + 1) / count) * Math.PI * 2;
-    const x = Math.cos(angle) * radius;
-    const z = Math.sin(angle) * radius;
-    const pillar = addBox(
-      scene,
-      monument,
-      `memory.stonehenge.${ordinal}.pillar.${i}`,
-      1.45,
-      6.2,
-      1.6,
-      x,
-      3.1,
-      z,
-      i % 3 === 0 ? materials.cream : materials.lavender,
-    );
-    pillar.rotation.y = -angle;
-    pillar.rotation.z = Math.sin(i * 2.3) * 0.025;
-
-    const middleAngle = (angle + nextAngle) / 2;
-    const chord = 2 * radius * Math.sin(Math.PI / count) + 0.45;
-    const lintel = addBox(
-      scene,
-      monument,
-      `memory.stonehenge.${ordinal}.lintel.${i}`,
-      chord,
-      0.72,
-      1.55,
-      Math.cos(middleAngle) * radius * Math.cos(Math.PI / count),
-      6.35,
-      Math.sin(middleAngle) * radius * Math.cos(Math.PI / count),
-      i % 3 === 0 ? materials.cream : materials.lavender,
-    );
-    lintel.rotation.y = -middleAngle - Math.PI / 2;
-  }
-
-  addBox(scene, monument, `memory.stonehenge.${ordinal}.innerA`, 1.65, 8.0, 1.7, 0, 4, -2.45, materials.mauve);
-  addBox(scene, monument, `memory.stonehenge.${ordinal}.innerB`, 1.65, 8.0, 1.7, 0, 4, 2.45, materials.mauve);
-  addBox(scene, monument, `memory.stonehenge.${ordinal}.innerTop`, 1.7, 0.85, 6.4, 0, 8.1, 0, materials.mauve);
+  stoneRing(scene, monument, materials.scenery);
   addLowPolySphere(scene, monument, `memory.stonehenge.${ordinal}.centre`, 0, 0.42, 0, 1.25, 0.42, 1.25, materials.pink);
 
   return [{ node: monument, baseY: 0, amplitude: 0.16, speed: 0.11, phase: ordinal }];
@@ -899,49 +883,7 @@ function buildPyramid(
   monument.position.set(side * 28, 0, 0);
   monument.parent = parent;
 
-  const pyramid = addCylinder(
-    scene,
-    monument,
-    `memory.pyramid.${ordinal}.main`,
-    0.18,
-    22,
-    15.8,
-    4,
-    0,
-    7.9,
-    0,
-    materials.yellow,
-  );
-  pyramid.rotation.y = Math.PI / 4;
-  addBox(
-    scene,
-    monument,
-    `memory.pyramid.${ordinal}.door`,
-    0.12,
-    3.15,
-    2.25,
-    -side * 7.05,
-    1.58,
-    0,
-    materials.dark,
-  );
-
-  for (const [index, z] of [-12.5, 12.5].entries()) {
-    const satellite = addCylinder(
-      scene,
-      monument,
-      `memory.pyramid.${ordinal}.satellite.${index}`,
-      0.12,
-      7.2 - index * 0.8,
-      5.4 - index * 0.45,
-      4,
-      side * (4.3 + index),
-      2.7 - index * 0.225,
-      z,
-      index === 0 ? materials.cream : materials.lavender,
-    );
-    satellite.rotation.y = Math.PI / 4;
-  }
+  pyramidCourses(scene, monument, materials.scenery, side);
 
   const floatingTip = addCylinder(
     scene,
@@ -1296,76 +1238,7 @@ function buildBackrooms(
   side: -1 | 1,
   ordinal: number,
 ): MotionPart[] {
-  const x = side * 15.5;
-  const farWallX = x + side * 6.65;
-  const openWallX = x - side * 6.65;
-
-  // A small, impossible roadside room: low ceiling, repeated partitions and
-  // fluorescent bars. The road-facing wall is deliberately broken so the
-  // player catches brief views of the same-looking corridors while passing.
-  addBox(scene, parent, `memory.backrooms.${ordinal}.floor`, 13.5, 0.18, 27, x, 0.09, 0, materials.yellow);
-  addBox(scene, parent, `memory.backrooms.${ordinal}.ceiling`, 13.5, 0.2, 27, x, 3.5, 0, materials.yellow);
-  addBox(scene, parent, `memory.backrooms.${ordinal}.farWall`, 0.24, 3.4, 27, farWallX, 1.7, 0, materials.yellow);
-  addBox(scene, parent, `memory.backrooms.${ordinal}.endA`, 13.5, 3.4, 0.24, x, 1.7, -13.4, materials.yellow);
-  addBox(scene, parent, `memory.backrooms.${ordinal}.endB`, 13.5, 3.4, 0.24, x, 1.7, 13.4, materials.yellow);
-  addBox(scene, parent, `memory.backrooms.${ordinal}.openA`, 0.24, 3.4, 6.2, openWallX, 1.7, -10.2, materials.yellow);
-  addBox(scene, parent, `memory.backrooms.${ordinal}.openB`, 0.24, 3.4, 6.2, openWallX, 1.7, 10.2, materials.yellow);
-
-  for (let i = -2; i <= 2; i++) {
-    const z = i * 5.2;
-    addBox(
-      scene,
-      parent,
-      `memory.backrooms.${ordinal}.column.${i}`,
-      0.46,
-      3.35,
-      0.46,
-      x - side * 2.7,
-      1.7,
-      z,
-      materials.yellow,
-    );
-    addBox(
-      scene,
-      parent,
-      `memory.backrooms.${ordinal}.light.${i}`,
-      4.8,
-      0.07,
-      0.3,
-      x + side * 1.7,
-      3.36,
-      z,
-      materials.fluorescent,
-    );
-  }
-
-  for (const z of [-6.9, 6.9]) {
-    addBox(
-      scene,
-      parent,
-      `memory.backrooms.${ordinal}.partition.${z}`,
-      6.0,
-      3.35,
-      0.24,
-      x + side * 3.7,
-      1.7,
-      z,
-      materials.yellow,
-    );
-  }
-
-  addBox(
-    scene,
-    parent,
-    `memory.backrooms.${ordinal}.doorway`,
-    0.08,
-    2.65,
-    1.9,
-    farWallX - side * 0.14,
-    1.34,
-    3.4,
-    materials.dark,
-  );
+  buildCorridor(scene, parent, materials.scenery, side, ordinal);
   return [];
 }
 
@@ -1510,17 +1383,20 @@ function buildBusStop(
 function buildRoadAnomaly(
   scene: Scene,
   parent: TransformNode,
-  roadMaterial: StandardMaterial,
+  roadMaterial: ShaderMaterial,
   markMaterial: StandardMaterial,
   ordinal: number,
-): void {
+): TransformNode {
   const root = new TransformNode(`memory.roadError.${ordinal}`, scene);
-  root.position.z = -27;
   root.parent = parent;
 
-  // This thin plate only hides the ordinary dashed centerline. It is visual
-  // and intentionally has no collider, so vehicle grip remains unchanged.
-  addBox(scene, root, `memory.roadError.${ordinal}.cover`, 7.45, 0.018, 15.5, 0, 0.082, 0, roadMaterial);
+  // Native ground UVs [0,1] lie in the gap before the first painted dash.
+  // World-space aggregate matches the road, even while the markings shift.
+  const cover = MeshBuilder.CreateGround(`memory.roadError.${ordinal}.cover`, { width: 1.4, height: 15.5 }, scene);
+  cover.parent = root;
+  cover.position.y = .074;
+  cover.material = roadMaterial;
+  cover.isPickable = false;
 
   switch (ordinal % 4) {
     case 0:
@@ -1548,6 +1424,7 @@ function buildRoadAnomaly(
       }
       break;
   }
+  return root;
 }
 
 function animateEncounter(encounter: Encounter, elapsedSeconds: number): void {
@@ -1577,6 +1454,8 @@ function createMaterials(scene: Scene): MemoryMaterials {
   return {
     frame,
     portal,
+    scenery: sceneryMaterial(scene, "memory.mat.scenery"),
+    contact: contactMaterial(scene),
     cream: flatMaterial("memory.mat.cream", scene, palette.cream, 0.3),
     pink: flatMaterial("memory.mat.pink", scene, palette.pink, 0.38),
     lavender: flatMaterial("memory.mat.lavender", scene, palette.lavender, 0.38),

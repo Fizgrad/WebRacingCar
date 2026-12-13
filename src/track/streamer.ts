@@ -16,21 +16,17 @@ import {
   Mesh,
   TransformNode,
   Vector3,
-  VertexData,
-  StandardMaterial,
 } from "../babylon";
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
 import { EndlessTrackGenerator, type Segment } from "./endless";
+import { buildRibbon, type RibbonSpan } from "./ribbon";
 import { buildEndlessStartArea } from "./endlessStart";
 import { tangentAt, type Vec2 } from "./spline";
 import type { SceneryExclusion } from "../world/sceneryExclusion";
 
 const ROAD_WIDTH = 8;
-const EDGE_WIDTH = 0.35;
-const ROAD_Y = 0.06;
-const EDGE_Y = 0.09;
 /** Extra road behind the car so the whole vehicle and chase camera start on asphalt. */
 const START_ROAD_BACK = 40;
 /** Distance from the beginning of that extra road to the vehicle spawn. */
@@ -56,7 +52,6 @@ interface Chunk {
   meshes: Mesh[];
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
-  materialClones: StandardMaterial[];
 }
 
 export interface EndlessTrack {
@@ -76,7 +71,7 @@ export function buildEndlessTrack(
   phys: PhysicsWorld,
   seed: number,
 ): EndlessTrack {
-  const { scene, materials } = ctx;
+  const { scene } = ctx;
   const { world, rapier } = phys;
 
   const generator = new EndlessTrackGenerator(seed, { startZ: -START_ROAD_BACK });
@@ -151,7 +146,13 @@ export function buildEndlessTrack(
       centerline.unshift({ x: tail.x, z: tail.z });
     }
 
-    const chunk = buildChunk(scene, world, rapier, materials, centerline, root, nextChunkIndex);
+    const last = segs[segs.length - 1];
+    const chunk = buildChunk(ctx, world, rapier, centerline, root, nextChunkIndex, {
+      start: segs[0].startDistance,
+      end: last.startDistance + last.length,
+      startHeading: isFirst ? yaw : segments[nextSegToBuild - segs.length - 1].endHeading,
+      endHeading: last.endHeading,
+    });
     chunks.push(chunk);
     nextChunkIndex += 1;
     return chunk;
@@ -234,106 +235,17 @@ export function buildEndlessTrack(
 // ── chunk construction ────────────────────────────────────────────────────
 
 function buildChunk(
-  scene: import("@babylonjs/core").Scene,
+  ctx: RenderContext,
   world: RAPIER.World,
   rapier: typeof RAPIER,
-  materials: import("../render/scene").Materials,
   centerline: ReadonlyArray<Vec2>,
   parent: TransformNode,
   index: number,
+  span: RibbonSpan,
 ): Chunk {
-  const half = ROAD_WIDTH / 2;
-  const halfEdge = EDGE_WIDTH / 2;
-  const n = centerline.length;
-
-  // Simple per-point offset: take the tangent at each centerline point,
-  // rotate it 90° to get the normal, then extend left/right by half-width.
-  // Connect consecutive pairs into quads. The endless generator already
-  // limits curvature, so the offset ribbon never self-intersects.
-
-  const roadPos: number[] = [];
-  const roadIdx: number[] = [];
-  const edgePos: number[] = [];
-  const edgeIdx: number[] = [];
-
-  for (let i = 0; i < n; i++) {
-    const c = centerline[i];
-    const t = tangentAt(centerline, i);
-    const nx = t.z, nz = -t.x;
-    // Road: left and right offset by `half`.
-    roadPos.push(c.x + nx * half, ROAD_Y, c.z + nz * half);
-    roadPos.push(c.x - nx * half, ROAD_Y, c.z - nz * half);
-    // Edges: four points per sample (outer-L, inner-L, inner-R, outer-R).
-    edgePos.push(
-      c.x + nx * (half + halfEdge), EDGE_Y, c.z + nz * (half + halfEdge),
-      c.x + nx * (half - halfEdge), EDGE_Y, c.z + nz * (half - halfEdge),
-      c.x - nx * (half - halfEdge), EDGE_Y, c.z - nz * (half - halfEdge),
-      c.x - nx * (half + halfEdge), EDGE_Y, c.z - nz * (half + halfEdge),
-    );
-  }
-
-  for (let i = 0; i < n - 1; i++) {
-    const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
-    roadIdx.push(a, c, b, b, c, d);
-    const s = i * 4;
-    edgeIdx.push(s, s + 4, s + 1, s + 1, s + 4, s + 5);     // left edge
-    edgeIdx.push(s + 2, s + 6, s + 3, s + 3, s + 6, s + 7); // right edge
-  }
-
-  const meshes: Mesh[] = [];
-  const matClones: StandardMaterial[] = [];
-
-  const roadMesh = makeMesh(`endless.road.${index}`, scene, roadPos, roadIdx, materials.road, -1);
-  roadMesh.parent = parent;
-  meshes.push(roadMesh);
-  matClones.push(roadMesh.material as StandardMaterial);
-
-  const edgeMesh = makeMesh(`endless.edge.${index}`, scene, edgePos, edgeIdx, materials.roadEdge, -3);
-  edgeMesh.parent = parent;
-  meshes.push(edgeMesh);
-  matClones.push(edgeMesh.material as StandardMaterial);
-
-  // Center dashed line.
-  const dashLen = 2.5, gapLen = 5.0, dashHalf = 0.12;
-  const dashPos: number[] = [];
-  const dashIdx: number[] = [];
-  let d = 0;
-  let dashOn = true;
-  let cursor = 0;
-  for (let i = 1; i < n; i++) {
-    const seg = Math.hypot(centerline[i].x - centerline[i - 1].x, centerline[i].z - centerline[i - 1].z);
-    const segEnd = d + seg;
-    while (cursor < segEnd) {
-      const tt = (cursor - d) / seg;
-      const cxp = centerline[i - 1].x + (centerline[i].x - centerline[i - 1].x) * tt;
-      const czp = centerline[i - 1].z + (centerline[i].z - centerline[i - 1].z) * tt;
-      const advance = dashOn ? dashLen : gapLen;
-      const t2 = Math.min(1, (cursor + advance - d) / seg);
-      const ex = centerline[i - 1].x + (centerline[i].x - centerline[i - 1].x) * t2;
-      const ez = centerline[i - 1].z + (centerline[i].z - centerline[i - 1].z) * t2;
-      if (dashOn) {
-        const dxp = ex - cxp, dzp = ez - czp;
-        const ln = Math.hypot(dxp, dzp) || 1;
-        const nnx = dzp / ln, nnz = -dxp / ln;
-        const base = dashPos.length / 3;
-        dashPos.push(cxp + nnx * dashHalf, ROAD_Y + 0.01, czp + nnz * dashHalf);
-        dashPos.push(cxp - nnx * dashHalf, ROAD_Y + 0.01, czp - nnz * dashHalf);
-        dashPos.push(ex + nnx * dashHalf, ROAD_Y + 0.01, ez + nnz * dashHalf);
-        dashPos.push(ex - nnx * dashHalf, ROAD_Y + 0.01, ez - nnz * dashHalf);
-        dashIdx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-      }
-      cursor += advance;
-      dashOn = !dashOn;
-      if (t2 >= 1) break;
-    }
-    d = segEnd;
-  }
-  if (dashPos.length > 0) {
-    const dashMesh = makeMesh(`endless.dash.${index}`, scene, dashPos, dashIdx, materials.roadEdge, -2);
-    dashMesh.parent = parent;
-    meshes.push(dashMesh);
-    matClones.push(dashMesh.material as StandardMaterial);
-  }
+  const { mesh, roadPos, roadIdx } = buildRibbon(
+    ctx, parent, `endless.road.${index}`, centerline, ROAD_WIDTH / 2, false, span,
+  );
 
   // Physics: trimesh of the road surface only.
   const vertices = new Float32Array(roadPos);
@@ -353,41 +265,14 @@ function buildChunk(
     centerline,
     centerX: cx,
     centerZ: cz,
-    meshes,
+    meshes: [mesh],
     body,
     collider,
-    materialClones: matClones,
   };
-}
-
-function makeMesh(
-  name: string,
-  scene: import("@babylonjs/core").Scene,
-  positions: number[],
-  indices: number[],
-  baseMat: StandardMaterial,
-  zOffset: number,
-): Mesh {
-  const mesh = new Mesh(name, scene);
-  const vd = new VertexData();
-  vd.positions = positions;
-  vd.indices = indices;
-  // Flat up-facing normals for our flat-shaded minimalist look. Avoids dark
-  // patches that ComputeNormals can produce on near-degenerate triangles.
-  const normals: number[] = [];
-  for (let i = 0; i < positions.length / 3; i++) normals.push(0, 1, 0);
-  vd.normals = normals;
-  vd.applyToMesh(mesh, false);
-  const m = baseMat.clone(`${name}.mat`);
-  m.backFaceCulling = true;
-  m.zOffset = zOffset;
-  mesh.material = m;
-  return mesh;
 }
 
 function disposeChunk(c: Chunk, world: RAPIER.World): void {
   for (const m of c.meshes) m.dispose();
-  for (const mat of c.materialClones) mat.dispose();
   world.removeCollider(c.collider, false);
   world.removeRigidBody(c.body);
 }

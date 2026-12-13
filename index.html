@@ -84,8 +84,7 @@
         z-index: 1;
         pointer-events: none;
         background:
-          radial-gradient(circle at 73% 25%, rgba(255, 232, 188, 0.19), transparent 18%),
-          linear-gradient(180deg, rgba(151, 169, 224, 0.05) 0%, rgba(244, 177, 190, 0.08) 66%, rgba(255, 224, 193, 0.14) 100%);
+          linear-gradient(180deg, rgba(151, 169, 224, 0.02), rgba(244, 177, 190, 0.04) 66%, rgba(255, 224, 193, 0.06));
         box-shadow: inset 0 0 16vw rgba(69, 48, 91, 0.12);
       }
 
@@ -103,7 +102,7 @@
         content: "";
         position: absolute;
         inset: -20%;
-        opacity: 0.12;
+        opacity: 0.055;
         background: repeating-linear-gradient(
           0deg,
           rgba(255, 255, 255, 0.16) 0,
@@ -213,13 +212,11 @@
         z-index: 4;
         transform: translateX(-50%);
         padding: 5px 9px;
-        color: rgba(53, 44, 75, 0.9);
-        background: rgba(255, 246, 234, 0.16);
+        color: var(--cream);
+        background: rgba(31, 26, 42, 0.54);
         font-size: 11px;
         letter-spacing: 0.18em;
-        text-shadow:
-          0 1px 4px rgba(255, 247, 231, 1),
-          0 0 12px rgba(255, 247, 231, 0.96);
+        text-shadow: 0 1px 4px rgba(22, 18, 34, 0.76);
         pointer-events: none;
         white-space: nowrap;
         opacity: 0;
@@ -719,7 +716,11 @@
         color: var(--cream);
       }
 
-      @media (max-width: 720px), (max-height: 520px) {
+      @media (max-width: 1080px) {
+        #hud { top: 66px; }
+      }
+
+      @media (max-width: 800px), (max-height: 520px) {
         #hud { top: 58px; font-size: 9px; opacity: 0.72; }
         #dreamRadio {
           top: max(7px, env(safe-area-inset-top));
@@ -742,7 +743,17 @@
         #menu .carOpt { gap: 10px; min-height: 82px; }
         #menu .carPreviewCanvas { width: 105px; height: 66px; flex-basis: 105px; }
         #designHint { max-width: 92vw; font-size: 12px; }
-        #dreamCaption { bottom: 16px; max-width: 80vw; overflow: hidden; font-size: 8px; }
+        #dreamCaption {
+          bottom: 16px;
+          width: max-content;
+          max-width: 90vw;
+          font-size: 9px;
+          line-height: 1.35;
+          letter-spacing: .08em;
+          text-align: center;
+          text-wrap: balance;
+          white-space: normal;
+        }
         #intrusiveCaption { width: 92vw; padding: 13px 11px; font-size: clamp(14px, 4.8vw, 22px); }
         .minimap {
           width: 126px !important;
@@ -757,11 +768,39 @@
         #musicTrack { width: min(190px, 56vw); }
       }
 
-      @media (pointer: coarse) and (max-width: 720px),
-        (pointer: coarse) and (max-height: 520px) {
-        #dreamCaption { bottom: 126px; }
+      @media (any-pointer: coarse) {
+        .minimap { top: 66px !important; }
+        #dreamCaption {
+          width: max-content;
+          max-width: 42vw;
+          text-align: center;
+          text-wrap: balance;
+          white-space: normal;
+        }
+      }
+
+      @media (any-pointer: coarse) and (max-width: 800px),
+        (any-pointer: coarse) and (max-height: 520px) {
         #mobileControls .mobileTopBar { top: 54px; }
         .minimap { top: 100px !important; }
+      }
+
+      @media (any-pointer: coarse) and (orientation: portrait) {
+        #dreamCaption {
+          bottom: calc(clamp(62px, 11vw, 84px) + 56px + max(18px, env(safe-area-inset-bottom)));
+          max-width: 90vw;
+        }
+      }
+
+      @media (any-pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+        #dreamCaption {
+          bottom: max(6px, env(safe-area-inset-bottom));
+          max-width: min(36vw, calc(100vw - 4 * clamp(68px, 14vw, 104px) - 70px));
+        }
+      }
+
+      @media (any-pointer: coarse) and (max-height: 640px) {
+        .minimap { width: 94px !important; height: 94px !important; }
       }
 
       @media (max-height: 420px) {

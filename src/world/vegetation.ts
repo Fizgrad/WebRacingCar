@@ -1,3 +1,4 @@
+import { pine } from "./foliage";
 import {
   Mesh,
   MeshBuilder,
@@ -11,8 +12,7 @@ import type { Vec2 } from "../track/spline";
 import { palette } from "../render/palette";
 
 /**
- * Scatter low-poly trees, grass tufts, flowers, rocks, barrels, signs and a
- * distant mountain ring around the ground, staying clear of the drawn track.
+ * Scatter low-poly trees, grass tufts, flowers, rocks, barrels, and signs around the ground, staying clear of the drawn track.
  * Everything uses instanced meshes so the 1500+ props cost only a few dozen
  * draw calls total.
  *
@@ -39,7 +39,6 @@ const COUNTS = {
   houses: 12,
   warehouses: 5,
   towers: 7,
-  mountains: 20,
 };
 
 export interface Vegetation {
@@ -72,25 +71,13 @@ export function buildVegetation(
     lodItems.push({ mesh: m, maxD2: maxDistance * maxDistance });
   };
 
-  // ── Pine trees (cone + trunk) ─────────────────────────────────────────
   scatter(count(COUNTS.pineTrees), rng, centerline, spawn, (x, z) => {
-    const s = 0.9 + rng() * 0.9;
-    const yaw = rng() * Math.PI * 2;
-    const trunk = proto.pineTrunk.createInstance(`veg.ptrunk.${instances.length}`);
-    trunk.position.set(x, 0.7 * s, z);
-    trunk.scaling.set(s, s, s);
-    trunk.rotation.y = yaw;
-    track(trunk);
-    // Stacked cones for the layered pine look.
-    for (let i = 0; i < 3; i++) {
-      const layer = proto.pineLayer.createInstance(`veg.player.${instances.length}`);
-      const ly = 1.3 * s + i * 0.85 * s;
-      const lscale = s * (1.0 - i * 0.2);
-      layer.position.set(x, ly, z);
-      layer.scaling.set(lscale, lscale, lscale);
-      layer.rotation.y = yaw + i * 0.4;
-      track(layer);
-    }
+    const s = .9 + rng()*.9;
+    const tree = proto.pineLayer.createInstance(`veg.fir.${instances.length}`);
+    tree.position.set(x,0,z);
+    tree.scaling.set(s,s,s);
+    tree.rotation.y = rng() * Math.PI * 2;
+    track(tree);
   });
 
   // ── Round/deciduous trees (trunk + foliage sphere) ────────────────────
@@ -262,20 +249,6 @@ export function buildVegetation(
     track(cap);
   }, 42);
 
-  // ── Distant mountains ring (placed at fixed far radius for parallax) ─
-  for (let i = 0; i < COUNTS.mountains; i++) {
-    const a = (i / COUNTS.mountains) * Math.PI * 2 + rng() * 0.18;
-    const r = 900 + rng() * 250;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    const s = 40 + rng() * 50;
-    const inst = proto.mountain.createInstance(`veg.mountain.${i}`);
-    inst.position.set(x, s * 0.35, z);
-    inst.scaling.set(s, s * (0.6 + rng() * 0.5), s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    track(inst);
-  }
-
   return {
     root,
     updateLOD(carPos): void {
@@ -304,7 +277,6 @@ interface Prototypes {
   foliageA: Mesh;
   foliageB: Mesh;
   foliageC: Mesh;
-  pineTrunk: Mesh;
   pineLayer: Mesh;
   // ground cover
   bush: Mesh;
@@ -328,7 +300,6 @@ interface Prototypes {
   warehouse: Mesh;
   towerBase: Mesh;
   towerCap: Mesh;
-  mountain: Mesh;
   // mats kept on the protos via material; we don't list them separately
   // because Object.values disposal works either way.
 }
@@ -338,7 +309,6 @@ function buildPrototypes(scene: Scene): Prototypes {
   const leafMatA   = flatMat("veg.leafA",    scene, palette.mint);
   const leafMatB   = flatMat("veg.leafB",    scene, new Color3(0.65, 0.78, 0.70));
   const leafMatC   = flatMat("veg.leafC",    scene, new Color3(0.73, 0.61, 0.78));
-  const pineMat    = flatMat("veg.pineMat",  scene, new Color3(0.38, 0.55, 0.53));
   const bushMat    = flatMat("veg.bushMat",  scene, new Color3(0.63, 0.70, 0.60));
   const grassMat   = flatMat("veg.grassMat", scene, new Color3(0.72, 0.80, 0.67));
   const flowerY    = flatMat("veg.flY",      scene, palette.cream);
@@ -355,7 +325,6 @@ function buildPrototypes(scene: Scene): Prototypes {
   const wallMatB   = flatMat("veg.wallB",     scene, new Color3(0.70, 0.69, 0.82));
   const roofMat    = flatMat("veg.roof",      scene, new Color3(0.48, 0.31, 0.49));
   const towerMat   = flatMat("veg.towerMat",  scene, new Color3(0.72, 0.61, 0.76));
-  const mountainMat = flatMat("veg.mountainMat", scene, new Color3(0.62, 0.58, 0.76));
 
   const trunk = cyl("veg.trunk.proto", scene, { diameterTop: 0.18, diameterBottom: 0.28, height: 1.6, tessellation: 8 }, trunkMat);
 
@@ -363,8 +332,7 @@ function buildPrototypes(scene: Scene): Prototypes {
   const foliageB = sphere("veg.folB", scene, 4, 1.5, leafMatB);
   const foliageC = sphere("veg.folC", scene, 4, 1.8, leafMatC);
 
-  const pineTrunk = cyl("veg.pineTrunk", scene, { diameterTop: 0.16, diameterBottom: 0.26, height: 1.4, tessellation: 6 }, trunkMat);
-  const pineLayer = cyl("veg.pineLayer", scene, { diameterTop: 0, diameterBottom: 1.6, height: 1.4, tessellation: 8 }, pineMat);
+  const pineLayer = pine(scene);
 
   const bush = sphere("veg.bush.proto", scene, 4, 1.0, bushMat);
 
@@ -414,24 +382,22 @@ function buildPrototypes(scene: Scene): Prototypes {
   towerCap.rotation.y = Math.PI / 4;
   towerCap.bakeCurrentTransformIntoVertices();
 
-  // Distant mountain: low-poly cone, double-tess so silhouette reads.
-  const mountain = cyl("veg.mountain.proto", scene, { diameterTop: 0, diameterBottom: 2.0, height: 2.0, tessellation: 9 }, mountainMat);
 
   for (const m of [
-    trunk, foliageA, foliageB, foliageC, pineTrunk, pineLayer,
+    trunk, foliageA, foliageB, foliageC, pineLayer,
     bush, grass, flowerStem, flowerHeadYellow, flowerHeadPink, flowerHeadWhite,
     rock, boulder, barrel, signPost, signFace, bbLeg, bbBoard, hayBale,
-    houseBody, houseRoof, warehouse, towerBase, towerCap, mountain,
+    houseBody, houseRoof, warehouse, towerBase, towerCap,
   ]) {
     m.isPickable = false;
     m.isVisible = false;
   }
 
   return {
-    trunk, foliageA, foliageB, foliageC, pineTrunk, pineLayer,
+    trunk, foliageA, foliageB, foliageC, pineLayer,
     bush, grass, flowerStem, flowerHeadYellow, flowerHeadPink, flowerHeadWhite,
     rock, boulder, barrel, signPost, signFace, bbLeg, bbBoard, hayBale,
-    houseBody, houseRoof, warehouse, towerBase, towerCap, mountain,
+    houseBody, houseRoof, warehouse, towerBase, towerCap,
   };
 }
 

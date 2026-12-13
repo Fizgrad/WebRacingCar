@@ -4,11 +4,14 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 
 ## Features
 
-- Low-poly dreamcore visuals with pastel fog and a deliberately sparse world
-- Floating doors, impossible stairways, memory shards, and a giant geometric sunset
+- Low-poly dreamcore landscape with layered mountain ridges, drifting clouds and pastel haze
+- Floating doors, impossible stairways, memory shards, stone circles and giant roadside figures
 - Track-bound memory encounters: portals, empty pools, playgrounds, repeated houses, and bus stops
 - Four slowly shifting atmosphere chapters with event-triggered dream captions
-- Endless Highway UI and dream radio progressively degrade with distance travelled
+- Brief landmark signal interruptions on Endless Highway, with the ambient fracture loop disabled
+- Level chase camera with a fixed field of view, smooth yaw and portrait framing
+- Shared car models in the menu and on track, with shaped panels, moving wheels and reactive lights
+- Procedural asphalt, gravel shoulders, instanced grass and adaptive driving resolution
 - Raycast-suspension vehicle physics
 - Selectable cars:
   - Apex RS

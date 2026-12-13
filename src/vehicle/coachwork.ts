@@ -1,0 +1,84 @@
+import { Mesh, Scene, ShaderMaterial, VertexData } from "../babylon";
+
+export type Point = [number, number, number];
+// RGB + finish ID. The car shader reads the fourth channel as a material
+// selector, not opacity. Each surface has one finish, including at hard seams.
+export type Finish = readonly [number, number, number, number];
+export const carbon: Finish = [0.083, 0.092, 0.112, 0];
+export const recess: Finish = [0.022, 0.025, 0.037, 0];
+export const alloy: Finish = [0.42, 0.44, 0.46, 3];
+export const glass: Finish = [0.026, 0.047, 0.072, 2];
+export const tail: Finish = [0.97, 0.02, 0.025, 4];
+export const running: Finish = [0.88, 0.96, 1, 5];
+export const reverse: Finish = [0.36, 0.39, 0.41, 6];
+
+export function mix(a: number, b: number, f: number): number {
+  return a + (b - a) * f;
+}
+
+/** Indexed patches share normals internally, but not across panel seams.
+ * One draw for the complete body, plus one per moving wheel. */
+export class Coachwork {
+  private positions: number[] = [];
+  private indices: number[] = [];
+  private colors: number[] = [];
+
+  patch(
+    finish: Finish,
+    columns: number,
+    rows: number,
+    sample: (u: number, v: number) => Point,
+  ): void {
+    const stride = columns + 1;
+    for (let y = 0; y <= rows; y++) {
+      for (let x = 0; x <= columns; x++) {
+        const i = this.positions.length / 3;
+        this.positions.push(...sample(x / columns, y / rows));
+        this.colors.push(...finish);
+        if (x && y) this.indices.push(i - stride - 1, i - stride, i, i - stride - 1, i, i - 1);
+      }
+    }
+  }
+
+  quad(finish: Finish, a: Point, b: Point, c: Point, d: Point): void {
+    this.patch(finish, 1, 1, (x, y) => y ? (x ? c : d) : (x ? b : a));
+  }
+
+  /** Extrude a polygon in the YZ plane, for fins and wing supports. */
+  fin(finish: Finish, x: number, thickness: number, yz: [number, number][]): void {
+    const face = (side: number, i: number): Point => [x + side * thickness / 2, ...yz[i]];
+    for (let i = 0; i < yz.length; i++) {
+      const next = (i + 1) % yz.length;
+      this.quad(finish, face(-1, i), face(1, i), face(1, next), face(-1, next));
+    }
+    for (const side of [-1, 1]) {
+      for (let i = 2; i < yz.length; i++) {
+        this.quad(finish, face(side, 0), face(side, i - 1), face(side, i), face(side, i));
+      }
+    }
+  }
+
+  /** Revolve a cross-section around the longitudinal axis. */
+  ring(finish: Finish, x: number, y: number, z: number, r0: number, r1: number, depth = 0): void {
+    this.patch(finish, 24, 1, (u, v) => {
+      const r = mix(r0, r1, v);
+      const angle = u * 2 * Math.PI;
+      return [x + r * Math.cos(angle), y + r * Math.sin(angle), z + depth * v];
+    });
+  }
+
+  mesh(name: string, scene: Scene, material: ShaderMaterial): Mesh {
+    const data = new VertexData();
+    data.positions = this.positions;
+    data.indices = this.indices;
+    data.colors = this.colors;
+    data.normals = [];
+    VertexData.ComputeNormals(this.positions, this.indices, data.normals, { useRightHandedSystem: true });
+    const mesh = new Mesh(name, scene);
+    data.applyToMesh(mesh);
+    mesh.material = material;
+    mesh.isPickable = false;
+    mesh.hasVertexAlpha = false;
+    return mesh;
+  }
+}
