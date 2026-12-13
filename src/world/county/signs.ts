@@ -1,6 +1,6 @@
 import { RawTexture, type Scene } from "../../babylon";
 import { Props } from "../props";
-import { Finish, type Vertex } from "../sceneryMesh";
+import { Finish, type Tint, type Vertex } from "../sceneryMesh";
 import { random } from "./palette";
 
 export const stores = [
@@ -73,10 +73,10 @@ const lettering = [
   "影院",
 ];
 
-const W = 2048,
-  H = 1024,
-  COL = 512,
+export const COL = 512,
   ROW = 64;
+export const W = COL * 4,
+  H = ROW * 16;
 const paint = [
   ["#9e3222", "#fff2b4"],
   ["#e1d3ad", "#ad271c"],
@@ -163,9 +163,25 @@ export function signAtlas(scene: Scene) {
   return tex;
 }
 
+// Negative U bands encode a continuous, filterable detail on the surface.
+// Positive U is reserved for the sign atlas, (0,0) for plain geometry.
+const panels = { window: 1, barred: 2, shutter: 3, factory: 4 } as const;
+
 /** In right-handed mode an observer on -Z sees +X on the left. */
 export class Building extends Props {
   protected override uvs: number[] = [];
+
+  panel(kind: keyof typeof panels, color: Tint, x: number, y: number, z: number, w: number, h: number) {
+    const u = -2 * panels[kind];
+    this.quad(
+      color,
+      [x + w / 2, y - h / 2, z],
+      [x - w / 2, y - h / 2, z],
+      [x - w / 2, y + h / 2, z],
+      [x + w / 2, y + h / 2, z],
+    );
+    this.mapLastQuad(u - 0.5, -0.5, u + 0.5, 0.5);
+  }
 
   demolitionMark(x: number, y: number, z: number) {
     const u = COL + COL / 2,

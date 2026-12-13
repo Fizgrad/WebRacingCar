@@ -85,7 +85,7 @@ export function civic(idx: number, near: boolean) {
     g.sign(sign, 0, 7.5, -0.828, 7.806, 1.739, true);
     if (idx === 0) {
       g.box(soot, -4.84, 7.427, -1.998, 0.281, 4.016, 1.573);
-      for (const d of [-1, 1]) g.sign(63, -4.84 + d * 0.15, 7.427, -1.998, 1.47, 3.924, true, (-d * Math.PI) / 2);
+      for (const d of [-1, 1]) g.sign(63, -4.84 + d * 0.168, 7.427, -1.998, 1.47, 3.924, true, (-d * Math.PI) / 2);
     }
     g.box(cream, 0, 3.815, -1.037, 8.382, 0.734, 2.931);
     for (let j = -8; j <= 8; j++) g.box(amber, j * 0.45, 3.78, -2.531, 0.142, 0.149, 0.087);
@@ -94,7 +94,7 @@ export function civic(idx: number, near: boolean) {
   const color = idx === 1 ? jade : idx === 2 ? rust : red;
   g.box(color, 0, 3.672, -0.959, 12.179, 0.48, 2.579);
   g.box(cream, 0, 4.63, -0.269, 11.826, 1.492, 0.504);
-  g.sign(sign, 0, 4.629, -0.534, 11.617, 1.34, true);
+  g.sign(sign, 0, 4.629, -0.55, 11.617, 1.34, true);
   for (const d of [-1, 1]) {
     g.box(plaster, 5.41 * d, 1.73, -1.824, 0.355, 3.55, 0.394);
     if (near) g.box(tube, d * 2.914, 3.408, -1.882, 3.86, 0.079, 0.097);

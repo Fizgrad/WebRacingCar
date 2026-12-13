@@ -73,17 +73,14 @@ function sash(g: Building, x: number, y: number, r: number, bars: boolean, near:
   g.box(dark, x, y, z, 1.83, 1.84, 0.131);
   const glass = r < 0.104 ? (r < 0.062 ? amber : tube) : r < 0.31 ? blind : pane;
 
-  g.box(glass, x, y, z - 0.079, 1.67, 1.66, 0.058);
+  const kind = bars && r <= 0.938 ? "barred" : "window";
+  g.panel(kind, glass, x, y, z - 0.115, 1.67, 1.66);
   g.box(tint(step, 1.23), x, y - 0.95, z - 0.059, 2.09, 0.112, 0.34);
-  if (!near) return;
-  g.box(zinc, x, y, z - 0.136, 0.052, 1.72, 0.041);
-  g.box(zinc, x, y + 0.47, z - 0.149, 1.71, 0.051, 0.05);
-  if (r > 0.19 && r < 0.6) g.box(tint(cream, 0.38 + 0.75 * r), x - 0.48, y - 0.17, z - 0.114, 0.66, 1.21, 0.026);
+  if (r > 0.19 && r < 0.6) g.box(tint(cream, 0.38 + 0.75 * r), x - 0.48, y - 0.17, z - 0.132, 0.66, 1.21, 0.026);
   if (r > 0.938) {
     for (const j of [-1, 1])
       g.beam(rust, [x - 0.94, y + j * 0.52, z - 0.19], [x + 0.95, y + j * 0.19, z - 0.19], 0.184, 0.053);
-  } else if (bars) {
-    for (let k = -3; k <= 3; k++) g.box(soot, x + k * 0.254, y, z - 0.36, 0.035, 1.87, 0.038);
+  } else if (bars && near) {
     for (const k of [-1, 1]) g.box(slate, x, y + k * 0.82, z - 0.36, 1.89, 0.057, 0.064);
     g.box(slate, x, y - 0.931, z - 0.227, 1.94, 0.058, 0.43);
   }
@@ -112,7 +109,8 @@ function shop(g: Building, x: number, w: number, sign: number, near: boolean, va
   g.box(slate, x, 1.64, -0.064, w - 0.21, 3.21, 0.27);
   g.box(shadow, x, 1.58, -0.194, w - 0.42, 3.03, 0.087);
   g.box(step, x, 0.13, -0.42, w - 0.45, 0.26, 0.819);
-  g.box(shutter ? tint(zinc, 0.63) : pane, x, 1.64, -0.244, w - 0.55, 2.69, 0.083);
+  if (shutter) g.panel("shutter", tint(zinc, 0.63), x, 1.64, -0.285, w - 0.55, 2.69);
+  else g.box(pane, x, 1.64, -0.244, w - 0.55, 2.69, 0.083);
   g.box(soot, x, 3.84, -0.241, w - 0.032, 1.222, 0.492);
   g.sign(sign, x, 3.84, -0.5, w - 0.093, 1.09, sign % 3 === 0 || sign === 0);
   if (!shutter) {
@@ -126,8 +124,7 @@ function shop(g: Building, x: number, w: number, sign: number, near: boolean, va
       g.box(cream, x + 0.25, 1.21, -0.39, 0.052, 0.45, 0.07);
       for (const d of [-1, 1]) g.box(red, x + 0.66 + d * 0.77, 1.54, -0.391, 0.145, 2.27, 0.018);
     }
-  } else if (near) {
-    for (let i = 0; i < 18; i++) g.box(tint(slate, 1.16), x, 0.451 + i * 0.141, -0.295, w - 0.535, 0.031, 0.031);
+  } else {
     g.box(shadow, x, 0.316, -0.32, w - 0.553, 0.088, 0.088);
     if (variant === 1) g.sign(55, x - 0.3, 1.67, -0.322, 1.21, 0.43);
   }
@@ -139,7 +136,7 @@ function shop(g: Building, x: number, w: number, sign: number, near: boolean, va
     const px = x - w / 2 + 0.22;
     g.box(soot, px, 4.51, -1.02, 0.29, 2.73, 1.051);
     for (const d of [-1, 1]) {
-      g.sign(blade, px + d * 0.15, 4.51, -1.02, 0.97, 2.59, true, (-d * Math.PI) / 2);
+      g.sign(blade, px + d * 0.172, 4.51, -1.02, 0.97, 2.59, true, (-d * Math.PI) / 2);
       g.box(rust, px, 4.52 + d * 0.87, -0.345, 0.15, 0.123, 0.73);
     }
   }

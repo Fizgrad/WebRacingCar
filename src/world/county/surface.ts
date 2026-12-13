@@ -1,6 +1,6 @@
 import { ShaderMaterial, type Scene } from "../../babylon";
 import { daylightGLSL, type Daylight } from "../../render/daylight";
-import { signAtlas } from "./signs";
+import { signAtlas, W, H, COL, ROW } from "./signs";
 
 const vertexSource = `
 precision highp float;
@@ -30,6 +30,9 @@ void main(){
   gl_Position=viewProjection*vec4(p,1.);
 }`;
 const fragmentSource = `
+#ifdef COUNTY_DERIVATIVES
+#extension GL_OES_standard_derivatives : enable
+#endif
 precision highp float;
 ${daylightGLSL}
 uniform sampler2D noiseMap,signs;
@@ -38,9 +41,20 @@ uniform vec4 vFogInfos;
 varying vec3 p,n,local;
 varying vec2 st;
 varying vec4 paint;
-float courses(vec2 uv, float width){
+// The projected pixel size must come from the unwrapped coordinates:
+// differentiating fract() or the alternating brick offset aliases at seams.
+vec2 bands(vec2 uv, vec2 pixel, float halfLine){
   vec2 d=abs(fract(uv+.5)-.5);
-  return 1.-smoothstep(width*.41,width,min(d.x,d.y));
+  vec2 blur=clamp(.67*pixel,halfLine*.41,.5);
+  vec2 span=max(vec2(halfLine),blur);
+  vec2 edge=min(vec2(halfLine),blur);
+  vec2 line=(1.-smoothstep(span-edge,span+edge,d))*(halfLine/span);
+  line=mix(line,vec2(2.*halfLine),smoothstep(vec2(.34),vec2(.88),pixel));
+  return line;
+}
+float courses(vec2 uv, vec2 pixel, float halfLine){
+  vec2 line=bands(uv,pixel,halfLine);
+  return line.x+line.y-line.x*line.y;
 }
 void main(){
  vec3 V=cameraPosition-p;
@@ -50,6 +64,13 @@ void main(){
  if(dot(V,N)<0.)N=-N;
  vec2 uv=vec2(local.x+.93*local.z,local.y);
  if(abs(N.y)>.66)uv=local.xz;
+ #ifdef COUNTY_DERIVATIVES
+   vec2 pixel=fwidth(uv);
+   vec2 panelPixel=fwidth(st);
+ #else
+   vec2 pixel=vec2(dist*.002);
+   vec2 panelPixel=pixel*.6;
+ #endif
 
  vec4 grit=texture2D(noiseMap,uv*.49);
  vec4 stain=texture2D(noiseMap,uv*vec2(.073,.021));
@@ -67,7 +88,19 @@ void main(){
  vec3 dye=paint.rgb;
  float finish=paint.a;
  bool printed=st.x>.0001;
- if(printed) dye=texture2D(signs,st).rgb;
+ if(printed){
+   vec2 atlas=vec2(${W}.,${H}.);
+   vec2 cell=vec2(${COL}.,${ROW}.);
+   vec2 texels=panelPixel*atlas;
+   float blur=smoothstep(1.,3.25,min(texels.x,texels.y));
+   // Leave a gutter at the current mip so colours from another shop
+   // don't leak through when a fascia is viewed almost edge-on.
+   vec2 margin=clamp(texels*.82,vec2(2.),cell*.24);
+   vec2 centre=(floor(st*atlas/cell)+.5)*cell;
+   vec2 extent=cell*.5-margin;
+   vec2 inset=clamp(st*atlas-centre,-extent,extent);
+   dye=texture2D(signs,(centre+inset)/atlas,.16+.59*blur).rgb;
+ }
  float rough=(grit.r-.5)*.24+(wear.g-.5)*.112+(stain.g-.5)*.206;
  float chip=smoothstep(.54,.79,.64*wear.a+.14*leaks.a+.25*grit.g+.18*stain.b);
  float patina=1.-.28*run-.23*chip;
@@ -77,12 +110,19 @@ void main(){
    dye*=1.-.1*run;
 
  }else if(finish<2.5&&!printed){
-   dye*=1.-.21*detail*courses(uv*vec2(4.5,6.5),.063);
+   vec2 scale=vec2(4.5,6.5);
+   dye*=1.-.21*detail*courses(uv*scale,pixel*scale,.044);
  }else if(finish>4.5&&finish<5.5){
-   vec2 row = uv*vec2(3.48,9.1);
+   vec2 scale=vec2(3.48,9.1);
+   vec2 footprint=pixel*scale;
+   vec2 row = uv*scale;
    row.x+=floor(row.y)*.5;
-   dye*=.81+.37*texture2D(noiseMap,floor(row)*.31).r;
-   dye+=.117*detail*courses(row,.103);
+   // A quantised noise lookup changes mip levels across every brick.
+   // Keep its grain fixed per brick, then blend into the wall average.
+   float visible=1.-smoothstep(.12,.65,max(footprint.x,footprint.y));
+   float brick=texture2D(noiseMap,floor(row)*.31,-12.).r;
+   dye*=.995+.37*visible*(brick-.5);
+   dye+=.117*detail*courses(row,footprint,.073);
  }
  vec3 base=dye*(patina+rough);
  vec3 fill=(.18+.83*skyColor)*(.53+.47*overhang);
@@ -100,6 +140,24 @@ void main(){
  if(finish>5.5){
    c=mix(c,dye*(.98+.26*night)*(.96+.08*grit.g),printed?.31+.64*night:.82+.18*night);
  }
+ if(st.x < -1.){
+   float kind=floor(.5-st.x*.5);
+   vec2 t=st+vec2(2.*kind,0.);
+   vec3 frame=vec3(.43,.46,.45)*fill*patina;
+   if(kind<2.5){
+     vec2 line=bands((t+vec2(0.,.283))*.5,panelPixel*.5,.008);
+     c=mix(c,frame,max(line.x,line.y));
+     if(kind>1.5){
+       float bars=bands(t*6.58,panelPixel*6.58,.069).x;
+       c=mix(c,vec3(.10,.12,.125)*fill,bars);
+     }
+   }else if(kind<3.5){
+     float ribs=bands(t*19.,panelPixel*19.,.103).y;
+     c*=1.-.32*ribs;
+   }else{
+     c=mix(c,frame,courses(t*6.,panelPixel*6.,.05));
+   }
+ }
  float fog=smoothstep(7.,vFogInfos.z,dist);
  gl_FragColor=vec4(mix(softHighlights(c),haze,clamp(fog+.19*smoothstep(10.,130.,dist),0.,1.)),1.);
 }`;
@@ -112,6 +170,7 @@ export function countySurface(scene: Scene, day: Daylight) {
     scene,
     { vertexSource, fragmentSource },
     {
+      defines: scene.getEngine().getCaps().standardDerivatives ? ["#define COUNTY_DERIVATIVES"] : [],
       attributes: ["position", "normal", "color", "uv"],
       uniforms: ["world", "viewProjection", "cameraPosition"],
     },

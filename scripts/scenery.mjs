@@ -25,6 +25,9 @@ const [
   { buildEndlessTrack },
   { buildRoadside },
   { buildCounty, previewTown },
+  { frontage, variants },
+  { shed },
+  { civic, places },
   { MemoryRoad },
   { RoadClearance },
   { makeRelic, shuffled },
@@ -49,6 +52,9 @@ const [
     "track/streamer",
     "world/endlessProps",
     "world/county/town",
+    "world/county/facades",
+    "world/county/districts",
+    "world/county/places",
     "world/memoryRoad",
     "track/clearance",
     "world/relics/deck",
@@ -340,6 +346,34 @@ function customRoads() {
     }
   console.log("6 drawn routes: closed/open crossings, hairpins, short roads and spawn aprons clear");
 }
+// Printed signs and patterned door/window faces must survive a change of
+// detail at the same position, UV scale and colour, including lit windows.
+function countyPanels() {
+  const panels = (model) => {
+    const mesh = model.mesh(scene, "test.facade", ctx.landscape.road);
+    const uv = mesh.getVerticesData("uv");
+    const xyz = mesh.getVerticesData("position");
+    const rgba = mesh.getVerticesData("color");
+    const result = [];
+    assert.equal(uv.length, mesh.getTotalVertices() * 2);
+    for (let i = 0; i < uv.length / 2; i++) {
+      const u = uv[i * 2],
+        v = uv[i * 2 + 1];
+      if (u === 0 && v === 0) continue;
+      assert.ok(Number.isFinite(u) && Number.isFinite(v));
+      result.push([u, v, ...xyz.slice(i * 3, i * 3 + 3), ...rgba.slice(i * 4, i * 4 + 4)]);
+    }
+    mesh.dispose();
+    assert.ok(result.length > 0 && result.length % 4 === 0);
+    return result;
+  };
+  const check = (build) => assert.deepEqual(panels(build(true)), panels(build(false)));
+  for (let i = 0; i < variants; i++) check((near) => frontage(i, near));
+  for (let i = 0; i < places.length; i++) check((near) => civic(i, near));
+  check(shed);
+  console.log("County signs and window panels match across detail levels");
+}
+
 function countyStreets() {
   ctx.setting = "county";
   const fingerprint = () =>
@@ -482,6 +516,7 @@ try {
   assert.deepEqual(counts(), baseline);
   customRoads();
   stream();
+  countyPanels();
   countyStreets();
   assert.deepEqual(counts(), baseline);
 } finally {

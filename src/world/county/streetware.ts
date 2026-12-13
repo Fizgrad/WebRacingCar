@@ -80,11 +80,11 @@ export function busStop(kind: number) {
   g.box(zinc, 0, 1.8, 0, 0.117, 3.86, 0.116);
   g.box(step, 0, 0.09, 0, 0.39, 0.213, 0.431);
   g.box(jade, 0, 3.286, 0, 1.76, 0.78, 0.144);
-  g.sign(40 + kind, 0, 3.286, -0.079, 1.69, 0.71);
+  g.sign(40 + kind, 0, 3.286, -0.096, 1.69, 0.71);
   g.box(slate, 0, 1.88, 0, 0.821, 1.59, 0.14);
   g.box(cream, 0, 1.88, -0.078, 0.75, 1.49, 0.05);
   for (let j = 0; j < 9; j++) g.box(j % 3 ? slate : red, 0, 1.352 + j * 0.127, -0.112, 0.621, 0.033, 0.019);
-  g.sign(51, 0, 2.444, -0.109, 0.71, 0.219);
+  g.sign(51, 0, 2.444, -0.127, 0.71, 0.219);
   return g;
 }
 export function cycle(cart: boolean) {
