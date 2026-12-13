@@ -21,16 +21,17 @@ export function buildBarrier(scene: Scene, side: number, rows: number[], materia
     const dx = x2 - x, dz = z2 - z;
     const length = Math.max(0.01, Math.hypot(dx, dz));
     const nx = side * dz / length, nz = -side * dx / length;
+    const rise = rows[i+1] - .02, nextRise = rows[n+1] - .02;
     let y = 0.018;
     for (const {h, color, gain} of bands) {
       const tint: Tint = h === 1.245 && i % 120 >= 60 ? [0.885, 0.797, 0.696] : color;
-      g.quad(tint, [x, y, z], [x2, y, z2], [x2, h, z2], [x, h, z], gain * (0.984 + 0.016 * Math.sin(i)));
+      g.quad(tint, [x, y + rise, z], [x2, y + nextRise, z2], [x2, h + nextRise, z2], [x, h + rise, z], gain * (0.984 + 0.016 * Math.sin(i)));
       y = h;
     }
-    g.quad(concrete, [x, y, z], [x2, y, z2], [x2 + nx * 0.26, y, z2 + nz * 0.26], [x + nx * 0.26, y, z + nz * 0.26], 1.28);
+    g.quad(concrete, [x, y + rise, z], [x2, y + nextRise, z2], [x2 + nx * 0.26, y + nextRise, z2 + nz * 0.26], [x + nx * 0.26, y + rise, z + nz * 0.26], 1.28);
     if (i % 30 === 0) {
-      g.beam([0.16, 0.144, 0.174], [x, 0.02, z], [x, y, z], 0.03, 0.03);
-      g.box([1, 0.78, 0.241], x - nx * 0.03, 0.97, z - nz * 0.03, 0.108, 0.076, 0.108);
+      g.beam([0.16, 0.144, 0.174], [x, rise + 0.02, z], [x, y + rise, z], 0.03, 0.03);
+      g.box([1, 0.78, 0.241], x - nx * 0.03, rise + 0.97, z - nz * 0.03, 0.108, 0.076, 0.108);
     }
   }
   return g.mesh(scene, `track.wall.${side}`, material);

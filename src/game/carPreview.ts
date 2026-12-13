@@ -21,7 +21,7 @@ export function createCarPreview(ctx: RenderContext) {
   fill.sky.set(0.75, 0.82, 0.96);
   fill.sun.set(-0.34, 0.88, -0.22).normalize();
   const line = Array.from({ length: 81 }, (_, i) => ({ x: 0, z: i * 4 - 45 }));
-  const { mesh } = buildRibbon(ctx, stage, "menu.tarmac", line, 5.6, false);
+  const { mesh } = buildRibbon(ctx, stage, "menu.tarmac", line, 5.6, false, { flat: true });
   // Streamed verges are normally fixed in world space. Here the entire stage can turn.
   for (const tuft of mesh.getChildMeshes()) tuft.unfreezeWorldMatrix();
   ctx.landscape.aim(0, 0, 0);

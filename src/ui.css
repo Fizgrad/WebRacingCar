@@ -633,7 +633,10 @@ option { color: var(--ivory); background: var(--ink); }
 
 /* The editor is a sheet of tracing paper over the playable ground. */
 #designHint, #designPanel { display: none; }
+[data-mode="design"] #dreamVeil::before,
+[data-mode="design"] #dreamVeil::after { display: none; }
 [data-mode="design"] #dreamVeil {
+  box-shadow: none;
   background-size: 38px 38px;
   background-image:
     linear-gradient(#fffbe631 1px, transparent 1px),

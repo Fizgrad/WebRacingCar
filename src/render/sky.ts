@@ -10,6 +10,7 @@ export function buildSky(ctx: RenderContext) {
   const ranges = buildRanges(ctx.scene, ctx.daylight);
   ranges.mesh.parent = root;
   return {
+    root,
     update(focus: { x: number; z: number }) {
       root.position.x = focus.x;
       root.position.z = focus.z;

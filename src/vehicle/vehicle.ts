@@ -1,3 +1,5 @@
+import { CHASSIS, ROAD, WHEEL_QUERY } from "../physics/scenery";
+import { elevation, localSlope } from "../world/elevation";
 import {
   TransformNode,
   Vector3,
@@ -92,6 +94,7 @@ export function createVehicle(
     .setTranslation(spawn.position.x, spawn.position.y, spawn.position.z)
     .setLinearDamping(spec.linearDamping)
     .setAngularDamping(spec.angularDamping)
+    .setCcdEnabled(true)
     .setCanSleep(false);
   const body = world.createRigidBody(bodyDesc);
   setYaw(body, spawn.yaw);
@@ -100,10 +103,21 @@ export function createVehicle(
   const chassisVolume = half.x * 2 * half.y * 2 * half.z * 2;
   const chassisDensity = spec.mass / chassisVolume;
   const colDesc = rapier.ColliderDesc.cuboid(half.x, half.y, half.z)
+    .setCollisionGroups(CHASSIS)
     .setDensity(chassisDensity)
     .setFriction(0.4)
     .setRestitution(0.03);
   world.createCollider(colDesc, body);
+  // A low beam can clear the bonnet but hit the windshield. This second
+  // shell belongs to the same rigid body and contributes no extra mass.
+  const roof = spec.id === "apex-rs" ? .91 : spec.id === "retro-wedge" ? .79 : .75;
+  const cabin = rapier.ColliderDesc.convexHull(new Float32Array([
+    -.83,.14,-1.62, .83,.14,-1.62, -.83,.14,1.27, .83,.14,1.27,
+    -.61,roof,-.48, .61,roof,-.48, -.61,roof,.27, .61,roof,.27,
+  ]));
+  if (cabin) {
+    world.createCollider(cabin.setCollisionGroups(CHASSIS).setDensity(0).setFriction(.32), body);
+  }
 
   // ── visual ──
   const model = createCarModel(scene, daylight, spec);
@@ -208,7 +222,7 @@ export function createVehicle(
       ray.origin.x = attach.x;
       ray.origin.y = attach.y;
       ray.origin.z = attach.z;
-      const hit = world.castRay(ray, RAY_LENGTH, true, undefined, undefined, undefined, body);
+      const hit = world.castRay(ray, RAY_LENGTH, true, undefined, WHEEL_QUERY, undefined, body);
 
       let suspensionForce = 0;
       let springLen = spec.suspensionRest;
@@ -221,16 +235,21 @@ export function createVehicle(
         wheel.compression = compression / spec.suspensionTravel;
 
         pointVelocityToRef(t, attach, linvel, angvel, tmpWv);
-        compressionRate = -tmpWv.y;
+        // Differentiate the gap to the road, not altitude. Climbing at
+        // constant ride height must not pull the suspension down.
+        // Use the continuous slope across triangle seams, not the face
+        // normal that jumps once per 1–5 metres at high speeds.
+        const [dx, dz] = hit.collider.collisionGroups() === ROAD ? localSlope(attach.x, attach.z, 0) : [0, 0];
+        compressionRate = tmpWv.x * dx + tmpWv.z * dz - tmpWv.y;
 
         const springForce = spec.suspensionStiffness * compression;
-        const nearRest = compression < 0.003 && Math.abs(tmpWv.y) < 0.08;
+        const nearRest = compression < 0.003 && Math.abs(compressionRate) < 0.08;
         const dampFactor = nearRest ? 0.2 : 1.0;
         const dampForce = compression > 0 ? spec.suspensionDamping * compressionRate * dampFactor : 0;
         suspensionForce = Math.max(0, springForce + dampForce);
         if (suspensionForce > 30000) suspensionForce = 30000;
 
-        applyForceAt(body, { x: 0, y: suspensionForce, z: 0 }, attach);
+        applyForceAt(body, { x: -dx * suspensionForce, y: suspensionForce, z: -dz * suspensionForce }, attach);
       } else {
         wheel.compression = 0;
       }
@@ -309,8 +328,12 @@ export function createVehicle(
     if (!root.rotationQuaternion) root.rotationQuaternion = new Quaternion();
     root.rotationQuaternion.copyFrom(tmpQ);
 
-    shadow.position.set(t.x, .078, t.z);
+    shadow.position.set(t.x, elevation(t.x, t.z) + (v.meadowWheels === 15 ? .026 : .087), t.z);
     shadow.rotation.y = Math.atan2(2 * (r.w*r.y + r.x*r.z), 1 - 2 * (r.y*r.y + r.x*r.x));
+
+    const [riseX, riseZ] = localSlope(t.x, t.z, shadow.rotation.y);
+    shadow.rotation.z = Math.atan(riseX);
+    shadow.rotation.x = -Math.atan(riseZ);
 
     for (const wheel of wheels) {
       const attach = localToWorld(t, tmpQ, wheel.cfg.localPos, tmpV);

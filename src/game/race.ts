@@ -1,3 +1,4 @@
+import { elevation } from "../world/elevation";
 import {
   Color3,
   Mesh,
@@ -150,7 +151,7 @@ export class RaceTimer {
     const x = a.x + (b.x - a.x) * k;
     const z = a.z + (b.z - a.z) * k;
     const yaw = lerpAngle(a.yaw, b.yaw, k);
-    this.ghost.position.set(x, 0.55, z);
+    this.ghost.position.set(x, elevation(x, z) + 0.55, z);
     this.ghost.rotation.y = yaw;
     this.ghost.isVisible = true;
   }

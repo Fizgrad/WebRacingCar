@@ -1,3 +1,8 @@
+import { shuffled } from "./relics/deck";
+import type { PhysicsWorld } from "../physics/world";
+import { SceneryBodies } from "../physics/scenery";
+import type { RoadClearance } from "../track/clearance";
+import { settleSite, solidMesh } from "./site";
 import { Props, brass, blush, oak, tau } from "./props";
 import { doorway, hangingLights, roomFragment, stairway } from "./fragments";
 import { noonDoor, otherSide } from "./noonDoor";
@@ -17,7 +22,7 @@ import { exterior } from "../render/exterior";
 import { soilSurface } from "../render/landscape";
 import type { RenderContext } from "../render/scene";
 import { buildCorridor, buildSauropod, buildWatcher } from "./landmarks";
-import { MeshBuilder, Scene, ShaderMaterial, TransformNode, Vector3 } from "../babylon";
+import { Mesh, MeshBuilder, Scene, ShaderMaterial, TransformNode, Vector3 } from "../babylon";
 import type { Vec2 } from "../track/spline";
 
 type EncounterKind =
@@ -43,11 +48,20 @@ interface PathSample {
   yaw: number;
 }
 
+interface ReservedSite {
+  distanceAlong: number;
+  ordinal: number;
+  kind: EncounterKind;
+  side: -1 | 1;
+  position: PathSample;
+  vignette: Vector3;
+}
+
 interface Encounter {
   ordinal: number;
   kind: EncounterKind;
   root: TransformNode;
-  visual: TransformNode;
+  bodies: SceneryBodies;
   position: { x: number; z: number };
   soundOrigin: Vector3;
   vignette: Vector3;
@@ -96,7 +110,7 @@ function voiceAt(kind: EncounterKind): MemorySound["voice"] {
 export interface MemoryRoadOptions {
   seed: number;
   streaming: boolean;
-  closed?: boolean;
+  clearance: RoadClearance;
 }
 
 const ENCOUNTER_KINDS: ReadonlyArray<EncounterKind> = [
@@ -156,8 +170,7 @@ const ENCOUNTER_INTRUSIONS: Readonly<Record<EncounterKind, string>> = {
 /**
  * Track-bound dream encounters. Unlike the decorative horizon dreamscape,
  * these landmarks stay in world space so the player can approach, pass
- * through, and leave them behind. All road changes are visual-only meshes;
- * Rapier geometry is deliberately untouched.
+ * through, and leave them behind. Paint and light are visual only.
  */
 export class MemoryRoad {
   private readonly scene: Scene;
@@ -165,9 +178,11 @@ export class MemoryRoad {
   private readonly root: TransformNode;
   private readonly materials: MemoryMaterials;
   private readonly streaming: boolean;
-  private readonly closed: boolean;
+  private readonly clearance: RoadClearance;
   private readonly random: () => number;
+  private readonly nextKind: () => EncounterKind;
   private readonly encounters: Encounter[] = [];
+  private readonly reserved: ReservedSite[] = [];
   private centerline: ReadonlyArray<Vec2> = [];
   private cumulative: number[] = [];
   private nextEventDistance: number;
@@ -175,12 +190,13 @@ export class MemoryRoad {
   private fallbackSpawned = false;
   private closestIndex = 0;
 
-  constructor(ctx: RenderContext, options: MemoryRoadOptions) {
+  constructor(ctx: RenderContext, private readonly phys: PhysicsWorld, options: MemoryRoadOptions) {
     this.scene = ctx.scene;
     this.asphalt = ctx.landscape.road;
     this.streaming = options.streaming;
-    this.closed = options.closed ?? false;
+    this.clearance = options.clearance;
     this.random = mulberry32(options.seed >>> 0);
+    this.nextKind = shuffled(ENCOUNTER_KINDS, mulberry32(options.seed ^ 0x36148b));
     this.nextEventDistance = 185 + this.random() * 55;
     this.root = new TransformNode("memoryRoad.root", ctx.scene);
     this.materials = createMaterials(ctx);
@@ -189,10 +205,14 @@ export class MemoryRoad {
   setCenterline(points: ReadonlyArray<Vec2>): void {
     if (points.length < 2) return;
     if (this.centerline === points && this.cumulative.length === points.length) return;
+    if (points !== this.centerline || this.cumulative.length > points.length) this.cumulative = [0];
     this.centerline = points;
-    this.cumulative = cumulativeDistances(points);
+    this.clearance.setCenterline(points);
+    for (let i = this.cumulative.length; i < points.length; i++) {
+      this.cumulative[i] = this.cumulative[i-1] + Math.hypot(points[i].x - points[i-1].x, points[i].z - points[i-1].z);
+    }
     const total = this.cumulative[this.cumulative.length - 1] ?? 0;
-    const endMargin = this.closed ? 95 : 70;
+    const endMargin = this.clearance.closed ? 95 : 70;
 
     while (this.nextEventDistance <= total - endMargin) {
       this.addEncounter(this.nextEventDistance);
@@ -209,6 +229,11 @@ export class MemoryRoad {
 
   update(carPosition: { x: number; z: number }, elapsedSeconds: number, allowTextEvents = true): MemoryRoadState {
     const progress = this.progressAt(carPosition);
+    // A long chunk may reserve several sites. Build each on approach, far
+    // outside visibility, independently of the road mesh that reserved it.
+    while (this.reserved.length && this.reserved[0].distanceAlong <= progress + 760) {
+      this.buildSite(this.reserved.shift()!);
+    }
     let intensity = 0;
     let caption: string | null = null;
     let intrusion: string | null = null;
@@ -247,9 +272,13 @@ export class MemoryRoad {
       // every prop individually. Triggers and progress continue to update.
       const visible = distance < this.scene.fogEnd + 70;
       if (encounter.root.isEnabled() !== visible) encounter.root.setEnabled(visible);
-      if (visible) animateEncounter(encounter, elapsedSeconds);
+      if (visible) {
+        animateEncounter(encounter, elapsedSeconds);
+        if (distance < 100) encounter.bodies.update();
+      }
 
       if (this.streaming && encounter.distanceAlong < progress - 470) {
+        encounter.bodies.dispose();
         encounter.root.dispose(false, false);
         this.encounters.splice(i, 1);
       }
@@ -261,11 +290,10 @@ export class MemoryRoad {
   /** Keep roadside vegetation clear of both the landmark and its vignette
    * across the road, including roots and the footprint of wide canopies. */
   blocksScenery(x: number, z: number, padding: number): boolean {
-    return this.encounters.some(
-      ({ position, vignette }) =>
+    const overlaps = ({position, vignette}: Pick<Encounter,"position"|"vignette">) =>
         (x - position.x) ** 2 + (z - position.z) ** 2 < (42 + padding) ** 2 ||
-        (x - vignette.x) ** 2 + (z - vignette.z) ** 2 < (10 + padding) ** 2,
-    );
+        (x - vignette.x) ** 2 + (z - vignette.z) ** 2 < (10 + padding) ** 2;
+    return this.reserved.some(overlaps) || this.encounters.some(overlaps);
   }
 
   reset(): void {
@@ -277,9 +305,10 @@ export class MemoryRoad {
   }
 
   dispose(): void {
+    for (const encounter of this.encounters) encounter.bodies.dispose();
     this.root.dispose(false, false);
     for (const material of Object.values(this.materials)) material.dispose();
-    this.encounters.length = 0;
+    this.encounters.length = this.reserved.length = 0;
   }
 
   private addEncounter(distanceAlong: number): void {
@@ -287,8 +316,17 @@ export class MemoryRoad {
     if (!sample) return;
 
     const ordinal = this.nextOrdinal++;
-    const kind = ENCOUNTER_KINDS[ordinal % ENCOUNTER_KINDS.length];
+    const kind = this.nextKind();
     const side: -1 | 1 = this.random() < 0.5 ? -1 : 1;
+    const v = vignettePosition(ordinal, side);
+    const c = Math.cos(sample.yaw), s = Math.sin(sample.yaw);
+    const vignette = new Vector3(sample.x + v.x*c + v.z*s,0,sample.z - v.x*s + v.z*c);
+    const site = { distanceAlong, ordinal, kind, side, position: sample, vignette } satisfies ReservedSite;
+    if (this.streaming) this.reserved.push(site);
+    else this.buildSite(site);
+  }
+
+  private buildSite({distanceAlong, ordinal, kind, side, position: sample, vignette}: ReservedSite) {
     const root = new TransformNode(`memory.${kind}.${ordinal}`, this.scene);
     root.position.set(sample.x, 0, sample.z);
     root.rotation.y = sample.yaw;
@@ -311,16 +349,29 @@ export class MemoryRoad {
       anomaly.rotation.y = mark.yaw - sample.yaw;
     }
 
+    const moving = settleSite(root, motions);
+    const bodies = new SceneryBodies(this.phys);
+    for (const mesh of root.getChildMeshes()) {
+      if (!(mesh instanceof Mesh) || !mesh.isVisible || mesh.name.startsWith("memory.roadError.")) continue;
+      const material = mesh.material;
+      if (material !== this.materials.scenery && material !== this.materials.corridor && material !== this.materials.glass) continue;
+      if (!solidMesh(mesh, bodies, this.clearance, moving(mesh))) {
+        bodies.dispose();
+        root.dispose(false, false);
+        return;
+      }
+    }
+
     this.encounters.push({
       ordinal,
       kind,
       root,
-      visual,
+      bodies,
       position: { x: sample.x, z: sample.z },
       soundOrigin: Vector3.TransformCoordinates(
         new Vector3(kind === "portal" ? 0 : side * 19, 0, 0), root.computeWorldMatrix(true),
       ),
-      vignette: Vector3.TransformCoordinates(vignettePosition(ordinal, side), root.computeWorldMatrix(true)),
+      vignette,
       distanceAlong,
       message: ENCOUNTER_MESSAGES[kind],
       intrusion: ENCOUNTER_INTRUSIONS[kind],
@@ -868,12 +919,12 @@ function buildPortal(
   materials: MemoryMaterials,
   ordinal: number,
 ): MotionPart[] {
-  doorway(parent, materials.scenery, 9, 8.6, false, materials.portal);
+  doorway(parent, materials.scenery, 17, 10.6, false, materials.portal);
   const echo = new TransformNode(`memory.portal.${ordinal}.echo`, scene);
   echo.position.z = 18;
-  echo.scaling.setAll(0.58);
+  echo.scaling.set(1,.84,1);
   echo.parent = parent;
-  doorway(echo, materials.scenery, 9, 8.6);
+  doorway(echo, materials.scenery, 16.6, 10.6);
   return [{ node: echo, baseY: 0.48, amplitude: 0.25, speed: 0.42, phase: ordinal }];
 }
 
@@ -963,10 +1014,6 @@ function animateEncounter(encounter: Encounter, elapsedSeconds: number): void {
     }
   }
 
-  if (encounter.kind === "portal") {
-    const pulse = 1 + Math.sin(elapsedSeconds * 0.7 + encounter.ordinal) * 0.008;
-    encounter.visual.scaling.set(pulse, 1 / pulse, pulse);
-  }
 }
 
 function createMaterials({ scene, daylight }: RenderContext): MemoryMaterials {
@@ -982,15 +1029,6 @@ function createMaterials({ scene, daylight }: RenderContext): MemoryMaterials {
     contact: contactMaterial(scene, daylight),
     glass,
   };
-}
-
-function cumulativeDistances(points: ReadonlyArray<Vec2>): number[] {
-  const cumulative = new Array<number>(points.length);
-  cumulative[0] = 0;
-  for (let i = 1; i < points.length; i++) {
-    cumulative[i] = cumulative[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
-  }
-  return cumulative;
 }
 
 function samplePath(

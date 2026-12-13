@@ -1,3 +1,4 @@
+import { elevation } from "../world/elevation";
 import { Mesh, ShaderMaterial, VertexData } from "../babylon";
 import type { RenderContext } from "../render/scene";
 import type { Vec2 } from "../track/spline";
@@ -68,9 +69,10 @@ export class TireEffects {
           const w = 0.152 / d;
           const u = vz * w, v = -vx * w;
           const idx = this.mark * 2 + k;
+          const lastY = elevation(previous.x, previous.z) + .082, y = elevation(x, z) + .082;
           this.positions.set([
-            previous.x - u, 0.072, previous.z - v, previous.x + u, 0.072, previous.z + v,
-            x + u, 0.072, z + v, x - u, 0.072, z - v,
+            previous.x - u, lastY, previous.z - v, previous.x + u, lastY, previous.z + v,
+            x + u, y, z + v, x - u, y, z - v,
           ], idx * 12);
           this.stamp(idx, strength, 0);
         }
@@ -78,7 +80,7 @@ export class TireEffects {
       if (grass || slip > .55) {
         emitting = true;
         const idx = (TRAIL_PAIRS + this.puff) * 2 + k;
-        for (let i = 0; i < 4; i++) this.positions.set([x, 0.306, z], idx * 12 + i * 3);
+        for (let i = 0; i < 4; i++) this.positions.set([x, elevation(x,z) + 0.306, z], idx * 12 + i * 3);
         this.stamp(idx, strength, side * (grass ? 2 : 1));
       }
       this.last[k] = marking ? { x, z } : undefined;

@@ -1,3 +1,5 @@
+import type { PhysicsWorld } from "../physics/world";
+import { CAMERA_QUERY } from "../physics/scenery";
 import { FreeCamera, Scene, Vector3, Quaternion } from "../babylon";
 
 /** Follow yaw only. Suspension, cornering and memory events never roll the horizon. */
@@ -6,7 +8,14 @@ export class FollowCamera {
   private yaw = 0;
   private initialized = false;
 
-  constructor(scene: Scene) {
+  private readonly probe;
+  private readonly orientation = Quaternion.Identity();
+  private readonly anchor = new Vector3();
+  private readonly boom = new Vector3();
+  private reach = 1;
+
+  constructor(scene: Scene, private readonly phys: PhysicsWorld) {
+    this.probe = new phys.rapier.Ball(.27);
     this.camera = new FreeCamera("chase", new Vector3(0, 5, -10), scene);
     this.camera.fov = 0.86;
     this.camera.minZ = 0.1;
@@ -17,6 +26,7 @@ export class FollowCamera {
   /** Snap on the next update, for respawns and switching tracks. */
   reset(): void {
     this.initialized = false;
+    this.reach = 1;
     this.camera.rotation.z = 0;
   }
 
@@ -51,11 +61,16 @@ export class FollowCamera {
       const angle = pitch + Math.atan((1 - 2 * margin) * Math.tan(this.camera.fov / 2));
       height = Math.min(height, (distance - 2.3) * Math.tan(angle) - 0.48);
     }
-    this.camera.position.set(
-      position.x - Math.sin(this.yaw) * distance,
-      position.y + height,
-      position.z - Math.cos(this.yaw) * distance,
+    // Sweep a near-plane sized volume, not just the centre pixel. Retract
+    // immediately on contact, then ease back out after clearing the wall.
+    this.anchor.set(position.x, position.y + 1.02, position.z);
+    this.boom.set(-Math.sin(this.yaw) * distance, height - 1.02, -Math.cos(this.yaw) * distance);
+    const hit = this.phys.world.castShape(
+      this.anchor, this.orientation, this.boom, this.probe, .07, 1, true, undefined, CAMERA_QUERY,
     );
+    const limit = hit ? Math.max(0, hit.time_of_impact) : 1;
+    this.reach = Math.min(limit, 1 - (1 - this.reach) * Math.exp(-5 * dt));
+    this.boom.scaleAndAddToRef(this.reach, this.camera.position.copyFrom(this.anchor));
     // Assign the angles directly. setTarget nudges the camera when looking
     // exactly along X and can perturb the pitch as the heading crosses 90°.
     this.camera.rotation.set(pitch, this.yaw, 0);

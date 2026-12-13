@@ -1,3 +1,4 @@
+import { elevationGLSL } from "./elevation";
 import { Mesh, Scene, ShaderMaterial, TransformNode, VertexData } from "../babylon";
 import type { Daylight } from "../render/daylight";
 
@@ -10,6 +11,7 @@ export function contactMaterial(scene: Scene, light: Daylight): ShaderMaterial {
     {
       vertexSource: `
       precision highp float;
+      ${elevationGLSL}
       attribute vec3 position;
       attribute vec4 color;
       uniform mat4 world, viewProjection;
@@ -18,7 +20,7 @@ export function contactMaterial(scene: Scene, light: Daylight): ShaderMaterial {
       void main() {
         vec3 p = (world * vec4(position,1.)).xyz;
         p.xz -= sunDir.xz*position.y*clamp(.28/sunDir.y,.9,1.58);
-        p.y = .035;
+        p.y = elevation(p.xz) + .035;
         alpha = color.a * .63 * (1.-smoothstep(120.,292.,length(cameraPosition-p)));
         gl_Position = viewProjection * vec4(p,1.);
       }`,

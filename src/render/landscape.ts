@@ -1,3 +1,4 @@
+import { elevationGLSL } from "../world/elevation";
 import { Scene, ShaderMaterial } from "../babylon";
 import { cloudGLSL, Daylight, daylightGLSL, moonGLSL, groundMistGLSL } from "./daylight";
 
@@ -5,13 +6,23 @@ const vertexSource = `
 precision highp float;
 attribute vec3 position;
 attribute vec2 uv;
+#ifdef MEADOW
+  ${elevationGLSL}
+  uniform float rolling;
+  uniform mat4 viewProjection;
+#endif
 uniform mat4 world, worldViewProjection;
 varying vec3 worldPos;
 varying vec2 road;
 void main() {
   road = uv;
   worldPos = (world * vec4(position, 1.)).xyz;
-  gl_Position = worldViewProjection * vec4(position, 1.);
+  #ifdef MEADOW
+    worldPos.y += rolling * elevation(worldPos.xz);
+    gl_Position = viewProjection * vec4(worldPos, 1.);
+  #else
+    gl_Position = worldViewProjection * vec4(position, 1.);
+  #endif
 }
 `;
 
@@ -107,8 +118,9 @@ export function soilSurface(scene: Scene, light: Daylight) {
         vec2 p = worldPos.xz;
         vec4 grit = texture2D(noiseMap,p*.24);
         vec4 silt = texture2D(noiseMap,p*.137);
-        float d = worldPos.y + .158*(silt.b-.5) + .053*(grit.r-.5);
-        float edge = smoothstep(.017,.135,d) * smoothstep(.0,.025,worldPos.y);
+        float h = worldPos.y - elevation(worldPos.xz);
+        float d = h + .158*(silt.b-.5) + .053*(grit.r-.5);
+        float edge = smoothstep(.017,.135,d) * smoothstep(.0,.025,h);
         vec3 dirt = soil * (.46+.37*grit.r+.46*silt.g) * (.39+.69*skyColor);
         vec3 surface = mix(field(p),dirt,edge);
         gl_FragColor = vec4(aerial(surface,length(cameraPosition-worldPos)),1.);
@@ -200,8 +212,9 @@ export function createLandscape(scene: Scene, light: Daylight) {
   const pose = [0, 0, 0, 0];
   function surface(name: string, fragmentSource: string): ShaderMaterial {
     const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
+      defines: fragmentSource === groundSource ? ["#define MEADOW"] : [],
       attributes: ["position", "uv"],
-      uniforms: ["world", "worldViewProjection", "cameraPosition"],
+      uniforms: ["world", "worldViewProjection", "viewProjection", "cameraPosition"],
     });
     light.bind(mat);
     mat.setArray4("carPose", pose);
@@ -212,6 +225,7 @@ export function createLandscape(scene: Scene, light: Daylight) {
   }
   const ground = surface("landscape.meadow", groundSource);
   ground.zOffset = 4;
+  ground.setFloat("rolling", 0);
   const road = surface("landscape.asphalt", roadSource);
   road.backFaceCulling = false;
   road.zOffset = -1;

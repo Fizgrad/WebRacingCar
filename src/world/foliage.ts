@@ -147,13 +147,13 @@ export function grassPatch(scene: Scene, mat: ShaderMaterial) {
     [0.27, 0.367, 0.19], [0.555, 0.51, 0.214],
   ];
   const mobile = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
-  for (let i = 0; i < (mobile ? 102 : 176); i++) {
+  for (let i = 0; i < (mobile ? 128 : 227); i++) {
     const x = rng() ** 1.36 * 2.83;
     const z = 10.8 * (rng() - 0.5);
-    const sway = 0.065 * Math.sin(z * 1.5 + x);
+    const sway = 0.093 * Math.sin(z * 1.5 + x);
     const color = colors[Math.floor(rng() * colors.length)];
     const cluster = .812 + .175*Math.cos(2.18*z+x) + .18*Math.cos(3.18*x-z);
-    const h = (.114 + .318*rng()) * Math.min(1.19,.64+x) * cluster;
+    const h = (.119 + .361*rng()) * Math.min(1.19,.64+x) * cluster;
     const stalks = 6;
     for (let j = 0; j < stalks; j++) {
       const px = x + rng() * 0.38, pz = z + rng() * 0.46;

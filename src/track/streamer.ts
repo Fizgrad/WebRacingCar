@@ -1,3 +1,5 @@
+import { RoadClearance } from "./clearance";
+import { ROAD } from "../physics/scenery";
 /**
  * Streams an infinite track into the scene chunk by chunk.
  *
@@ -61,6 +63,7 @@ export interface EndlessTrack {
   centerline: ReadonlyArray<Vec2>;
   /** Areas that procedural scenery must leave empty. */
   sceneryExclusions: ReadonlyArray<SceneryExclusion>;
+  clearance: RoadClearance;
   /** Call every frame with the car position. */
   update(carPos: { x: number; z: number }): void;
   dispose(): void;
@@ -74,6 +77,7 @@ export function buildEndlessTrack(
   const { scene } = ctx;
   const { world, rapier } = phys;
 
+  const clearance = new RoadClearance(ROAD_WIDTH/2);
   const generator = new EndlessTrackGenerator(seed, { startZ: -START_ROAD_BACK });
   const root = new TransformNode("endless.root", scene);
 
@@ -110,6 +114,7 @@ export function buildEndlessTrack(
   };
   const startArea = buildEndlessStartArea(
     ctx,
+    phys,
     root,
     {
       x: startC.x + t0.x * START_GATE_DISTANCE,
@@ -229,7 +234,7 @@ export function buildEndlessTrack(
     root.dispose(false, true);
   }
 
-  return { spawn, centerline: fullCenterline, sceneryExclusions, update, dispose };
+  return { spawn, centerline: fullCenterline, sceneryExclusions, clearance, update, dispose };
 }
 
 // ── chunk construction ────────────────────────────────────────────────────
@@ -244,13 +249,13 @@ function buildChunk(
   span: RibbonSpan,
 ): Chunk {
   const { mesh, roadPos, roadIdx } = buildRibbon(
-    ctx, parent, `endless.road.${index}`, centerline, ROAD_WIDTH / 2, false, span,
+    ctx, parent, `endless.road.${index}`, centerline, ROAD_WIDTH / 2, false, { span },
   );
 
   // Physics: trimesh of the road surface only.
   const vertices = new Float32Array(roadPos);
   const indices = new Uint32Array(roadIdx);
-  const trimeshDesc = rapier.ColliderDesc.trimesh(vertices, indices).setFriction(1.1);
+  const trimeshDesc = rapier.ColliderDesc.trimesh(vertices, indices).setCollisionGroups(ROAD).setFriction(1.1);
   const body = world.createRigidBody(rapier.RigidBodyDesc.fixed());
   const collider = world.createCollider(trimeshDesc, body);
 

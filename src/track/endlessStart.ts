@@ -1,3 +1,5 @@
+import { SceneryBodies } from "../physics/scenery";
+import type { PhysicsWorld } from "../physics/world";
 import { ShaderMaterial, TransformNode } from "../babylon";
 import { exterior } from "../render/exterior";
 import type { RenderContext } from "../render/scene";
@@ -13,11 +15,11 @@ export interface EndlessStartArea {
 /**
  * Build a minimalist rally start gantry and grid.
  *
- * Everything is visual-only: the posts sit outside the road and no colliders
- * are created, so the starting area can never trap the vehicle.
+ * Only the uprights and wire fencing are solid, never the grid paint.
  */
 export function buildEndlessStartArea(
   ctx: RenderContext,
+  phys: PhysicsWorld,
   parent: TransformNode,
   center: { x: number; z: number },
   yaw: number,
@@ -28,6 +30,12 @@ export function buildEndlessStartArea(
   root.rotation.y = yaw;
   root.parent = parent;
 
+  const bodies = new SceneryBodies(phys);
+  const forwardX = Math.sin(yaw);
+  const forwardZ = Math.cos(yaw);
+  function post(x: number, z: number, w: number, h: number, d: number) {
+    bodies.box(center.x + x * forwardZ + z * forwardX, h / 2, center.z - x * forwardX + z * forwardZ, w, h, d, yaw);
+  }
   const frame = new SceneryMesh();
   const shadow = new SceneryMesh();
   const steel: Tint = [0.31, 0.33, 0.39];
@@ -41,6 +49,8 @@ export function buildEndlessStartArea(
   // cross-bracing, leaving the road and the horizon unobstructed.
   for (const s of [-1, 1]) {
     const x = 5.12 * s;
+    post(x, 0, .8, 5.4, 1.04);
+    post(x, 0, 1.04, .31, 1.75);
     frame.box(concrete, x, 0.155, 0, 1.04, 0.31, 1.75);
     frame.box(steel, x, 0.335, 0, 0.89, 0.053, 1.27);
     for (const z of [-0.42, 0.42]) {
@@ -90,6 +100,7 @@ export function buildEndlessStartArea(
     const offset = s > 0 ? 7.81 : 10.25;
     const fenceX = offset * s;
     const spacing = 3.87;
+    post(fenceX, spacing * 5.5, .175, 1.24, spacing * 17 + .15);
     for (let j = 0; j <= 17; j++) {
       const z = (j - 3) * spacing;
       const h = 1.26 + 0.051 * Math.cos(4.57 * j + s);
@@ -139,8 +150,6 @@ export function buildEndlessStartArea(
 
   // Shift the clearing slightly forward so the spawn, gantry and first
   // acceleration zone all remain free of generated props.
-  const forwardX = Math.sin(yaw);
-  const forwardZ = Math.cos(yaw);
   const sceneryExclusion: SceneryExclusion = {
     x: center.x + forwardX * 16,
     z: center.z + forwardZ * 16,
@@ -150,6 +159,7 @@ export function buildEndlessStartArea(
   return {
     sceneryExclusion,
     dispose(): void {
+      bodies.dispose();
       root.dispose(false, false);
       frameMat.dispose();
       shadowMat.dispose();

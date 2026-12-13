@@ -1,3 +1,4 @@
+import type { RoadClearance } from "./track/clearance";
 import { Quaternion } from "./babylon";
 import { createRenderContext } from "./render/scene";
 import { DrivingResolution } from "./render/resolution";
@@ -5,12 +6,11 @@ import { buildSky } from "./render/sky";
 import { MemoryAtmosphere } from "./render/memoryAtmosphere";
 import { createPhysicsWorld } from "./physics/world";
 import {
-  buildGround,
   buildPlayerTrack,
   buildPresetTrack,
   type BuiltTrack,
-  type Ground,
 } from "./track/builder";
+import { buildGround } from "./track/ground";
 import { buildEndlessTrack, type EndlessTrack } from "./track/streamer";
 import { TrackDesigner } from "./track/designer";
 import { createVehicle, type Vehicle } from "./vehicle/vehicle";
@@ -59,10 +59,10 @@ const phys = await createPhysicsWorld();
 const dreamSky = buildSky(ctx);
 const dreamscape = buildDreamscape(ctx);
 const memoryAtmosphere = new MemoryAtmosphere(ctx.scene);
-const ground: Ground = buildGround(ctx, phys);
+const ground = buildGround(ctx, phys);
 
 const input = new Input();
-const followCam = new FollowCamera(ctx.scene);
+const followCam = new FollowCamera(ctx.scene, phys);
 const designer = new TrackDesigner(ctx.scene, ctx.engine, canvas);
 const minimap = new Minimap(appRoot);
 const updateHud = createHud(appRoot);
@@ -205,6 +205,8 @@ function resetDreamJourney(): void {
   memoryMood = 0;
   memoryAtmosphere.reset();
   appRoot!.style.setProperty("--memory-haze-opacity", "0");
+  dreamCaption?.classList.remove("visible", "changing");
+  if (dreamCaption) dreamCaption.textContent = "";
   intrusiveCaption?.classList.remove("visible");
   if (intrusiveCaption) intrusiveCaption.textContent = "";
   sound.stop();
@@ -233,10 +235,10 @@ function installMemoryRoad(
   points: ReadonlyArray<{ x: number; z: number }>,
   seed: number,
   streaming: boolean,
-  closed = false,
+  clearance: RoadClearance,
 ): void {
   disposeMemoryRoad();
-  memoryRoad = new MemoryRoad(ctx, { seed, streaming, closed });
+  memoryRoad = new MemoryRoad(ctx, phys, { seed, streaming, clearance });
   memoryRoad.setCenterline(points);
 }
 
@@ -262,11 +264,12 @@ function showMenu(): void {
   if (raceTimer) { raceTimer.dispose(); raceTimer = null; }
   tireEffects.clear();
   designer.deactivate();
-  ground.follow({ x: 0, z: 0 });
+  ground.showroom();
+  ctx.scene.fogEnabled = true;
+  dreamSky.root.setEnabled(true);
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
   minimap.hide();
-  dreamCaption?.classList.remove("visible");
   resetDreamJourney();
   setMobileDrivingControlsVisible(false);
   dreamscape.root.setEnabled(true);
@@ -293,6 +296,9 @@ function enterDesignMode(): void {
   if (roadside) { roadside.dispose(); roadside = null; }
   if (raceTimer) { raceTimer.dispose(); raceTimer = null; }
   tireEffects.clear();
+  ground.hide();
+  ctx.scene.fogEnabled = false;
+  dreamSky.root.setEnabled(false);
   designer.clear();
   designer.activate();
   dreamscape.root.setEnabled(false);
@@ -300,8 +306,8 @@ function enterDesignMode(): void {
   designPanel?.classList.add("visible");
   updateDesignStats();
   minimap.hide();
-  dreamCaption?.classList.remove("visible");
   resetDreamJourney();
+  ctx.scene.clearColor.set(.155, .215, .24, 1);
   setMobileDrivingControlsVisible(false);
 }
 
@@ -314,14 +320,17 @@ function landmarkNearby(x: number, z: number, padding: number): boolean {
 function startDrive(built: BuiltTrack): void {
   endlessSeed = null;
   track = built;
+  ctx.scene.fogEnabled = true;
+  dreamSky.root.setEnabled(true);
+  ground.follow(built.spawn.position);
   dreamscape.root.setEnabled(true);
-  const seed = memorySeedForPath(built.centerline);
-  installMemoryRoad(built.centerline, seed, false, built.closed);
+  const seed = memorySeedForPath(built.centerline) ^ (Math.random() * 0xffffffff);
+  installMemoryRoad(built.centerline, seed, false, built.clearance);
   vehicle = createVehicle(ctx, phys, built.spawn, selectedCar);
-  roadside = buildRoadside(ctx, {
+  roadside = buildRoadside(ctx, phys, {
     seed,
     exclusions: [{ x: built.spawn.position.x, z: built.spawn.position.z, radius: 14 }],
-    closed: built.closed,
+    clearance: built.clearance,
     occupied: landmarkNearby,
   });
   roadside.setCenterline(built.centerline);
@@ -394,11 +403,12 @@ function createEndlessWorld(seed: number): {
   props: Roadside;
 } {
   const stream = buildEndlessTrack(ctx, phys, seed);
+  ground.follow(stream.spawn.position);
   const spawn2d = { x: stream.spawn.position.x, z: stream.spawn.position.z };
   stream.update(spawn2d);
-  installMemoryRoad(stream.centerline, seed ^ 0x6d2b79f5, true);
-  const props = buildRoadside(ctx, {
-    seed, exclusions: stream.sceneryExclusions, streaming: true, occupied: landmarkNearby,
+  installMemoryRoad(stream.centerline, seed ^ 0x6d2b79f5, true, stream.clearance);
+  const props = buildRoadside(ctx, phys, {
+    seed, clearance: stream.clearance, exclusions: stream.sceneryExclusions, streaming: true, occupied: landmarkNearby,
   });
   props.setCenterline(stream.centerline);
   props.update(spawn2d);
@@ -536,6 +546,8 @@ ctx.engine.runRenderLoop(() => {
     drivingResolution.sample(elapsed);
     if (input.consumeReset()) {
       if (track) {
+        ground.follow(track.spawn.position);
+        roadside?.update(track.spawn.position);
         vehicle.reset(track.spawn.position, track.spawn.yaw);
         memoryRoad?.reset();
         resetDreamJourney();
@@ -636,8 +648,6 @@ ctx.engine.runRenderLoop(() => {
     memoryMood = mode === "menu" ? 2 : 0;
   }
 
-  if (vehicle) ctx.daylight.chaseTarget.copyFrom(vehicle.root.position);
-  else ctx.daylight.chaseTarget.set(0, 0, 0);
   const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
   ctx.daylight.update(memoryMood, elapsedSeconds);
   dreamSky.update(ambienceFocus);

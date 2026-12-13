@@ -1,3 +1,4 @@
+import { elevationGLSL } from "./elevation";
 import { DirectionalLight, MeshBuilder, Scene, ShaderMaterial, Vector3 } from "../babylon";
 
 /** One instanced ground projection for the trees, rocks and cottages. Its
@@ -7,6 +8,7 @@ export function groundShade(scene: Scene) {
   const material = new ShaderMaterial("verge.shade", scene, {
     vertexSource: `
       precision highp float;
+      ${elevationGLSL}
       attribute vec3 position;
       #ifdef INSTANCES
         attribute vec4 world0, world1, world2, world3;
@@ -31,7 +33,8 @@ export function groundShade(scene: Scene) {
         vec2 offset = axis * (position.z+.53) * reach + across * length(model[0].xyz) * position.x;
         local = position.xz;
         fade = 1. - smoothstep(85.,260.,length(cameraPosition-origin));
-        gl_Position = viewProjection * vec4(origin.x+offset.x,.073,origin.z+offset.y,1.);
+        vec2 p = origin.xz + offset;
+        gl_Position = viewProjection * vec4(p.x,elevation(p)+.031,p.y,1.);
       }`,
     fragmentSource: `
       precision highp float;
@@ -49,7 +52,7 @@ export function groundShade(scene: Scene) {
   else material.setVector3("lightDirection", new Vector3(-0.42, -0.22, -1));
   material.backFaceCulling = false;
   material.zOffset = -1;
-  const mesh = MeshBuilder.CreateGround("shade.proto", { width: 2.2, height: 2 }, scene);
+  const mesh = MeshBuilder.CreateGround("shade.proto", { width: 2.2, height: 2, subdivisions: 4 }, scene);
   mesh.material = material;
   mesh.isVisible = false;
   mesh.isPickable = false;

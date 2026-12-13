@@ -1,3 +1,4 @@
+import { elevationGLSL } from "../world/elevation";
 import { Color3, RawTexture, ShaderMaterial, Vector3 } from "../babylon";
 import { sampleMemoryChapter, setColor3 } from "./memoryAtmosphere";
 
@@ -5,7 +6,6 @@ import { sampleMemoryChapter, setColor3 } from "./memoryAtmosphere";
  * colors so a change of chapter is reflected in the windows on that frame. */
 export class Daylight {
   readonly sun = new Vector3();
-  readonly chaseTarget = new Vector3();
   readonly light = new Color3();
   readonly sky = new Color3();
   readonly haze = new Color3();
@@ -34,7 +34,6 @@ export class Daylight {
   }
 
   bind(material: ShaderMaterial): void {
-    material.setVector3("chaseTarget", this.chaseTarget);
     material.setVector3("sunDir", this.sun);
     material.setColor3("sunColor", this.light);
     material.setColor3("skyColor", this.sky);
@@ -93,28 +92,14 @@ float moonReflection(vec3 dir) {
  * sheets facing the camera.
  * Keep the stopping distance clear and let distant ridges take over. */
 export const groundMistGLSL = `
+${elevationGLSL}
 float groundMist(vec3 p, float d) {
   vec2 uv = p.xz * vec2(.0021,.0041) + wind.xy*1.67;
   vec4 air = texture2D(noiseMap,uv);
   float density = smoothstep(.34,.681,.72*air.b+.28*air.g);
-  float height = 1.-smoothstep(.0,1.33+3.9*density,p.y);
+  float height = 1.-smoothstep(.0,1.33+3.9*density,p.y-elevation(p.xz));
   float band = smoothstep(24.,119.,d) * (1.-smoothstep(162.,331.,d));
   float hour = 1.-smoothstep(.37,.765,skyColor.g);
   return height * band * (.031+density*(.188+.23*hour));
-}
-`;
-
-/** Only non-colliding objects crossing the line of sight to the car. Clip in
- * the opaque material instead of moving the camera or sorting transparency. */
-export const chaseGLSL = `
-uniform vec3 chaseTarget;
-bool blocksCar(vec3 pos, vec3 eye) {
-  if (chaseTarget.y <= 0. || pos.y < .20) return false;
-  vec3 boom = chaseTarget - eye;
-  float t = dot(pos.xz-eye.xz,boom.xz)/max(.01,dot(boom.xz,boom.xz));
-  if (t < 0. || t > 1.17) return false;
-  vec3 offset = pos-eye-t*boom;
-  vec2 gap = abs(vec2(length(offset.xz),offset.y));
-  return gap.x < 1.66 + .62*t && gap.y < 2.;
 }
 `;

@@ -1,34 +1,26 @@
+import { OBSTACLE, ROAD, SceneryBodies } from "../physics/scenery";
+import { RoadClearance } from "./clearance";
+import { elevation } from "../world/elevation";
 import { buildBarrier } from "./barrier";
 import { exterior } from "../render/exterior";
 import { SceneryMesh } from "../world/sceneryMesh";
 import { buildRibbon } from "./ribbon";
 import {
-  MeshBuilder,
   TransformNode,
   Vector3,
 } from "../babylon";
 import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import {
-  adaptiveSmooth,
-  catmullRom,
-  catmullRomClosed,
-  dedupe,
-  laplacianSmooth,
-  resampleByArcLength,
-  resampleClosedByArcLength,
-  roundSharpCorners,
-  roundSharpCornersClosed,
-  tangentAt,
-  type Vec2,
-} from "./spline";
+import { tangentAt, type Vec2 } from "./spline";
+import { DEFAULT_ROAD_WIDTH, planCourse } from "./course";
 
 export interface BuiltTrack {
   /** Where the car should spawn. */
   spawn: { position: Vector3; yaw: number };
   /** Smoothed centerline samples (post Catmull-Rom + resample). */
   centerline: ReadonlyArray<Vec2>;
+  clearance: RoadClearance;
   /** Root node grouping all visuals so we can dispose them on rebuild. */
   root: TransformNode;
   /** Collider handle so we can free it on rebuild. */
@@ -38,21 +30,6 @@ export interface BuiltTrack {
   /** Free meshes + physics. */
   dispose(): void;
 }
-
-const DEFAULT_ROAD_WIDTH = 8; // meters
-const SAMPLES_PER_SEGMENT = 16;
-/** Distance between accepted drawn points. Must be on the order of the road
- *  half-width so a hand-scribbled cluster of points doesn't create a chain
- *  of micro-corners that no fillet large enough to clear the road ribbon
- *  can fit between. */
-const MIN_INPUT_STEP = 5.0;
-const RESAMPLE_STEP = 0.5; // meters along the smoothed spline
-/** Corner radius is derived from each road's width so the offset ribbon on
- *  the inside of a curve never crosses the centerline. */
-const SHARP_ANGLE_DEG = 8; // anything that turns more than this is rounded
-const ARC_SAMPLES = 12;
-const SMOOTH_LAMBDA = 0.4;
-const SMOOTH_ITERS = 6;
 
 /**
  * Build a drivable track from a polyline drawn by the player.
@@ -71,47 +48,10 @@ export function buildPlayerTrack(
   drawn: ReadonlyArray<Vec2>,
   opts?: { walls?: boolean; closed?: boolean; roadWidth?: number },
 ): BuiltTrack | null {
-  if (drawn.length < 2) return null;
-
   const roadWidth = Math.max(5, opts?.roadWidth ?? DEFAULT_ROAD_WIDTH);
-  const minCornerRadius = roadWidth * 1.25;
-
-  const source = opts?.closed && distance2(drawn[0], drawn[drawn.length - 1]) < 1e-6
-    ? drawn.slice(0, -1)
-    : drawn;
-  if (source.length < 2) return null;
-
-  // 1. Clean input.
-  const cleaned = dedupe(source, MIN_INPUT_STEP);
   const closed = !!opts?.closed;
-  if (cleaned.length < (closed ? 3 : 2)) return null;
-
-  // 2. Before corner-rounding: adaptive edge-length-weighted smoothing that
-  //    pulls high-curvature regions toward their neighbors more aggressively.
-  //    This mirrors the user's requirement of "曲率高的地方平滑一下".
-  const adaptiveSmoothed = closed ? cleaned : adaptiveSmooth(cleaned, 0.4, 8);
-  const rounded = closed
-    ? roundSharpCornersClosed(adaptiveSmoothed, minCornerRadius, SHARP_ANGLE_DEG, ARC_SAMPLES)
-    : roundSharpCorners(adaptiveSmoothed, minCornerRadius, SHARP_ANGLE_DEG, ARC_SAMPLES);
-
-  // 3. Smooth via Catmull-Rom, then uniform resample.
-  // Adapt the resample step to total path length: very long tracks (presets
-  // like a 5 km straight) would otherwise blow up to 10 000+ samples and
-  // dominate raycast / minimap cost. Cap centerline at ~1500 samples.
-  const smoothed = closed
-    ? catmullRomClosed(rounded, SAMPLES_PER_SEGMENT)
-    : catmullRom(rounded, SAMPLES_PER_SEGMENT);
-  const totalLen = polylineLength(smoothed, closed);
-  const step = Math.max(RESAMPLE_STEP, totalLen / 1500);
-  const resampled = closed
-    ? resampleClosedByArcLength(smoothed, step)
-    : resampleByArcLength(smoothed, step);
-  if (resampled.length < 2) return null;
-
-  // 4. Final low-pass: a few Laplacian passes wipe out residual jitter from
-  //    the hand-drawn path while leaving large-scale shape intact. Open
-  //    endpoints are pinned; a closed loop is smoothed cyclically at its seam.
-  const centerline = laplacianSmooth(resampled, SMOOTH_LAMBDA, SMOOTH_ITERS, closed);
+  const centerline = planCourse(drawn, closed, roadWidth);
+  if (!centerline) return null;
 
   const { scene } = ctx;
   const { world, rapier } = phys;
@@ -119,14 +59,17 @@ export function buildPlayerTrack(
   const root = new TransformNode("track.root", scene);
 
   const half = roadWidth / 2;
+  const clearance = new RoadClearance(half, closed, true);
+  clearance.setCenterline(centerline);
+  const props = new SceneryBodies(phys);
   const n = centerline.length;
   const segmentCount = closed ? n : n - 1;
   const fixtures = exterior(scene, ctx.daylight, "track.fixtures");
-  const { roadPos, roadIdx } = buildRibbon(ctx, root, "track.road", centerline, half, closed);
+  const { roadPos, roadIdx } = buildRibbon(ctx, root, "track.road", centerline, half, closed, { clearance });
 
   const vertices = new Float32Array(roadPos);
   const indices = new Uint32Array(roadIdx);
-  const trimeshDesc = rapier.ColliderDesc.trimesh(vertices, indices).setFriction(1.1);
+  const trimeshDesc = rapier.ColliderDesc.trimesh(vertices, indices).setCollisionGroups(ROAD).setFriction(1.1);
   const body = world.createRigidBody(rapier.RigidBodyDesc.fixed());
   const collider = world.createCollider(trimeshDesc, body);
 
@@ -149,8 +92,9 @@ export function buildPlayerTrack(
         const nz = -t.x * side;
         const ex = c.x + nx * wallOffset;
         const ez = c.z + nz * wallOffset;
-        wPos.push(ex, 0.02, ez);
-        wPos.push(ex, wallHeight, ez);
+        const h = elevation(ex, ez);
+        wPos.push(ex, h + 0.02, ez);
+        wPos.push(ex, h + wallHeight, ez);
       }
       for (let i = 0; i < segmentCount; i++) {
         const ni = (i + 1) % n;
@@ -161,7 +105,7 @@ export function buildPlayerTrack(
 
       const verts = new Float32Array(wPos);
       const indsW = new Uint32Array(wIdx);
-      const wallDesc = rapier.ColliderDesc.trimesh(verts, indsW)
+      const wallDesc = rapier.ColliderDesc.trimesh(verts, indsW).setCollisionGroups(OBSTACLE)
         .setFriction(0.4)
         .setRestitution(0.05);
       const wallBody = world.createRigidBody(rapier.RigidBodyDesc.fixed());
@@ -175,30 +119,43 @@ export function buildPlayerTrack(
   const startC = centerline[0];
   const startT = tangentAt(centerline, 0, closed);
   const markers = new SceneryMesh();
+  const yaw = Math.atan2(startT.x, startT.z);
+  let hasMarker = false;
   for (const side of [-1, 1]) {
-    const x = side * (half + .342);
-    markers.box([.18,.175,.21],x,.88,0,.159,1.76,.169);
-    markers.box([.51,.465,.48],x,.188,0,.52,.376,.56);
-    markers.box([.957,.312,.246],x,1.78,0,.372,.913,.096);
+    const x = side * (half + .84);
+    const u = startC.x + startT.z * x, v = startC.z - startT.x * x;
+    if (!clearance.allows(u, v, .39, .12)) continue;
+    hasMarker = true;
+    const h = elevation(u,v);
+    props.box(u, h + 1.11, v, .184, 2.22, .17, yaw);
+    props.box(u, h + .188, v, .52, .376, .56, yaw);
+    markers.box([.18,.175,.21],x,h+.88,0,.159,1.76,.169);
+    markers.box([.51,.465,.48],x,h+.188,0,.52,.376,.56);
+    markers.box([.957,.312,.246],x,h+1.78,0,.372,.913,.096);
     for (let i = 0; i < 3; i++) {
-      markers.box([.968,.855,.669],x,1.519+i*.259,-.056,.373,.093,.024);
+      markers.box([.968,.855,.669],x,h+1.519+i*.259,-.056,.373,.093,.024);
     }
   }
-  const startMarkers = markers.mesh(scene, "track.markers", fixtures);
-  startMarkers.position.set(startC.x,0,startC.z);
-  startMarkers.parent = root;
-  startMarkers.rotation.y = Math.atan2(startT.x,startT.z);
+  if (hasMarker) {
+    const startMarkers = markers.mesh(scene, "track.markers", fixtures);
+    startMarkers.position.set(startC.x, 0, startC.z);
+    startMarkers.parent = root;
+    startMarkers.rotation.y = yaw;
+  }
 
-  const yaw = Math.atan2(startT.x, startT.z);
   const spawnPos = new Vector3(startC.x - startT.x * 2.0, 0.52, startC.z - startT.z * 2.0);
+
+  spawnPos.y += elevation(spawnPos.x, spawnPos.z);
 
   return {
     spawn: { position: spawnPos, yaw },
     centerline,
+    clearance,
     root,
     colliderHandle: collider.handle,
     closed,
     dispose() {
+      props.dispose();
       root.dispose(false, false);
       world.removeCollider(collider, false);
       world.removeRigidBody(body);
@@ -207,56 +164,6 @@ export function buildPlayerTrack(
         world.removeRigidBody(w.body);
       }
       fixtures.dispose();
-    },
-  };
-}
-
-/**
- * Build the static ground (visual + physics) and return a controller that
- * the main loop can call each frame to recenter the ground tile under the
- * car. From the car's perspective the ground appears infinite — visually
- * the same green plane is reused, and the physics collider follows so the
- * car always has solid ground to drive on, no matter how far it travels.
- */
-export interface Ground {
-  /** Recenter the ground under the car. Snap to a grid to avoid jitter. */
-  follow(carPos: { x: number; z: number }): void;
-  dispose(): void;
-}
-
-export function buildGround(ctx: RenderContext, phys: PhysicsWorld): Ground {
-  const { scene, landscape } = ctx;
-  const { world, rapier } = phys;
-
-  const ground = MeshBuilder.CreateGround("ground", { width: 1500, height: 1500, subdivisions: 1 }, scene);
-  ground.material = landscape.ground;
-  ground.position.y = 0;
-
-  const groundBody = world.createRigidBody(rapier.RigidBodyDesc.fixed().setUserData("meadow"));
-  const groundCollider = rapier.ColliderDesc.cuboid(1000, 0.5, 1000)
-    .setTranslation(0, -0.5, 0)
-    .setFriction(1.0);
-  const collider = world.createCollider(groundCollider, groundBody);
-
-  // Snap follow to a 50 m grid: the visual plane and the collider both move
-  // in 50 m chunks, so the player never sees the edge of the world but we
-  // also never accumulate floating-point drift.
-  const SNAP = 50;
-
-  return {
-    follow(carPos): void {
-      const sx = Math.round(carPos.x / SNAP) * SNAP;
-      const sz = Math.round(carPos.z / SNAP) * SNAP;
-      if (ground.position.x === sx && ground.position.z === sz) return;
-      ground.position.x = sx;
-      ground.position.z = sz;
-      // Move the static collider too. setTranslation on a fixed body is fine.
-      groundBody.setTranslation({ x: sx, y: 0, z: sz }, false);
-    },
-    dispose(): void {
-      world.removeCollider(collider, false);
-      world.removeRigidBody(groundBody);
-      ground.dispose();
     },
   };
 }
@@ -329,26 +236,4 @@ export function buildPresetTrack(
     closed: preset.closed,
     roadWidth: preset.roadWidth,
   });
-}
-
-function distance2(a: Vec2, b: Vec2): number {
-  const dx = a.x - b.x;
-  const dz = a.z - b.z;
-  return dx * dx + dz * dz;
-}
-
-function polylineLength(points: ReadonlyArray<Vec2>, closed = false): number {
-  let total = 0;
-  for (let i = 1; i < points.length; i++) {
-    const dx = points[i].x - points[i - 1].x;
-    const dz = points[i].z - points[i - 1].z;
-    total += Math.hypot(dx, dz);
-  }
-  if (closed && points.length > 1) {
-    total += Math.hypot(
-      points[0].x - points[points.length - 1].x,
-      points[0].z - points[points.length - 1].z,
-    );
-  }
-  return total;
 }

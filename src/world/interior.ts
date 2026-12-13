@@ -1,4 +1,5 @@
-import { chaseGLSL, type Daylight } from "../render/daylight";
+import { elevationGLSL } from "./elevation";
+import { type Daylight } from "../render/daylight";
 import { Scene, ShaderMaterial } from "../babylon";
 
 /** Local-space lighting for the open hallway. Repeat the two rows of
@@ -7,6 +8,7 @@ export function corridorMaterial(scene: Scene, light: Daylight) {
   const mat = new ShaderMaterial("memory.hall", scene, {
     vertexSource: `
       precision highp float;
+      ${elevationGLSL}
       attribute vec3 position, normal;
       attribute vec4 color;
       uniform mat4 worldViewProjection, world;
@@ -17,11 +19,11 @@ export function corridorMaterial(scene: Scene, light: Daylight) {
         up = abs(normal);
         rgb = color.rgb;
         worldPos = (world*vec4(position,1.)).xyz;
+        p.y -= elevation(worldPos.xz);
         gl_Position = worldViewProjection * vec4(position,1.);
       }`,
     fragmentSource: `
       precision highp float;
-      ${chaseGLSL}
       uniform vec3 cameraPosition;
       uniform vec4 vFogInfos;
       uniform vec3 vFogColor, skyColor, sunColor;
@@ -29,7 +31,6 @@ export function corridorMaterial(scene: Scene, light: Daylight) {
       varying vec3 p, rgb, up;
       varying vec3 worldPos;
       void main() {
-        if (blocksCar(worldPos,cameraPosition)) discard;
         float depth = distance(cameraPosition,worldPos);
         float x = min(abs(p.x+4.64),abs(p.x-1.57));
         float z = abs(mod(p.z+2.49,4.98)-2.49);

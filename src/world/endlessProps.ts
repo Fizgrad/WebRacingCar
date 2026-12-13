@@ -1,3 +1,10 @@
+import { makeRelic, shuffled } from "./relics/deck";
+import { relics } from "./relics/catalog";
+import type { PhysicsWorld } from "../physics/world";
+import { SceneryBodies } from "../physics/scenery";
+import type { RoadClearance } from "../track/clearance";
+import { elevation, localSlope } from "./elevation";
+import { solidMesh } from "./site";
 import { InstancedMesh, Mesh, TransformNode } from "../babylon";
 import type { RenderContext } from "../render/scene";
 import { exterior } from "../render/exterior";
@@ -28,7 +35,7 @@ export interface Roadside {
 
 interface RoadsideOptions {
   seed: number;
-  closed?: boolean;
+  clearance: RoadClearance;
   streaming?: boolean;
   exclusions?: readonly SceneryExclusion[];
   occupied?: (x: number, z: number, padding: number) => boolean;
@@ -47,9 +54,10 @@ interface Strip {
 
 /** Deterministic 12 m strips, shared by the presets, drawn paths and the
  * endless streamer. Reclaim each strip including its light projections. */
-export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roadside {
+export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: RoadsideOptions): Roadside {
   const { scene, daylight } = ctx;
-  const { seed, closed = false, streaming = false, exclusions = [], occupied } = options;
+  const { seed, clearance, streaming = false, exclusions = [], occupied } = options;
+  const { closed } = clearance;
   const root = new TransformNode("roadside.root", scene);
   const terrain = terrainMaterials(scene, daylight);
   const solid = exterior(scene, daylight, "country.siding");
@@ -66,7 +74,10 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
     ...terminus(scene, plaster),
   };
   for (const m of Object.values(proto)) m.parent = root;
-  const stamps = new Map<number, InstancedMesh[]>();
+  const collection = new Map<string, Mesh>();
+  const decorative = new Set<Mesh>([ctx.grass, proto.water, proto.reeds, proto.flowers, proto.shadow]);
+  const nextRelic = shuffled(relics, mulberry32(seed ^ 0x341fe5d9));
+  const stamps = new Map<number, { meshes: InstancedMesh[]; bodies: SceneryBodies }>();
   const sites = new Map<number, InstancedMesh>();
   const clocks = new Map<number, InstancedMesh>();
   let second = -1;
@@ -81,7 +92,10 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
 
   function setCenterline(newLine: ReadonlyArray<Vec2>): void {
     if (newLine !== line || newLine.length < cumLen.length) {
-      for (const items of stamps.values()) for (const m of items) m.dispose();
+      for (const {meshes, bodies} of stamps.values()) {
+        bodies.dispose();
+        for (const mesh of meshes) mesh.dispose();
+      }
       stamps.clear();
       sites.clear();
       clocks.clear();
@@ -90,6 +104,7 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
       lastX = Infinity;
     }
     line = newLine;
+    clearance.setCenterline(line);
     for (let i = Math.max(1, cumLen.length); i < line.length; i++) {
       const dx = line[i].x - line[i - 1].x;
       const dz = line[i].z - line[i - 1].z;
@@ -134,14 +149,7 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
 
   function clear(x: number, z: number, padding: number): boolean {
     if (occupied?.(x, z, padding) || isInsideAnySceneryExclusion(x, z, exclusions, padding)) return false;
-    const margin = padding + 8.5;
-    const start = streaming ? lowerBoundZ(z - margin) : 0;
-    for (let i = start; i < line.length; i++) {
-      const dz = line[i].z - z;
-      if (streaming && dz > margin) break;
-      if (dz * dz + (line[i].x - x) ** 2 < margin * margin) return false;
-    }
-    return true;
+    return clearance.allows(x, z, padding, closed ? 2.6 : 1.8);
   }
 
   function plan(idx: number, pt: Anchor): Strip {
@@ -173,6 +181,35 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
         add(proto.flowers, x, z, extent, .73 + field()*.58, extent, field()*5);
       }
     }
+    // Each short stretch gets one opportunity, jittered across the verge.
+    // Try the other side before giving up at a hairpin. Reserve a circle
+    // big enough for any rotation and scale the actual mesh to fit inside.
+    const site = mulberry32(seed ^ Math.imul(Math.floor(idx / 3), 0x41fd237));
+    if (idx % 3 === (site() < .5 ? 1 : 2)) {
+      const side = site() < .5 ? 1 : -1;
+      const radius = 3.6 + site() * 2.9;
+      const along = (site() - .5) * 9;
+      const distance = 7.55 + radius + site() * 5.4;
+      for (const d of [side, -side]) {
+        const [x, z] = offset(d * distance, along);
+        if (!reserve(x, z, radius)) continue;
+        const item = nextRelic();
+        let mesh = collection.get(item.id);
+        if (!mesh) {
+          mesh = makeRelic(item, root, plaster);
+          collection.set(item.id, mesh);
+          if (item.intangible) decorative.add(mesh);
+        }
+        const { minimum: lo, maximum: hi } = mesh.getBoundingInfo().boundingBox;
+        const footprint = Math.hypot(Math.max(-lo.x,hi.x),Math.max(-lo.z,hi.z));
+        const scale = Math.min(radius / footprint, (5.7 + site()*5.8) / hi.y);
+        const yaw = heading + d * (.67 + site() * .65);
+        add(mesh, x, z, scale, scale, scale, yaw);
+        add(proto.shadow, x, z, footprint * scale * .74, 1, hi.y * scale * .73, 0);
+        break;
+      }
+    }
+
     // Claim the whole apartment site before trees, including the strip
     // beneath the power line. Offset along the tangent, never across a bend.
     // Mark the approach before filling neighbouring strips. Low meadow
@@ -198,9 +235,7 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
           footprints.push({ x: u, z: v, radius: 13 });
         }
         const yaw = heading + side * .69;
-        const face = -5.417;
         add(proto.platform, x, z, 1, 1, 1, yaw);
-        add(proto.hand, x + face * Math.sin(yaw), z + face * Math.cos(yaw), 1, 1, 1, yaw, 12.3);
         add(proto.shadow, x, z, 15, 1, 10, 0);
         meadow(side, 16);
       }
@@ -215,7 +250,7 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
           if (big && idx === (side > 0 ? 3 : 4)) continue;
           const radius = big ? 2.4 : .88;
           const [x, z] = offset(side * (big ? 16 + field() * 8 : 11.6 + field() * 3.7), field() * 9 - 4.5);
-          if (occupied?.(x, z, radius) || isInsideAnySceneryExclusion(x, z, footprints, radius)) continue;
+          if (!clearance.allows(x, z, radius) || occupied?.(x, z, radius) || isInsideAnySceneryExclusion(x, z, footprints, radius)) continue;
           const size = (big ? 1.18 : .88) * (.66 + field() * .75);
           const kind = big ? (side > 0 ? proto.pine : proto.tree) : proto.shrub;
           const h = big ? size * 1.19 : size;
@@ -235,7 +270,7 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
         for (const side of [-1, 1]) {
           if (bend && side * turn > 0) continue;
           const [x, z] = offset(side * 4.79);
-          if (occupied?.(x, z, .6) || isInsideAnySceneryExclusion(x, z, exclusions, .6)) continue;
+          if (!clearance.allows(x, z, .14, .37) || occupied?.(x, z, .6) || isInsideAnySceneryExclusion(x, z, exclusions, .6)) continue;
           add(proto.guide, x, z, 1, 1, 1, heading);
           add(proto.shadow, x, z, .116, 1, 1.12, 0);
         }
@@ -243,9 +278,9 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
     }
     for (const side of [-1, 1]) {
       const cluster = 0.5 + 0.5 * Math.sin(idx * 0.197 + side * 3.72 + seed % 13);
-      const n = Math.floor((sparse ? 1.8 : 3.3) * cluster + rng() * 1.71);
+      const n = Math.floor((sparse ? 2.55 : 4.75) * cluster + rng() * 2.02);
       for (let i = 0; i < n; i++) {
-        const lat = side * (10.5 + rng() * 37);
+        const lat = side * (9.6 + rng() * 43);
         const along = (rng() - 0.5) * STAMP_SPACING;
         const [x, z] = offset(lat, along);
         const kind = rng();
@@ -272,9 +307,16 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
       // Separate bands for ground cover, farm equipment and the water's
       // edge. A second generator keeps this independent of tree placement.
       const detail = mulberry32(seed ^ Math.imul(idx, 86743) ^ side);
-      if (detail() < 0.65) {
-        const [x, z] = offset(side * (9.5 + detail() * 2));
-        if (reserve(x, z, 1.98)) add(proto.flowers, x, z, 1, 1, 1, heading);
+      // Don't leave a sterile ring around a landmark. Only low ground
+      // cover gets to share the clearing, and never the carriageway.
+      for (let k = 0; k < (sparse ? 2 : 4); k++) {
+        const [x,z] = offset(side * (clearance.halfWidth + 3.69 + detail() * (k ? 9 : 3)), detail()*11 - 5.5);
+        const size = .69 + detail()*.94;
+        if (!clearance.allows(x,z,2.33*size,.27)) continue;
+        if (k % 2) add(proto.flowers, x, z, size, .7 + detail()*.6, size, heading + detail());
+        else if (streaming || clearance.allows(x,z,Math.hypot(size * 3.35,5.38),.25)) {
+          add(ctx.grass, x, z, size, 1.19 + detail()*.68, .88, heading + (side < 0 ? Math.PI : 0));
+        }
       }
       if (idx % 3 === (side === 1 ? 2 : 1)) {
         const [x, z] = offset(side * (16 + detail() * 18));
@@ -316,21 +358,39 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
   function spawnStamp(idx: number, pt: Anchor) {
     const strip = layout.get(idx) ?? plan(idx, pt);
     layout.set(idx, strip);
+    const bodies = new SceneryBodies(phys);
     const meshes = strip.placements.map(([source, x, z, w, h, d, yaw, y = 0, roll = 0]) => {
       const inst = source.createInstance("roadside." + source.name + "." + idx);
       inst.parent = root;
-      inst.position.set(x, y, z);
+      const ground = elevation(x,z);
+      inst.position.set(x, y + ground, z);
       inst.scaling.set(w, h, d);
       inst.rotation.y = yaw;
       inst.rotation.z = roll;
+      if (!y && source !== proto.shadow && source !== proto.tree && source !== proto.pine) {
+        const [dx, dz] = localSlope(x, z, yaw);
+        inst.rotation.x = -Math.atan(dz);
+        inst.rotation.z = Math.atan(dx);
+      }
       if (source === proto.block || source === proto.platform) sites.set(idx, inst);
-      if (source === proto.hand) {
-        inst.rotation.z = -second * Math.PI / 30;
-        clocks.set(idx, inst);
-      } else inst.freezeWorldMatrix();
+      inst.freezeWorldMatrix();
+      if (source === proto.platform) {
+        // Inherit the platform's slope and lifetime: never detach the pin.
+        const hand = proto.hand.createInstance("roadside.clock." + idx);
+        hand.parent = inst;
+        hand.position.set(0, 12.3, -5.417);
+        hand.rotation.z = -second * Math.PI / 30;
+        clocks.set(idx, hand);
+      }
+      if (source === proto.pine || source === proto.tree || source === proto.shrub) {
+        const radius = source === proto.pine ? .12 : source === proto.tree ? .19 : .56;
+        bodies.trunk(x, ground, z, w * radius, h * (source === proto.shrub ? .95 : 4.2));
+      } else if (!decorative.has(source) && !y) {
+        solidMesh(inst, bodies);
+      }
       return inst;
     });
-    stamps.set(idx, meshes);
+    stamps.set(idx, {meshes, bodies});
   }
 
   let lastX = Infinity, lastZ = Infinity;
@@ -345,10 +405,11 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
     lastZ = car.z;
     // Arc distance alone would cull scenery across a hairpin or oval.
     const dist2 = (pt: Vec2) => (pt.x - car.x) ** 2 + (pt.z - car.z) ** 2;
-    for (const [idx, items] of stamps) {
+    for (const [idx, {meshes, bodies}] of stamps) {
       const pt = pointAtArc(idx * STAMP_SPACING);
       if (pt && dist2(pt) <= KEEP_RADIUS ** 2) continue;
-      for (const m of items) m.dispose();
+      bodies.dispose();
+      for (const m of meshes) m.dispose();
       stamps.delete(idx);
       clocks.delete(idx);
       sites.delete(idx);
@@ -383,12 +444,14 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
   }
 
   function dispose(): void {
+    for (const stamp of stamps.values()) stamp.bodies.dispose();
     stamps.clear();
     clocks.clear();
     sites.clear();
     layout.clear();
     // The noise tile belongs to the render context, not any one track.
     root.dispose(false, false);
+    collection.clear();
     terrain.leaf.dispose();
     terrain.water.dispose();
     solid.dispose();

@@ -84,16 +84,19 @@ export class DriverControls {
 
     const fast = clamp((speed - 9) / 36, 0, 1);
     const returning = input.steer === 0 || input.steer * this.steer < 0;
-    const rate = returning ? 12 : 8.2 - fast * 3.6;
+    // Turn in promptly through medium-speed corners. Retain a softer centre
+    // at motorway speeds so a tap doesn't turn into a lane change.
+    const rate = returning ? 15 : 11.4 - fast * 5.1;
     this.steer = approach(this.steer, input.steer, rate, dt);
-    const curved = this.steer * (0.72 + 0.28 * Math.abs(this.steer));
+    const curved = this.steer * (1 - (0.13 + fast * 0.17) * (1 - Math.abs(this.steer)));
 
     const wheelbase = car.wheelLocalPos.frontZ + car.wheelLocalPos.rearZ;
-    const accel = 9.81 * car.tireLatMaxMuRear * (0.95 - 0.29 * this.brake);
-    const radius = Math.hypot(wheelbase / Math.tan(car.maxSteer), (speed * speed) / accel);
+    const corner = Math.min(1, speed / 10) * (1 - Math.max(this.slide, this.brake));
+    const accel = 9.81 * car.tireLatMaxMuRear * (0.99 + 0.17 * corner - 0.29 * this.brake);
+    const radius = Math.hypot(wheelbase / Math.tan(car.maxSteer + 0.085), (speed * speed) / accel);
     const turn = Math.atan(wheelbase / radius);
     const bite = Math.min(1, (speed * speed) / 205);
-    const lock = turn + bite * (0.023 + 0.075 * this.slide);
+    const lock = turn + bite * (0.023 + corner * 0.018 + 0.075 * this.slide);
     this.angle = steeringAngleForInput(curved, lock);
     this.targetYaw = -curved * (forwardSpeed / radius + Math.sign(forwardSpeed) * this.slide * bite * 0.48);
   }

@@ -77,6 +77,16 @@ function check(car) {
   assert.ok(vehicle.speedKmh() < 0.1 && body.linvel().z >= 0);
   assert.ok(body.translation().z > 1 && body.translation().z < 6);
 
+  // A sustained corner should bite under power, without making a brief
+  // high-speed correction (checked below) as strong as a lane change.
+  start(100);
+  const turnSlip = run(hz, { ...gas, steer: 1 });
+  const offset = -body.translation().x;
+  assert.ok(offset > 4.25 && offset < 6.5 && turnSlip < 9, car.label + " powered turn");
+  start(100);
+  run(hz, { ...gas, steer: -1 });
+  assert.ok(Math.abs(body.translation().x - offset) < 0.05);
+
   start(200);
   run(7, { ...gas, steer: 1 });
   run(hz, gas);
@@ -117,6 +127,7 @@ function check(car) {
     car: car.label,
     "0–100 (s)": (ticks / hz).toFixed(2),
     "100–0 (m)": distance.toFixed(2),
+    "1s turn (m)": offset.toFixed(2),
     "braking slip (°)": corner.toFixed(1),
     "drift (°)": drift.toFixed(1),
   });

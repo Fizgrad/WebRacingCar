@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import { chaseGLSL, Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
+import { Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
@@ -35,7 +35,7 @@ void main() {
     float bend = sin(gust) + .31*sin(gust*2.23+worldPos.x);
     worldPos.xz += vec2(.123,.057)*bend*max(0.,position.y);
     float fade = smoothstep(39.,76.,length(cameraPosition-worldPos.xyz));
-    worldPos.y = mix(worldPos.y,-.047,fade);
+    worldPos.y = mix(worldPos.y,model[3].y-.079,fade);
   #endif
   p = worldPos.xyz;
   gl_Position = viewProjection*worldPos;
@@ -59,9 +59,7 @@ vec3 aerial(vec3 color) {
 `;
 
 const canopySource = `${shared}
-${chaseGLSL}
 void main() {
-  if (blocksCar(p,cameraPosition)) discard;
   vec2 uv = p.xz*vec2(.097,.132)+p.y*vec2(.032,.107);
   vec4 small = texture2D(noiseMap,uv);
   vec4 broad = texture2D(noiseMap,uv*.22);
@@ -69,7 +67,7 @@ void main() {
   float leaves = smoothstep(-.025,.013,rgb.g-rgb.r) * near;
   vec4 sprays = texture2D(noiseMap,uv*3.67+.029*small.gb);
   float holes = .31*small.b + .32*sprays.g + .21*sprays.b + .16*sprays.r;
-  if (holes < .397*leaves) discard;
+  if (holes < .374*smoothstep(-.025,.013,rgb.g-rgb.r)) discard;
   vec3 view = normalize(cameraPosition-p);
   vec3 normal = normalize(n+vec3(.0001)+(sprays.gba-.44)*leaves*.57);
   if (dot(normal,view)<0.) normal=-normal;
@@ -78,11 +76,11 @@ void main() {
   float corona = smoothstep(.43,.724,broad.g+.42*(small.g-.5));
   float wrap = smoothstep(-.34,.79,dot(normal,sunDir));
   float back = pow(max(0.,dot(-view,sunDir)),3.);
-  float ao = .61 + .39*smoothstep(-.035,.71,p.y);
+  float ao = .61 + .39*smoothstep(-.035,.71,local.y);
   flecks *= 1.+leaves*(.94*(holes-.45)+.15*(sprays.r-.5));
   vec3 ambient = skyColor*vec3(.673,.734,.714)*(.847+.26*normal.y);
   vec3 direct = sunColor*(.105+.69*wrap+.41*back)*smoothstep(.17,.642,dapple);
-  vec3 transmitted = sunColor*corona*back*smoothstep(.2,3.55,p.y)*.295;
+  vec3 transmitted = sunColor*corona*back*smoothstep(.2,3.55,local.y)*.295;
   vec3 c = rgb*(ambient+direct+transmitted)*flecks*ao;
   gl_FragColor = vec4(aerial(c),1.);
 }

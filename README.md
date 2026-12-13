@@ -8,6 +8,9 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 - A moon low behind the clouds, drifting ground fog and a door into a different time of day
 - Floating tenements, railway platforms with backwards clocks, stone circles and giant roadside figures
 - Track-bound memory encounters: portals, empty pools, playgrounds, repeated houses, and bus stops
+- [110 additional roadside scenes](docs/relics.md), shuffled without replacement; reset keeps the current layout
+- Rolling roads and meadows share their height profile with the tyres, props and shadows
+- Solid scenery with open passages and a chase camera that retracts at obstructions
 - Four slowly shifting atmosphere chapters with event-triggered dream captions
 - Clear driving instruments and readable story captions, without timed glitches or full-screen corruption
 - Live sunset car selection, a compact radio and a lap display for closed courses
@@ -60,6 +63,7 @@ npm run dev        # start Vite dev server
 npm run typecheck  # TypeScript check only
 npm run lint       # ESLint over src/**/*.ts
 npm run test:handling # deterministic Rapier tests for all three cars, without a browser
+npm run test:scenery # catalogue, impacts, camera, road clearance, streaming and cleanup
 npm run build      # typecheck + production build
 npm run preview    # serve production build
 ```
@@ -114,6 +118,8 @@ Choose **绘制记忆 / Track Editor** to open the top-down keypoint editor.
 - Use the curve smoothness slider to move between straighter connections and smoother arc-like bends.
 - Use the mouse wheel to zoom. The panel shows the point count and estimated route length. Closed loops need at least three points.
 - Click **开始驾驶** or press `Enter` when the route is ready.
+
+The fog-free grid previews the 8 m road without spawning obstacles. Scenery is added only after you accept a valid route. Each placement is checked against the whole road, including intersections, the start apron and the seam of a closed loop.
 
 The final path is still processed by the track builder: high-curvature regions are smoothed, unsafe corners are rounded, the road ribbon is generated from centerline normals, and Rapier trimesh colliders are created.
 

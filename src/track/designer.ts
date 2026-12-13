@@ -9,18 +9,21 @@ import {
   StandardMaterial,
   Color3,
   LinesMesh,
+  VertexData,
   TransformNode,
 } from "../babylon";
 // Babylon's modular build wires Scene.createPickingRay at module evaluation
 // time. Without this side-effect import the editor renders, but every canvas
 // click throws and no control point can be created.
 import "@babylonjs/core/Culling/ray";
+import { DEFAULT_ROAD_WIDTH, planCourse } from "./course";
 import {
   catmullRom,
   catmullRomClosed,
   laplacianSmooth,
   resampleByArcLength,
   resampleClosedByArcLength,
+  tangentAt,
   type Vec2,
 } from "./spline";
 
@@ -28,7 +31,10 @@ export class TrackDesigner {
   private camera: ArcRotateCamera | null = null;
   private prevCamera: import("@babylonjs/core").Camera | null = null;
   private points: Vec2[] = [];
+  private previewPath: Vec2[] = [];
   private previewLine: LinesMesh | null = null;
+  private previewRoad: Mesh | null = null;
+  private roadMat: StandardMaterial;
   private markers: Mesh[] = [];
   private groupNode: TransformNode;
   private markerStartMat: StandardMaterial;
@@ -51,6 +57,11 @@ export class TrackDesigner {
     private canvas: HTMLCanvasElement,
   ) {
     this.groupNode = new TransformNode("designer.root", scene);
+
+    this.roadMat = new StandardMaterial("designer.ink", scene);
+    this.roadMat.disableLighting = true;
+    this.roadMat.backFaceCulling = false;
+    this.roadMat.emissiveColor = new Color3(.32, .47, .53);
 
     this.markerStartMat = new StandardMaterial("designer.start", scene);
     this.markerStartMat.diffuseColor = new Color3(0.2, 0.8, 0.3);
@@ -111,7 +122,7 @@ export class TrackDesigner {
   }
 
   hasUsableStroke(): boolean {
-    return this.points.length >= (this.closed ? 3 : 2);
+    return this.points.length >= (this.closed ? 3 : 2) && this.previewPath.length > 1;
   }
 
   clear(): void {
@@ -144,10 +155,11 @@ export class TrackDesigner {
   }
 
   statsText(): string {
-    if (!this.hasUsableStroke()) {
+    if (this.points.length < (this.closed ? 3 : 2)) {
       return `${this.points.length} 个节点 · ${this.closed ? "闭合需 3 个节点" : "至少放置 2 个节点"}`;
     }
-    const path = this.buildPath();
+    const path = this.previewPath;
+    if (!path.length) return "节点太近了，请拉开距离再试。";
     const minR = minTurnRadius(path);
     const turn = minR < 18 ? ` · 急弯 R${minR.toFixed(0)} m` : "";
     return `${this.points.length} 个节点 · ${pathLength(path).toFixed(0)} m${turn}`;
@@ -238,11 +250,32 @@ export class TrackDesigner {
 
   private rebuildPreview(): void {
     this.clearLine();
-    const path = this.buildPath();
-    if (path.length >= 2) {
+    const closed = this.isClosed();
+    const rows = planCourse(this.buildPath(), closed);
+    if (rows) {
+      const path = closed ? [...rows, rows[0]] : rows;
+      this.previewPath = path;
+      // Preview the full 8 m footprint on the drawing grid. No physics or
+      // roadside generation until the player accepts the route.
+      const data = new VertexData();
+      const positions: number[] = [], indices: number[] = [];
+      const half = DEFAULT_ROAD_WIDTH / 2;
+      for (let i = 0; i < path.length; i++) {
+        const t = tangentAt(rows, i % rows.length, closed);
+        for (const w of [-half, half]) positions.push(path[i].x + w * t.z, .04, path[i].z - w * t.x);
+        const a = 2 * i;
+        if (i) indices.push(a - 2, a - 1, a, a, a - 1, a + 1);
+      }
+      data.positions = positions;
+      data.indices = indices;
+      this.previewRoad = new Mesh("designer.road", this.scene);
+      data.applyToMesh(this.previewRoad);
+      this.previewRoad.parent = this.groupNode;
+      this.previewRoad.material = this.roadMat;
+      this.previewRoad.isPickable = false;
       const pts = path.map((p) => new Vector3(p.x, 0.12, p.z));
       this.previewLine = MeshBuilder.CreateLines("designer.preview", { points: pts }, this.scene);
-      this.previewLine.color = new Color3(0.15, 0.18, 0.22);
+      this.previewLine.color = new Color3(.99, .91, .74);
       this.previewLine.isPickable = false;
       this.previewLine.parent = this.groupNode;
     }
@@ -250,6 +283,9 @@ export class TrackDesigner {
   }
 
   private clearLine(): void {
+    this.previewPath = [];
+    this.previewRoad?.dispose();
+    this.previewRoad = null;
     if (this.previewLine) {
       this.previewLine.dispose();
       this.previewLine = null;
@@ -280,6 +316,7 @@ export class TrackDesigner {
   dispose(): void {
     this.deactivate();
     this.groupNode.dispose();
+    this.roadMat.dispose();
     this.markerStartMat.dispose();
     this.markerMidMat.dispose();
     this.markerEndMat.dispose();

@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import { chaseGLSL, groundMistGLSL, type Daylight } from "../render/daylight";
+import { groundMistGLSL, type Daylight } from "../render/daylight";
 
 /** Weathering at real-world scale on the existing vertex colours. World
  * coordinates keep the surface continuous across separate concrete panels. */
@@ -40,7 +40,6 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
       }`,
     fragmentSource: `
       precision highp float;
-      ${chaseGLSL}
       uniform vec4 vFogInfos;
       uniform vec3 cameraPosition, sunDir, sunColor, skyColor, haze;
       uniform sampler2D noiseMap;
@@ -52,7 +51,6 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
         varying vec3 local;
       #endif
       void main() {
-        if (blocksCar(worldPos,cameraPosition)) discard;
         vec3 view = cameraPosition - worldPos;
         float distanceToEye = length(view);
         view = normalize(view);
@@ -68,7 +66,7 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
         vec4 porous = texture2D(noiseMap, p * .076);
         vec4 runs = texture2D(noiseMap, p * vec2(.097,.009));
         float rain = smoothstep(.51,.82,runs.g);
-        float ao = .46 + .54*smoothstep(.03,.67,worldPos.y+.079*porous.g);
+        float ao = .46 + .54*smoothstep(.03,.67,worldPos.y-elevation(worldPos.xz)+.079*porous.g);
         float surface = .97 + (fine.g-.5)*.14 + .25*(fine.r-.5) + .21*(porous.b-.5) - rain*.11;
         vec3 color = pigment*surface;
         vec3 sky = mix(vec3(.232,.208,.221), skyColor, .5+.5*face.y);
@@ -116,7 +114,7 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
         #endif
         color *= ao;
         // Flat road paint remains lit by the sky instead of ground spill.
-        if (worldPos.y<.113 && face.y>.94) color = pigment*(.65+.27*fine.r+.092*fine.g);
+        if (worldPos.y-elevation(worldPos.xz)<.113 && face.y>.94) color = pigment*(.65+.27*fine.r+.092*fine.g);
         color = mix(color,haze+.054*sunColor,groundMist(worldPos,distanceToEye));
         float fog = clamp((distanceToEye-vFogInfos.y)/(vFogInfos.z-vFogInfos.y),0.,1.);
         gl_FragColor = vec4(mix(color,haze,fog),1.);

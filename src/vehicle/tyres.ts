@@ -27,7 +27,10 @@ export class TyrePatch {
     const handbrake = rear ? slide : 0;
     const loose = Math.min(1, Math.max(0, (Math.abs(slip) - 0.11) * 7));
     const powerGrip = rear ? 1 - throttle * (1 - car.powerOverRearScale) * (1 + 0.55 * loose) : 1;
-    const sideGrip = rear ? car.tireLatMaxMuRear : car.tireLatMaxMuFront;
+    // Additional lateral bite on pavement only; the handbrake still breaks
+    // rear traction and braking still shares the same friction ellipse.
+    const bite = meadow ? 1 : 1 + 0.18 * (1 - Math.max(slide, brake));
+    const sideGrip = (rear ? car.tireLatMaxMuRear : car.tireLatMaxMuFront) * bite;
     const maxSide = load * grip * sideGrip * powerGrip * (1 - handbrake * (1 - car.handbrakeRearGrip));
     const maxLong = load * grip * (rear ? car.tireLongMaxMuRear : car.tireLatMaxMuFront);
 
@@ -40,7 +43,7 @@ export class TyrePatch {
     const spinning = rear ? Math.min(0.5 * loose, Math.max(0, (drive * 0.5) / maxLong)) : 0;
     const reserved = Math.max(stop / maxLong, spinning * (1 - handbrake));
     const limit = maxSide * Math.sqrt(1 - reserved * reserved);
-    this.lateral = limit * Math.tanh((car.tireLatStiffness * slip * load) / limit);
+    this.lateral = limit * Math.tanh((car.tireLatStiffness * bite * slip * load) / limit);
 
     // Spend only the remaining friction ellipse on propulsion. Pulling the
     // handbrake decouples drive progressively, even with the gas held down.
