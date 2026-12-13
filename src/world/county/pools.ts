@@ -1,6 +1,7 @@
 import { MeshBuilder, ShaderMaterial, type Scene } from "../../babylon";
 import type { Daylight } from "../../render/daylight";
 import { elevationGLSL } from "../elevation";
+import { relativeGLSL, relativeUniforms } from "../../render/relative";
 
 /** Small projected sodium pools and a reflected streak in the gutter,
  * batched as instances. No additional lights or framebuffer passes. */
@@ -18,7 +19,7 @@ export function lampPool(scene: Scene, daylight: Daylight, flat: boolean) {
     #else
       uniform mat4 world;
     #endif
-    uniform mat4 viewProjection;
+    ${relativeGLSL}
     uniform float rolling;
     varying vec2 patchUV;
     varying vec3 p;
@@ -29,9 +30,9 @@ export function lampPool(scene: Scene, daylight: Daylight, flat: boolean) {
        mat4 model=world;
       #endif
       patchUV=position.xz;
-      p=(model*vec4(position,1.)).xyz;
-      p.y=rolling*elevation(p.xz)+.164;
-      gl_Position=viewProjection*vec4(p,1.);
+      p=relativePoint(model,position);
+      p.y=rolling*elevation((model*vec4(position,1.)).xz)+.164-cameraPosition.y;
+      gl_Position=projectRelative(p);
     }`,
       fragmentSource: `
     precision highp float;
@@ -41,16 +42,16 @@ export function lampPool(scene: Scene, daylight: Daylight, flat: boolean) {
     uniform sampler2D noiseMap;
     void main(){
       float night=1.-smoothstep(.38,.72,skyColor.g);
-      float close=1.-smoothstep(61.,155.,distance(cameraPosition,p));
+      float close=1.-smoothstep(61.,155.,length(p));
       vec2 q=patchUV;
       float soft=1.-smoothstep(.07,1.,length(q));
-      float rain=texture2D(noiseMap,p.xz*vec2(.23,.67)).g;
+      float rain=texture2D(noiseMap,(p.xz+cameraPosition.xz)*vec2(.23,.67)).g;
 
       float glint=exp(-44.*q.y*q.y)*smoothstep(.29,.74,rain);
       gl_FragColor=vec4(.986,.644,.282,(.281+.16*glint)*soft*night*close);
     }`,
     },
-    { attributes: ["position"], uniforms: ["world", "viewProjection", "cameraPosition"], needAlphaBlending: true },
+    { attributes: ["position"], uniforms: [...relativeUniforms], needAlphaBlending: true },
   );
   daylight.bind(mat);
   mat.setFloat("rolling", flat ? 0 : 1);

@@ -17,6 +17,7 @@
           <div class="speed"><strong id="speed">000</strong><span><b id="gear" aria-label="挡位">1</b>km/h</span></div>
           <div class="speedTrack" aria-hidden="true"><i></i></div>
           <div class="telemetry"><span>TRIP</span><b id="odometer">0.00 km</b></div>
+          <div class="telemetry condition"><span>车况</span><i aria-hidden="true"></i><b id="condition">100%</b></div>
         </div>
         <div class="race" hidden>
           <div><span id="lap">LAP 1</span><b id="checkpoint">CP 1/4</b></div>
@@ -26,8 +27,16 @@
       </section>
       <div id="driveHints" class="keys" hidden>
         <span><kbd>WASD</kbd> 行驶</span><span><kbd>空格</kbd> 手刹</span>
-        <span><kbd>R</kbd> 重置</span><span><kbd>T</kbd> 菜单</span><span><kbd>M</kbd> 电台</span>
+        <span><kbd>R</kbd> 重开</span><span><kbd>T</kbd> 菜单</span><span><kbd>M</kbd> 电台</span>
       </div>
+      <section id="wreck" aria-labelledby="wreckTitle" hidden>
+        <span>END OF RUN</span>
+        <h2 id="wreckTitle" role="alert">车辆损毁，无法继续驾驶</h2>
+        <div>
+          <button type="button" id="restartRun"><kbd>R</kbd>重新开始</button>
+          <button type="button" id="leaveRun"><kbd>T</kbd>返回菜单</button>
+        </div>
+      </section>
       <div id="dreamCaption" aria-live="polite">这条路记得你 / THE ROAD REMEMBERS</div>
       <div id="intrusiveCaption" role="status" aria-live="assertive" aria-atomic="true"></div>
 
@@ -130,7 +139,7 @@
         </div>
         <div class="mobileTopBar driveOnly">
           <button id="btnTilt" class="utilityBtn" aria-label="启用重力转向" aria-pressed="false">重力</button>
-          <button id="btnReset" class="utilityBtn" aria-label="重置车辆">重置</button>
+          <button id="btnReset" class="utilityBtn" aria-label="从起点重新开始">重开</button>
           <button id="btnMenu" class="utilityBtn" aria-label="菜单">菜单</button>
         </div>
       </div>

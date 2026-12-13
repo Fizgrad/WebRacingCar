@@ -1,8 +1,11 @@
 import { elevation } from "../world/elevation";
-import { Mesh, ShaderMaterial, VertexData } from "../babylon";
+import { Mesh, ShaderMaterial, Vector3, VertexData } from "../babylon";
 import type { RenderContext } from "../render/scene";
+import { relativeGLSL } from "../render/relative";
 import type { Vec2 } from "../track/spline";
 import type { CarSpec } from "../vehicle/cars";
+import type { Vehicle } from "../vehicle/vehicle";
+import type { Impact } from "../vehicle/damage";
 
 const TRAIL_PAIRS = 138;
 const PUFF_PAIRS = 28;
@@ -20,6 +23,9 @@ export class TireEffects {
   private puff = 0;
   private clock = 0;
   private next = 0;
+  private nextSteam = 0;
+  private lastEmission = 0;
+  private readonly origin = new Vector3();
 
   constructor({ scene, daylight }: RenderContext) {
     const data = new VertexData();
@@ -41,15 +47,33 @@ export class TireEffects {
     this.mesh.isVisible = false;
   }
 
-  update(pos: Vec2, yaw: number, slip: number, speedMs: number, dt: number, car: CarSpec, meadowWheels: number): void {
+  update(vehicle: Vehicle, yaw: number, speedMs: number, dt: number, car: CarSpec, hit?: Impact): void {
+    const { root, tireSlip: slip, meadowWheels, damage } = vehicle;
+    const pos = root.position;
     this.clock += dt;
     this.material.setFloat("now", this.clock);
-    if (this.clock > this.next + 12) this.mesh.isVisible = false;
-    if ((slip <= .32 && !(meadowWheels & 12)) || speedMs <= 7) {
-      this.last.length = 0;
+    if (this.clock > this.lastEmission + 12) this.mesh.isVisible = false;
+    // Reuse the tyre smoke pool, even when the wreck has stopped moving.
+    // Emission points follow the shell; emitted clouds stay in world space.
+    let changed = false;
+    if (hit && hit.strength > .24) {
+      this.origin.set(hit.x, hit.y, hit.z).applyRotationQuaternionInPlace(root.rotationQuaternion!).addInPlace(pos);
+      this.cloud(hit.strength, hit.loose ? 2 : 1, .36);
+      if (hit.strength > .58) this.cloud(hit.strength, 2, .84);
+      changed = true;
+    }
+    if (damage >= .65 && this.clock >= this.nextSteam) {
+      this.origin.set(.14, .38, 1.58).applyRotationQuaternionInPlace(root.rotationQuaternion!).addInPlace(pos);
+      this.cloud((damage - .5) * .78, 1, .09);
+      this.nextSteam = this.clock + .14;
+      changed = true;
+    }
+    const rolling = (slip > .32 || (meadowWheels & 12) !== 0) && speedMs > 7;
+    if (!rolling) this.last.length = 0;
+    if (!rolling || this.clock < this.next) {
+      if (changed) this.upload();
       return;
     }
-    if (this.clock < this.next) return;
     const { rearX, rearZ } = car.wheelLocalPos;
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
     const dust = Math.min(.87, speedMs / 52 + .23 * slip);
@@ -85,13 +109,29 @@ export class TireEffects {
       }
       this.last[k] = marking ? { x, z } : undefined;
     }
-    this.mesh.updateVerticesData("position", this.positions, true);
-    this.mesh.updateVerticesData("color", this.params);
-    this.mesh.isVisible = true;
+    this.upload();
     this.mark = (this.mark + 1) % TRAIL_PAIRS;
     if (emitting) this.puff = (this.puff + 1) % PUFF_PAIRS;
     if (navigator.vibrate && slip > 0.6) navigator.vibrate(25);
     this.next = this.clock + 0.045;
+  }
+
+  private cloud(strength: number, type: number, spread: number) {
+    const { x, y, z } = this.origin;
+    for (const side of [-1, 1]) {
+      const idx = (TRAIL_PAIRS + this.puff) * 2 + (side > 0 ? 1 : 0);
+      const point = [x + side * spread, y + spread * .41, z - spread * .32];
+      for (let j = 0; j < 4; j++) this.positions.set(point, idx * 12 + j * 3);
+      this.stamp(idx, strength, type * side);
+    }
+    this.puff = (this.puff + 1) % PUFF_PAIRS;
+  }
+
+  private upload() {
+    this.mesh.updateVerticesData("position", this.positions, true);
+    this.mesh.updateVerticesData("color", this.params);
+    this.mesh.isVisible = true;
+    this.lastEmission = this.clock;
   }
 
   private stamp(idx: number, strength: number, smoke: number): void {
@@ -105,6 +145,7 @@ export class TireEffects {
     this.positions.fill(0);
     this.last.length = 0;
     this.mark = this.puff = this.clock = this.next = 0;
+    this.nextSteam = this.lastEmission = 0;
   }
 
   dispose(): void {
@@ -120,7 +161,7 @@ function tireMaterial(scene: RenderContext["scene"]) {
       attribute vec3 position;
       attribute vec4 color;
       attribute vec2 uv;
-      uniform mat4 view, viewProjection;
+      ${relativeGLSL}
       uniform float now;
       varying vec4 params;
       varying vec2 local, noiseUV;
@@ -128,16 +169,16 @@ function tireMaterial(scene: RenderContext["scene"]) {
         float t = now-color.r;
         local = uv;
         params = vec4(t,color.gba);
-        vec3 p=position;
+        vec3 p=position-cameraPosition;
         if (abs(color.b)>.5) {
           vec3 across=vec3(view[0].x,view[1].x,view[2].x);
           p += across*(uv.x*(.54+.88*t) + color.b*t*.227);
           p.y += uv.y*(.294+.55*t)+.698*t;
           noiseUV = uv*.135 + vec2(color.a,-t*.103);
         } else {
-          noiseUV=p.xz*.47;
+          noiseUV=position.xz*.47;
         }
-        gl_Position=viewProjection*vec4(p,1.);
+        gl_Position=projectRelative(p);
       }`,
     fragmentSource: `
       precision highp float;
@@ -162,7 +203,7 @@ function tireMaterial(scene: RenderContext["scene"]) {
           gl_FragColor=vec4(.033,.034,.046,mark*params.y*(1.-smoothstep(4.,12.,t)));
         }
       }`,
-  }, { attributes: ["position", "color", "uv"], uniforms: ["view", "viewProjection"], needAlphaBlending: true });
+  }, { attributes: ["position", "color", "uv"], uniforms: ["view", "projection", "cameraPosition"], needAlphaBlending: true });
   mat.backFaceCulling = false;
   mat.zOffset = -4;
   return mat;

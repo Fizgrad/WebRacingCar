@@ -37,6 +37,12 @@ export function buildRibbon(
   const scale = (span ? span.end - span.start : end) / Math.max(total, 0.001);
   const mesh = new Mesh(name, ctx.scene);
   mesh.parent = parent;
+  // Local render vertices preserve the cross section far from the origin.
+  // Use a whole-metre anchor so adjacent chunks share an exact translation.
+  // Rapier and the minimap continue to use absolute world coordinates.
+  const ox = span ? Math.round(points[0].x) : 0;
+  const oz = span ? Math.round(points[0].z) : 0;
+  mesh.position.set(ox, 0, oz);
   let nextPatch = 4;
   // Open tracks spawn two metres BEFORE the timed centreline. Cover the
   // start grid with asphalt for both the tyres and the visual apron.
@@ -48,7 +54,7 @@ export function buildRibbon(
     for (const [i, w] of [half + 1.12, half, 0, -half, -half - 1.12].entries()) {
       const x = p.x + nx * w, z = p.z + nz * w;
       const y = .06 + (flat ? 0 : elevation(x, z));
-      positions.push(x, y, z);
+      positions.push(x - ox, y, z - oz);
       uvs.push(w, s);
       if (i > 0 && i < 4) roadPos.push(x, y, z);
     }
@@ -90,7 +96,7 @@ export function buildRibbon(
         ))) continue;
         const tuft = ctx.grass.createInstance("verge.grass");
         tuft.parent = mesh;
-        tuft.position.set(x, 0.021, z);
+        tuft.position.set(x - ox, 0.021, z - oz);
         tuft.rotation.y = Math.atan2(t.x, t.z) + (sign < 0 ? Math.PI : 0);
         if (!flat) {
           tuft.position.y += elevation(x, z);

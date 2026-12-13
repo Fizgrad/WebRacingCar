@@ -155,13 +155,11 @@ export function cycle(cart: boolean) {
   }
   return g;
 }
-export function bins() {
+export function bin(green: boolean) {
   const g = new Building();
-  for (const d of [-1, 1]) {
-    g.box(d === 1 ? jade : slate, 0.361 * d, 0.526, 0, 0.657, 0.893, 0.594);
-    g.box(soot, 0.361 * d, 0.99, 0, 0.712, 0.103, 0.648);
-    g.box(cream, 0.361 * d, 0.735, -0.303, 0.261, 0.163, 0.024);
-    for (const k of [-1, 1]) g.disc(soot, [d * 0.36 + 0.27 * k, 0.128, 0.173], 0.117, 0.076, "x", 8);
-  }
+  g.box(green ? jade : slate, 0, 0.526, 0, 0.657, 0.893, 0.594);
+  g.box(soot, 0, 0.99, 0, 0.712, 0.103, 0.648);
+  g.box(cream, 0, 0.735, -0.303, 0.261, 0.163, 0.024);
+  for (const k of [-1, 1]) g.disc(soot, [0.27 * k, 0.128, 0.173], 0.117, 0.076, "x", 8);
   return g;
 }

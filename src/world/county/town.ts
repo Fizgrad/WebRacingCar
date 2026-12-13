@@ -1,7 +1,7 @@
 import { Mesh, TransformNode } from "../../babylon";
 import type { RenderContext } from "../../render/scene";
 import type { PhysicsWorld } from "../../physics/world";
-import { SceneryBodies } from "../../physics/scenery";
+import { part, SceneryBodies } from "../../physics/scenery";
 import { RoadClearance } from "../../track/clearance";
 import type { Vec2 } from "../../track/spline";
 import type { MemorySound } from "../memoryRoad";
@@ -12,14 +12,14 @@ import { leafSurface } from "../terrain";
 import { groundShade } from "../groundShade";
 import { solidMesh } from "../site";
 import { ruin, van, weeds } from "./remains";
-import { shed, stall, hoarding, neighbourhood } from "./districts";
+import { crate, shed, stall, hoarding, neighbourhood } from "./districts";
 import { gantry, column, lostFloor } from "./threshold";
 import { lampPool } from "./pools";
 import type { Vertex } from "../sceneryMesh";
 import { frontage, variants, SHOP_WIDTH, SHOP_DEPTH } from "./facades";
 import { backdrop, lane, sidewalk } from "./blocks";
 import { civic, places, memories } from "./places";
-import { bins, busStop, cycle, lines, pole } from "./streetware";
+import { bin, busStop, cycle, lines, pole } from "./streetware";
 import { Street, available, move, type Frame, type Lot } from "./street";
 import { countySurface } from "./surface";
 import { Building } from "./signs";
@@ -55,6 +55,7 @@ export function buildCounty(
   const shadeMaterial = shade.material;
   shade.parent = root;
   const blocks = new Map<number, Block>();
+  const displaced = streaming ? undefined : new Set<string>();
   // Reserve footprints in first-visit order on finite routes. Re-entering a
   // hairpin from the opposite direction must restore exactly the same shops.
   // Endless mode only needs the live window, never the entire trip.
@@ -83,7 +84,7 @@ export function buildCounty(
   function create(index: number) {
     const section = new TransformNode("county.block." + index, scene);
     section.parent = root;
-    const bodies = phys ? new SceneryBodies(phys) : undefined;
+    const bodies = phys ? new SceneryBodies(phys, displaced) : undefined;
     const lots: Lot[] = [];
     const sources: Block["sources"] = [];
     const origin = index * street.block;
@@ -206,8 +207,17 @@ export function buildCounty(
             } else if (j % 2 === 0) {
               const fence = { ...move(front, 0, -0.33), w: 11.76, d: 0.26 };
               if (take(fence)) {
-                put(prefab("hoarding", hoarding), fence, true);
-                addBody(fence, 2.57);
+                for (const k of [-1, 0, 1]) {
+                  const panel = put(prefab(k ? "hoarding" + k : "hoarding", () => hoarding(k)),
+                    move(fence, 3.885 * k), true);
+                  bodies?.prop(panel, [part(72, 3.86, 2.5, .18)], {
+                    fracture: () => [-1, 0, 1].map(i => {
+                      const node = hoarding(k, i).mesh(scene, "county.torn-sheet", finish.material);
+                      node.parent = section;
+                      return { node, collider: part(24, 1.26, 2.5, .16, 1.25, i * 1.295) };
+                    }),
+                  });
+                }
               }
             }
           } else if (heritage) {
@@ -242,38 +252,65 @@ export function buildCounty(
           const table = { ...place(centre, side, 3.31), w: 4.42, d: 3.29 };
           if (take(table)) {
             const kind = (j + Number(side > 0)) % 2;
-            put(
+            const stand = put(
               prefab("stall" + kind, (near) => stall(kind, near), true),
               table,
               true,
             );
-            addBody({ ...table, w: 3.56, d: 1.42 }, 1.34);
-            put(shade, table, false, 2.62, 2.07);
+            const shadow = put(shade, table, false, 2.62, 2.07);
+            const crates = [];
+            for (const k of [-1, 0, 1]) {
+              const type = (k + kind + 1) % 3;
+              const box = put(prefab("crate" + type, near => crate(type, near), true), move(table, k * 1.102), true);
+              if (bodies) crates.push(bodies.prop(box, [part(18, 1.02, .43, 1.16, 1.14)]));
+            }
+            bodies?.prop(stand, [
+              part(113, 3.56, .84, 1.4, .5), part(12, .093, 1.35, .093, 2.06, 0, .23),
+              part(16, 4.12, .37, 3.06, 2.31),
+            ], { shade: shadow, supported: crates });
           }
         } else if (!streetEnd && (coach || lotType === 7 || (rank === 2 && side === -1))) {
           const parking = { ...place(centre, side, 3.36), w: coach ? 7.66 : 4.46, d: 2.43 };
           if (take(parking)) {
-            put(
-              prefab(coach ? "bus" : "van", () => van(coach)),
-              parking,
-              true,
-            );
-            addBody({ ...parking, d: coach ? 2.23 : 1.85 }, coach ? 2.79 : 2.04);
-            put(shade, parking, false, parking.w * 0.56, 1.86);
+            const parked = put(prefab(coach ? "bus" : "van", () => van(coach)), parking, true);
+            const shadow = put(shade, parking, false, parking.w * 0.56, 1.86);
+            // A parked vehicle can be shunted, but its heavy undercarriage
+            // transfers far more momentum back to the player than a bike.
+            const w = coach ? 7.46 : 4.26, d = coach ? 2.23 : 1.81;
+            bodies?.prop(parked, [
+              part(coach ? 2700 : 780, w - .58, .48, d - .11),
+              part(coach ? 2900 : 970, w, coach ? 2.33 : 1.56, d, coach ? 1.645 : 1.26),
+            ], { shade: shadow });
           }
         } else if (!streetEnd) {
           const choice = (rank + (side === 1 ? 0 : 1)) % 5;
           const sign = choice === 0;
-          const who = sign ? "stop" + (index % 8) : choice === 3 ? "bins" : choice === 2 ? "cycle" : "tricycle";
+          const who = sign ? "stop" + (index % 8) : choice === 2 ? "cycle" : "tricycle";
           const item = { ...near, w: 2.68, d: 1.08 };
           if (take(item)) {
-            const factory = () => (sign ? busStop(index % 8) : choice === 3 ? bins() : cycle(choice !== 2));
-
-            if (sign) item.yaw -= side * 1.09;
-            put(prefab(who, factory), item, true);
-            if (sign) bodies?.trunk(item.x, level(item.x, item.z), item.z, 0.116, 3.81);
-            else addBody({ ...item, w: choice === 3 ? 1.41 : 1.89, d: choice === 2 ? 0.42 : 0.92 }, 1.09);
-            put(shade, item, false, 1.18, 0.69);
+            if (choice === 3) {
+              for (const d of [-1, 1]) {
+                const p = move(item, .361 * d);
+                const can = put(prefab("bin" + d, () => bin(d > 0)), p, true);
+                const shadow = put(shade, p, false, .47, .69);
+                bodies?.prop(can, [part(26, .68, 1.03, .61)], { shade: shadow });
+              }
+            } else {
+              if (sign) item.yaw -= side * 1.09;
+              const prop = put(prefab(who, () => sign ? busStop(index % 8) : cycle(choice !== 2)), item, true);
+              const shadow = put(shade, item, false, 1.18, .69);
+              if (sign) {
+                bodies?.prop(prop, [
+                  part(35, .35, .21, .38), part(21, .13, 3.8, .13),
+                  part(9, .82, 1.59, .15, 1.88), part(10, 1.76, .78, .15, 3.29),
+                ], { shade: shadow });
+              } else {
+                const frame = part(19, 1.87, 1.04, .23, .62);
+                const parts = [frame];
+                if (choice !== 2) parts.push(part(64, 1.22, 1.08, .88, .64, .81));
+                bodies?.prop(prop, parts, { shade: shadow });
+              }
+            }
           }
         }
         const treePlot = {
@@ -301,7 +338,9 @@ export function buildCounty(
             if (lit) put(pool.mesh, move(support, 0, -2.34), false, 4.77, 3.58);
             const h = level(support.x, support.z);
             bodies?.trunk(support.x, h, support.z, 0.16, 8.75);
-            const point: Vertex = [support.x, h, support.z];
+            // Keep centimetre-wide wires local to this block even after
+            // many kilometres, just like the instanced poles they join.
+            const point: Vertex = [support.x - here.x, h, support.z - here.z];
             if (last) {
               lines(wires, last, point, centre.yaw);
               wired = true;
@@ -331,7 +370,11 @@ export function buildCounty(
         }
       }
     }
-    if (wired) wires.mesh(scene, "county.wires." + index, finish.material).parent = section;
+    if (wired) {
+      const cables = wires.mesh(scene, "county.wires." + index, finish.material);
+      cables.parent = section;
+      cables.position.set(here.x, 0, here.z);
+    }
     reserved.set(index, lots);
     blocks.set(index, { node: section, bodies, sources });
   }
@@ -379,6 +422,7 @@ export function buildCounty(
     },
     update,
     nearbySite,
+    reset: () => displaced?.clear(),
     dispose() {
       for (const b of blocks.values()) b.bodies?.dispose();
       blocks.clear();

@@ -18,7 +18,9 @@ export class FollowCamera {
     this.probe = new phys.rapier.Ball(.27);
     this.camera = new FreeCamera("chase", new Vector3(0, 5, -10), scene);
     this.camera.fov = 0.86;
-    this.camera.minZ = 0.1;
+    // Inside the 27 cm camera probe. A less extreme near/far ratio
+    // preserves depth separation for thin signs on distant facades.
+    this.camera.minZ = 0.25;
     this.camera.maxZ = 1500;
     this.camera.detachControl();
   }

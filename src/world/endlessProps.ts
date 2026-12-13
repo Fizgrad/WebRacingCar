@@ -1,15 +1,15 @@
 import { makeRelic, shuffled } from "./relics/deck";
 import { relics } from "./relics/catalog";
 import type { PhysicsWorld } from "../physics/world";
-import { SceneryBodies } from "../physics/scenery";
+import { part, SceneryBodies } from "../physics/scenery";
 import type { RoadClearance } from "../track/clearance";
 import { elevation, localSlope } from "./elevation";
 import { solidMesh } from "./site";
-import { InstancedMesh, Mesh, TransformNode } from "../babylon";
+import { InstancedMesh, Mesh, Quaternion, TransformNode } from "../babylon";
 import type { RenderContext } from "../render/scene";
 import { exterior } from "../render/exterior";
 import { pond, terrainMaterials } from "./terrain";
-import { fieldProps } from "./vegetation";
+import { billboard, fieldProps } from "./vegetation";
 import type { Vec2 } from "../track/spline";
 import { woodedBank } from "./bank";
 import { cottage, marker, outcrop } from "./country";
@@ -28,6 +28,7 @@ const KEEP_RADIUS = 655;
 
 export interface Roadside {
   setCenterline(line: ReadonlyArray<Vec2>): void;
+  reset(): void;
   update(carPos: Vec2, elapsed?: number): void;
   nearbySite(carPos: Vec2): (MemorySound & { caption?: string }) | null;
   dispose(): void;
@@ -82,6 +83,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
   const clocks = new Map<number, InstancedMesh>();
   let second = -1;
   const layout = new Map<number, Strip>();
+  const displaced = streaming ? undefined : new Set<string>();
   const sparse = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
 
   // Centerline we're currently sampling along. We accumulate arc length as
@@ -326,8 +328,14 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
           add(proto.billboard, x, z, 1, 1, 1, yaw);
           add(proto.shadow, x, z, 2.4, 1, 3.6, 0);
         } else if (kind < 0.76 && reserve(x, z, 1.72)) {
-          add(kind < 0.51 ? proto.bales : proto.drums, x, z, 1, 1, 1, yaw);
-          add(proto.shadow, x, z, 1.72, 1, 1.54, 0);
+          const hay = kind < .51;
+          const cluster = hay ? [[-.772, 0], [.81, 0]] : [[-.38, 0], [.36, .1], [.025, .72]];
+          for (const [u, v] of cluster) {
+            const px = x + u * Math.cos(yaw) + v * Math.sin(yaw);
+            const pz = z - u * Math.sin(yaw) + v * Math.cos(yaw);
+            add(hay ? proto.bales : proto.drums, px, pz, 1, 1, 1, yaw);
+            add(proto.shadow, px, pz, hay ? .96 : .47, 1, hay ? 1.32 : .91, 0);
+          }
         }
       }
       if (idx % 11 === (side === 1 ? 7 : 2)) {
@@ -358,7 +366,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
   function spawnStamp(idx: number, pt: Anchor) {
     const strip = layout.get(idx) ?? plan(idx, pt);
     layout.set(idx, strip);
-    const bodies = new SceneryBodies(phys);
+    const bodies = new SceneryBodies(phys, displaced);
     const meshes = strip.placements.map(([source, x, z, w, h, d, yaw, y = 0, roll = 0]) => {
       const inst = source.createInstance("roadside." + source.name + "." + idx);
       inst.parent = root;
@@ -382,14 +390,42 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
         hand.rotation.z = -second * Math.PI / 30;
         clocks.set(idx, hand);
       }
-      if (source === proto.pine || source === proto.tree || source === proto.shrub) {
-        const radius = source === proto.pine ? .12 : source === proto.tree ? .19 : .56;
-        bodies.trunk(x, ground, z, w * radius, h * (source === proto.shrub ? .95 : 4.2));
-      } else if (!decorative.has(source) && !y) {
-        solidMesh(inst, bodies);
-      }
       return inst;
     });
+    const { ColliderDesc } = phys.rapier;
+    for (const [i, inst] of meshes.entries()) {
+      const [source, x, z, w, h, , , y] = strip.placements[i];
+      if (decorative.has(source) || y) continue;
+      const shade = strip.placements[i + 1]?.[0] === proto.shadow ? meshes[i + 1] : undefined;
+      if (source === proto.guide) {
+        bodies.prop(inst, [part(6, .16, 1.14, .12)], { shade });
+      } else if (source === proto.marker) {
+        bodies.prop(inst, [part(9, .095, 1.4, .09), part(4, .46, .68, .1, 1.22)]);
+      } else if (source === proto.drums) {
+        bodies.prop(inst, [ColliderDesc.cylinder(.47, .337).setTranslation(0, .47, 0).setDensity(96)], { shade });
+      } else if (source === proto.bales) {
+        bodies.prop(inst, [ColliderDesc.cylinder(.69, .7).setTranslation(0, .7, 0).setDensity(104)
+          .setRotation(Quaternion.RotationYawPitchRoll(0, 0, Math.PI / 2))], { shade });
+      } else if (source === proto.billboard) {
+        const shape = (k: number) => k ? part(32, .17, 3.84, .17, 1.92, k * 1.68, .235)
+          : part(46, 5, 1.85, .24, 3.27);
+        const pieces = [-1, 0, 1];
+        bodies.prop(inst, pieces.map(shape), {
+          shade,
+          fracture: () => pieces.map(k => {
+            const node = billboard(k).mesh(scene, "roadside.broken-sign", solid);
+            node.parent = root;
+            return { node, collider: shape(k) };
+          }),
+        });
+      } else if (source === proto.shrub) {
+        bodies.prop(inst, [ColliderDesc.ball(w * .5).setDensity(23).setTranslation(0, h * .5, 0)], { shade });
+      } else if (source === proto.pine || source === proto.tree) {
+        bodies.trunk(x, elevation(x, z), z, w * (source === proto.pine ? .12 : .19), h * 4.2);
+      } else {
+        solidMesh(inst, bodies);
+      }
+    }
     stamps.set(idx, {meshes, bodies});
   }
 
@@ -458,7 +494,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
     plaster.dispose();
     proto.shadow.material?.dispose();
   }
-  return { setCenterline, update, nearbySite, dispose };
+  return { setCenterline, update, nearbySite, reset: () => displaced?.clear(), dispose };
 }
 
 function mulberry32(a: number): () => number {

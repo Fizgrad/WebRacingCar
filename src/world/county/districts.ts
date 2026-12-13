@@ -64,9 +64,6 @@ export function shed(near: boolean) {
 export function stall(kind: number, near: boolean) {
   const g = new Building();
   const canopy = kind ? jade : red;
-  const faded: Tint = [0.92, 0.64, 0.35];
-  const fruit: Tint[] = [tint(red, 1.39), [0.94, 0.493, 0.079], [0.478, 0.69, 0.143]];
-  const rng = random(38 + kind);
   g.box(tint(cream, 0.76), 0, 0.828, 0, 3.57, 0.187, 1.41);
   g.box(tint(jade, 0.82), 0, 0.468, 0, 3.4, 0.722, 1.233);
   g.box(rust, 0, 1.39, 0.23, 0.092, 2.76, 0.092);
@@ -81,49 +78,57 @@ export function stall(kind: number, near: boolean) {
   }
   g.box(soot, 0.92, 2.25, -0.79, 0.024, 0.59, 0.023);
   g.disc(amber, [0.92, 1.94, -0.79], 0.099, 0.168, "y", 7);
-  for (let i = -1; i <= 1; i++) {
-    const x = i * 1.102,
-      c = fruit[(i + kind + 1) % 3];
-    g.box(faded, x, 1.026, 0, 1.021, 0.258, 1.18);
-    g.box(tint(c, 0.73), x, 1.172, 0, 0.947, 0.069, 1.097);
+  return g;
+}
 
-    if (near) {
-      for (let j = -1; j <= 1; j++)
-        for (let k = -1; k <= 1; k++) {
-          g.soft(
-            tint(c, 0.8 + 0.34 * rng()),
-            x + 0.298 * j,
-            1.22 + 0.053 * rng(),
-            k * 0.35,
-            0.279,
-            0.291,
-            0.343,
-            0.86,
-            6,
-            3,
-          );
-        }
-      for (const d of [-1, 1]) g.box(rust, x + d * 0.482, 1.061, -0.59, 0.054, 0.315, 0.041);
-      g.box(cream, x - 0.19, 1.344, -0.54, 0.33, 0.26, 0.032);
-      for (let k = 0; k < 3; k++) g.box(red, x - 0.25 + k * 0.062, 1.37, -0.56, 0.035, 0.087, 0.017);
-    }
+export function crate(kind: number, near: boolean) {
+  const g = new Building();
+  const faded: Tint = [0.92, 0.64, 0.35];
+  const fruit: Tint[] = [tint(red, 1.39), [0.94, 0.493, 0.079], [0.478, 0.69, 0.143]];
+  const rng = random(38 + kind);
+  const c = fruit[kind];
+  g.box(faded, 0, 1.026, 0, 1.021, 0.258, 1.18);
+  g.box(tint(c, 0.73), 0, 1.172, 0, 0.947, 0.069, 1.097);
+
+  if (near) {
+    for (let j = -1; j <= 1; j++)
+      for (let k = -1; k <= 1; k++) {
+        g.soft(
+          tint(c, 0.8 + 0.34 * rng()),
+          0.298 * j,
+          1.22 + 0.053 * rng(),
+          k * 0.35,
+          0.279,
+          0.291,
+          0.343,
+          0.86,
+          6,
+          3,
+        );
+      }
+    for (const d of [-1, 1]) g.box(rust, d * 0.482, 1.061, -0.59, 0.054, 0.315, 0.041);
+    g.box(cream, -0.19, 1.344, -0.54, 0.33, 0.26, 0.032);
+    for (let k = 0; k < 3; k++) g.box(red, -0.25 + k * 0.062, 1.37, -0.56, 0.035, 0.087, 0.017);
   }
   return g;
 }
 
 // Sheet metal screening on the fringe of a cleared lot.
-export function hoarding() {
+export function hoarding(section: number, sheet?: number) {
   const g = new Building();
-  for (let i = -4; i <= 4; i++) {
-    const x = i * 1.295,
+  for (let panel = -1; panel <= 1; panel++) {
+    if (sheet !== undefined && panel !== sheet) continue;
+    const i = section * 3 + panel;
+    const x = panel * 1.295,
       y = 2.48 - 0.14 * Math.sin(i * 9.8);
     const wall = i === 3 ? rust : tint(jade, 0.91 + 0.14 * Math.cos(i * 12.3));
     g.box(wall, x, y * 0.5 - 0.15, 0, 1.29, y + 0.3, 0.091);
     for (let j = -3; j <= 3; j++) g.box(tint(wall, 0.87), x + j * 0.18, y * 0.5 - 0.15, -0.05, 0.091, y + 0.31, 0.081);
     g.box(slate, x + 0.632, 1.18, 0, 0.092, 2.872, 0.218);
   }
-  g.box(soot, 1, 1.52, -0.12, 3.4, 0.913, 0.072);
-  g.sign(52, 1, 1.52, -0.168, 3.35, 0.86);
-  g.demolitionMark(-3.62, 1.59, -0.11);
+  if (!section && sheet === undefined) {
+    g.box(soot, 0, 1.52, -0.12, 3.4, 0.913, 0.072);
+    g.sign(52, 0, 1.52, -0.18, 3.35, 0.86);
+  } else if (section < 0 && !sheet) g.demolitionMark(.265, 1.59, -0.11);
   return g;
 }

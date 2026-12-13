@@ -6,6 +6,26 @@ const cream: Tint = [0.893, 0.829, 0.641];
 const plank: Tint = [0.361, 0.232, 0.153];
 const rust: Tint = [0.591, 0.213, 0.092];
 
+/** Use the same geometry for an intact billboard and its detached parts.
+ * The board sits in front of its uprights, not intersecting them. */
+export function billboard(piece?: number) {
+  const sign = new SceneryMesh();
+  for (const side of [-1, 1]) {
+    if (piece === undefined || piece === side) {
+      sign.box(plank, 1.68 * side, 1.92, .235, .168, 3.84, .165);
+      sign.beam(plank, [1.68 * side, .09, 1.13], [1.68 * side, 2.51, .235], .136);
+    }
+    if (!piece) sign.box(steel, 0, 3.27 + side * .89, 0, 5.053, .091, .272);
+  }
+  if (!piece) {
+    sign.box(cream, 0, 3.27, 0, 4.99, 1.71, .186);
+    for (let k = -4; k <= 4; k++) {
+      sign.box(k % 2 ? rust : plank, k * .47, 3.253, -.106, .272, 1.32 - .19 * Math.abs(k), .014);
+    }
+  }
+  return sign;
+}
+
 /** Small streamable groups. Each group has one ground-level pivot, so
  * turning a billboard also turns its legs and braces. */
 export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderMaterial) {
@@ -20,14 +40,10 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
     guide.box([1,.485,.122,Finish.lamp],0,.906,.064*face,.073,.165,.009);
   }
   const tower = new SceneryMesh();
-  const sign = new SceneryMesh();
   const drums = new SceneryMesh();
   const straw = new SceneryMesh();
   const flowers = new SceneryMesh();
   for (const side of [-1, 1]) {
-    sign.box(plank, 1.68 * side, 1.92, 0, 0.168, 3.84, 0.165);
-    sign.beam(plank, [1.68 * side, 0.09, 1.13], [1.68 * side, 2.51, 0], 0.136);
-    sign.box(steel, 0, 3.27 + side * 0.89, 0, 5.053, 0.091, 0.272);
     for (const z of [-1, 1]) {
       const leg: Vertex = [side * 1.48, 0, z * 1.48];
       const top: Vertex = [side * 0.87, 6, z * 0.87];
@@ -36,13 +52,9 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
       tower.beam(steel, leg, [side * 0.87, 6, -z * 0.87], 0.073);
     }
   }
-  sign.box(cream, 0, 3.27, 0, 4.99, 1.71, 0.186);
-  for (let k = -4; k <= 4; k++) {
-    sign.box(k % 2 ? rust : plank, k * 0.47, 3.253, -0.106, 0.272, 1.32 - 0.19 * Math.abs(k), 0.014);
-  }
-  const ring = (g: SceneryMesh, c: Tint, y: number, r0: number, h: number, r1 = r0, x = 0, z = 0) => {
+  const ring = (g: SceneryMesh, c: Tint, y: number, r0: number, h: number, r1 = r0) => {
     const point = (j: number, r: number, dy: number): Vertex =>
-      [x + r * Math.sin(j * Math.PI / 8), y + dy, z + r * Math.cos(j * Math.PI / 8)];
+      [r * Math.sin(j * Math.PI / 8), y + dy, r * Math.cos(j * Math.PI / 8)];
     for (let j = 0; j < 16; j++) {
       g.quad(c, point(j, r0, 0), point(j + 1, r0, 0), point(j + 1, r1, h), point(j, r1, h));
     }
@@ -51,21 +63,18 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
   ring(tower, rust, 6.17, 1.89, 2.332);
   ring(tower, steel, 8.5, 2.153, 0.94, 0);
   for (const y of [6.2, 6.83, 8.37]) ring(tower, cream, y, 1.925, 0.088);
-  for (const [x, z] of [[-0.38, 0], [0.36, 0.1], [0.025, 0.72]]) {
-    ring(drums, rust, 0, 0.325, 0.933, 0.325, x, z);
-    ring(drums, steel, 0.933, 0.31, 0, 0, x, z);
-    for (const y of [0.21, 0.659, 0.901]) ring(drums, steel, y, 0.343, 0.046, 0.343, x, z);
-  }
-  for (const x of [-0.772, 0.81]) {
-    for (let j = 0; j < 18; j++) {
-      const point = (k: number, u: number, r = 0.702): Vertex =>
-        [x + u, 0.687 + r * Math.cos(k * Math.PI / 9), r * Math.sin(k * Math.PI / 9)];
-      const hay: Tint = [0.764, 0.612, 0.308];
-      straw.quad(hay, point(j, -0.69), point(j, 0.69), point(j + 1, 0.69), point(j + 1, -0.69), 0.93 + 0.15 * Math.sin(j * 5));
-      for (const d of [-1, 1]) {
-        straw.triangle(hay, point(j, d * 0.69), point(j + 1, d * 0.69), point(0, d * 0.69, 0), 1, 0.61);
-        straw.quad(plank, point(j, d * 0.43, 0.713), point(j + 1, d * 0.43, 0.713), point(j + 1, d * 0.48, 0.713), point(j, d * 0.48, 0.713));
-      }
+  // One reusable body per drum / bale so a stack can scatter on impact.
+  ring(drums, rust, 0, 0.325, 0.933);
+  for (const y of [0, .933]) ring(drums, steel, y, .325, 0, 0);
+  for (const y of [0.21, 0.659, 0.901]) ring(drums, steel, y, 0.343, 0.046);
+  for (let j = 0; j < 18; j++) {
+    const point = (k: number, u: number, r = 0.702): Vertex =>
+      [u, 0.687 + r * Math.cos(k * Math.PI / 9), r * Math.sin(k * Math.PI / 9)];
+    const hay: Tint = [0.764, 0.612, 0.308];
+    straw.quad(hay, point(j, -0.69), point(j, 0.69), point(j + 1, 0.69), point(j + 1, -0.69), 0.93 + 0.15 * Math.sin(j * 5));
+    for (const d of [-1, 1]) {
+      straw.triangle(hay, point(j, d * 0.69), point(j + 1, d * 0.69), point(0, d * 0.69, 0), 1, 0.61);
+      straw.quad(plank, point(j, d * 0.43, 0.713), point(j + 1, d * 0.43, 0.713), point(j + 1, d * 0.48, 0.713), point(j, d * 0.48, 0.713));
     }
   }
   for (let i = 1; i < 102; i++) {
@@ -88,7 +97,7 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
   }
   return {
     guide: proto(guide, "guide", 217),
-    tower: proto(tower, "tower", 485), billboard: proto(sign, "billboard", 287),
+    tower: proto(tower, "tower", 485), billboard: proto(billboard(), "billboard", 287),
     drums: proto(drums, "drums", 139), bales: proto(straw, "hay", 189),
     flowers: proto(flowers, "wildflowers", 97, foliage),
   };

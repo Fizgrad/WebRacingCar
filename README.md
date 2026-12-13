@@ -12,6 +12,7 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 - [110 additional roadside scenes](docs/relics.md), shuffled without replacement; reset keeps the current layout
 - Rolling roads and meadows share their height profile with the tyres, props and shadows
 - Solid scenery with open passages and a chase camera that retracts at obstructions
+- Physics-driven crashes, deforming bodywork, breakaway scenery and a vehicle condition gauge
 - Four slowly shifting atmosphere chapters with event-triggered dream captions
 - Clear driving instruments and readable story captions, without timed glitches or full-screen corruption
 - Live sunset car selection, a compact radio and a lap display for closed courses
@@ -57,6 +58,8 @@ npm run dev
 
 Open the dev server URL shown by Vite.
 
+For a WebGL precision check, append `scripts/precision.html` to the dev server base URL. It renders the same shop at the start and at 1, 5, 10, 50 and 100 km with a fixed viewing angle and lighting. A passing result means no significant depth flicker appeared from changing the world offset alone.
+
 ## Choose a setting
 
 Click **山野** or **旧县城** on either menu screen, or use `←` / `→`. The preview changes immediately without resetting your car or route selection. The game starts in the valley on first use and remembers the latest setting locally when storage is available. Press `T` during a drive to return to the menu.
@@ -80,6 +83,14 @@ Before considering changes complete, run:
 ```bash
 npm run typecheck && npm run lint && npm run build
 ```
+
+## Crashes and restarting
+
+Rapier resolves collisions at a fixed 60 Hz. The car loses condition (车况) based on contact impulse and the change in velocity, not its speedometer reading. A glancing scrape can be harmless where a head-on stop would end the run. Dents and power loss accumulate. At 0% the engine cuts out, driving inputs are disabled and the lap timer stops. The wreck and debris can still slide or tumble.
+
+Road markers, wire fences, drums, hay bales and street furniture can be knocked aside. A hard hit can break a billboard or sheet-metal fence into separate pieces. Market crates can fall off their stall, and parked vans and buses can be pushed. Buildings, large trees and concrete barriers remain solid. On fixed routes, a cleared obstacle stays cleared on later laps, even when its debris has been unloaded.
+
+Press `R`, use the top face button on a gamepad, or tap **重新开始** to return to the start with full condition and restore the scenery. Use `T` or **返回菜单** to choose a different run.
 
 ## Controls
 
@@ -111,7 +122,7 @@ countersteer to straighten up. The chase camera looks toward the exit without ro
 
 - Left: steering arrows and handbrake (手刹)
 - Right: accelerate (油门) or brake / reverse (刹车 / 倒车)
-- Top right: enable tilt steering (重力), reset (重置) or return to the menu (菜单)
+- Top right: enable tilt steering (重力), restart (重开) or return to the menu (菜单)
 
 For Android/Samsung device orientation, test through a secure context. `http://<LAN-IP>:5173` may block motion sensors in Chrome. Use HTTPS, localhost tunneling, or a trusted local setup.
 

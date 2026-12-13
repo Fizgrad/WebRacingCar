@@ -8,6 +8,8 @@ export function createHud(root: HTMLElement) {
   const speed = root.querySelector<HTMLElement>("#speed")!;
   const bar = root.querySelector<HTMLElement>(".speedTrack i")!;
   const trip = root.querySelector<HTMLElement>("#odometer")!;
+  const condition = root.querySelector<HTMLElement>("#condition")!;
+  const health = root.querySelector<HTMLElement>(".condition")!;
   const timing = root.querySelector<HTMLElement>(".race")!;
   const lap = root.querySelector<HTMLElement>("#lap")!;
   const checkpoint = root.querySelector<HTMLElement>("#checkpoint")!;
@@ -19,9 +21,16 @@ export function createHud(root: HTMLElement) {
     if (value !== node.textContent) node.textContent = value;
   }
 
-  return (kmh: number, ratio: number, revs: number, meters: number, race: RaceSnapshot | undefined, showHints: boolean) => {
+  return (kmh: number, ratio: number, revs: number, meters: number, race: RaceSnapshot | undefined,
+    showHints: boolean, damage: number) => {
     put(speed, String(Math.round(kmh)).padStart(3, "0"));
-    put(gear, ratio < 0 ? "R" : String(ratio));
+    put(gear, ratio < 0 ? "R" : ratio === 0 ? "–" : String(ratio));
+    const remaining = damage >= 1 ? 0 : Math.max(1, Math.round(100 * (1 - damage)));
+    if (condition.textContent !== remaining + "%") {
+      put(condition, remaining + "%");
+      health.style.setProperty("--remaining", remaining + "%");
+      health.classList.toggle("low", remaining <= 30);
+    }
     const percent = Math.round(revs * 100);
     if (lastRevs !== percent) {
       lastRevs = percent;

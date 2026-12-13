@@ -49,6 +49,9 @@ const musicToggle = document.getElementById("musicToggle") as HTMLButtonElement 
 const musicStatus = document.getElementById("musicStatus");
 const dreamCaption = document.getElementById("dreamCaption");
 const intrusiveCaption = document.getElementById("intrusiveCaption");
+const wreck = document.getElementById("wreck")!;
+const restartRun = document.getElementById("restartRun")!;
+const leaveRun = document.getElementById("leaveRun")!;
 if (!canvas) throw new Error("renderCanvas not found");
 if (!appRoot) throw new Error("#app not found");
 if (!menuEl) throw new Error("#menu not found");
@@ -133,6 +136,8 @@ const onMobileMenuClick = (): void => {
 const onMobileResetClick = (): void => {
   if (mode === "drive") input.triggerReset();
 };
+restartRun.addEventListener("click", onMobileResetClick);
+leaveRun.addEventListener("click", onMobileMenuClick);
 const onMobileTiltClick = async (): Promise<void> => {
   if (!btnTilt) return;
   (btnTilt as HTMLButtonElement).disabled = true;
@@ -196,6 +201,7 @@ function disposeMemoryRoad(): void {
 }
 
 function resetDreamJourney(): void {
+  wreck.hidden = true;
   driveElapsed = 0;
   journeyDistance = 0;
   lastJourneyPosition = null;
@@ -560,6 +566,8 @@ ctx.engine.runRenderLoop(() => {
     drivingResolution.sample(elapsed);
     if (input.consumeReset()) {
       if (track) {
+        roadside?.reset();
+        phys.breakables.reset();
         ground.follow(track.spawn.position);
         roadside?.update(track.spawn.position);
         vehicle.reset(track.spawn.position, track.spawn.yaw);
@@ -572,10 +580,20 @@ ctx.engine.runRenderLoop(() => {
       }
       tireEffects.clear();
       raceTimer?.resetLap();
+      setMobileDrivingControlsVisible(true);
     }
     const activeVehicle = vehicle;
     phys.step(dt, (fixedDt) => activeVehicle.update(fixedDt, input.state));
     vehicle.syncRender();
+    const impact = vehicle.takeImpact();
+    if (impact) sound.impact(impact);
+    if (vehicle.wrecked && wreck.hidden) {
+      wreck.hidden = false;
+      setMobileDrivingControlsVisible(false);
+      dreamCaption?.classList.remove("visible", "changing");
+      intrusiveCaption?.classList.remove("visible");
+      restartRun.focus({ preventScroll: true });
+    }
 
     const r = vehicle.body.rotation();
     tmpQ.set(r.x, r.y, r.z, r.w);
@@ -585,7 +603,7 @@ ctx.engine.runRenderLoop(() => {
     const yaw = Math.atan2(siny, cosy);
 
     driveElapsed += dt;
-    if (lastJourneyPosition) {
+    if (!vehicle.wrecked && lastJourneyPosition) {
       const delta = Math.hypot(pos.x - lastJourneyPosition.x, pos.z - lastJourneyPosition.z);
       if (delta < 12) journeyDistance += delta;
     }
@@ -605,7 +623,7 @@ ctx.engine.runRenderLoop(() => {
     }
     roadside?.update(pos, driveElapsed);
 
-    const textEventsEnabled = driveElapsed >= TEXT_QUIET_SECONDS;
+    const textEventsEnabled = !vehicle.wrecked && driveElapsed >= TEXT_QUIET_SECONDS;
     const roadState = memoryRoad?.update(
       { x: pos.x, z: pos.z },
       elapsedSeconds,
@@ -617,7 +635,7 @@ ctx.engine.runRenderLoop(() => {
     const site = roadState?.sound ? null : roadside?.nearbySite(pos);
     // Town blocks can be just a second apart at speed. Keep a quiet gap
     // between lines and don't repeat a caption while parked at a landmark.
-    if (roadState?.caption) showDreamCaption(roadState.caption);
+    if (textEventsEnabled && roadState?.caption) showDreamCaption(roadState.caption);
     else if (textEventsEnabled && atmosphere.caption) showDreamCaption(atmosphere.caption, 7.2);
     else if (textEventsEnabled && site?.caption && site.caption !== lastSiteCaption
         && Math.hypot(site.dx, site.dz) <= 23 && driveElapsed > captionUntil + 12
@@ -631,7 +649,7 @@ ctx.engine.runRenderLoop(() => {
       (memoryIntensity * 0.28).toFixed(3),
     );
 
-    if (roadState?.intrusion) {
+    if (textEventsEnabled && roadState?.intrusion) {
       showIntrusiveCaption(roadState.intrusion);
       nextIntrusionAt = Math.max(nextIntrusionAt, driveElapsed + 14);
     } else if (textEventsEnabled && driveElapsed >= nextIntrusionAt) {
@@ -645,8 +663,8 @@ ctx.engine.runRenderLoop(() => {
     followCam.update(dt, vehicle.root.position, tmpQ, vehicle.body.linvel());
     ctx.landscape.aim(pos.x, pos.z, yaw);
     minimap.draw(pos.x, pos.z, yaw, speed, dt);
-    raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
-    tireEffects.update(pos, yaw, vehicle.tireSlip, speed, dt, selectedCar, vehicle.meadowWheels);
+    if (!vehicle.wrecked) raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
+    tireEffects.update(vehicle, yaw, speed, dt, selectedCar, impact);
     const dusk = .5 - .5 * Math.sin((memoryMood + .5) * Math.PI / 2);
     const source = roadState?.sound ?? site ?? null;
     sound.update(vehicle, selectedCar, speed, yaw, dusk, memoryIntensity, source);
@@ -686,7 +704,7 @@ ctx.engine.runRenderLoop(() => {
   if (mode === "drive" && vehicle) {
     updateHud(
       vehicle.speedKmh(), vehicle.gear, vehicle.rpm / selectedCar.redline,
-      journeyDistance, raceTimer?.snapshot(), !isTouchDevice && driveElapsed < 8,
+      journeyDistance, raceTimer?.snapshot(), !vehicle.wrecked && !isTouchDevice && driveElapsed < 8, vehicle.damage,
     );
   }
 });
@@ -698,6 +716,8 @@ if (import.meta.hot) {
     window.removeEventListener("pointerdown", onFirstPointerDown);
     btnMenu?.removeEventListener("click", onMobileMenuClick);
     btnReset?.removeEventListener("click", onMobileResetClick);
+    restartRun.removeEventListener("click", onMobileResetClick);
+    leaveRun.removeEventListener("click", onMobileMenuClick);
     btnTilt?.removeEventListener("click", onMobileTiltClick);
     editorBack?.removeEventListener("click", showMenu);
     canvas.removeEventListener("pointerup", updateDesignStats);

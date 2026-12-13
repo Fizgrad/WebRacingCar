@@ -1,5 +1,6 @@
 import { elevationGLSL } from "../world/elevation";
 import { Scene, ShaderMaterial } from "../babylon";
+import { relativeGLSL, relativeUniforms } from "./relative";
 import { cloudGLSL, Daylight, daylightGLSL, moonGLSL, groundMistGLSL } from "./daylight";
 
 const vertexSource = `
@@ -9,20 +10,23 @@ attribute vec2 uv;
 #ifdef MEADOW
   ${elevationGLSL}
   uniform float rolling;
-  uniform mat4 viewProjection;
 #endif
-uniform mat4 world, worldViewProjection;
-varying vec3 worldPos;
+${relativeGLSL}
+uniform mat4 world;
+varying vec3 toSurface;
 varying vec2 road;
+varying vec2 pavement;
 void main() {
   road = uv;
-  worldPos = (world * vec4(position, 1.)).xyz;
+  toSurface = relativePoint(world, position);
+  // Fine grain and county paving repeat an integer number of times per
+  // kilometre. Remove only whole periods before interpolation, never wrap
+  // per vertex: a triangle can straddle the kilometre boundary.
+  pavement = toSurface.xz + (mod(cameraPosition.xz + 500.,1000.) - 500.);
   #ifdef MEADOW
-    worldPos.y += rolling * elevation(worldPos.xz);
-    gl_Position = viewProjection * vec4(worldPos, 1.);
-  #else
-    gl_Position = worldViewProjection * vec4(position, 1.);
+    toSurface.y += rolling * elevation((world * vec4(position,1.)).xz);
   #endif
+  gl_Position = projectRelative(toSurface);
 }
 `;
 
@@ -37,7 +41,8 @@ uniform vec3 turf, asphalt, lineColor;
 uniform float county;
 uniform vec4 carPose;
 uniform vec4 vFogInfos;
-varying vec3 worldPos;
+varying vec3 toSurface;
+varying vec2 pavement;
 
 // The same broad dapple crosses the gravel and the asphalt. Sample in
 // metres, so the material stays put when the ground snaps to a new tile.
@@ -47,9 +52,9 @@ float sunlight(vec2 p) {
 }
 vec3 field(vec2 p) {
   if (county > .5) {
-    vec4 wear = texture2D(noiseMap,p*.134);
-    vec4 damp = texture2D(noiseMap,p*.017);
-    vec2 uv = p*vec2(.41,.32)+.009*wear.gb;
+    vec4 wear = texture2D(noiseMap,pavement*.134);
+    vec4 damp = texture2D(noiseMap,pavement*.017);
+    vec2 uv = pavement*vec2(.41,.32)+.009*wear.gb;
     vec2 seam = abs(fract(uv)-.5);
     float edge = 1.-smoothstep(.002,.014,min(seam.x,seam.y));
     float moss = smoothstep(.59,.755,damp.b+.14*(wear.g-.5));
@@ -81,7 +86,7 @@ vec3 field(vec2 p) {
 }
 vec3 aerial(vec3 color, float dist) {
   float fog = smoothstep(6., vFogInfos.z, dist);
-  float mist = groundMist(worldPos,dist);
+  float mist = groundMist(toSurface + cameraPosition,dist);
   vec3 light = mix(color,haze+.054*sunColor,mist);
   return mix(light, haze, clamp(fog + .24 * smoothstep(3., .28 * vFogInfos.z, dist), 0., 1.));
 }
@@ -90,7 +95,7 @@ vec3 aerial(vec3 color, float dist) {
 vec3 lowBeams(vec3 surface) {
   float dusk = 1. - smoothstep(.39,.708,skyColor.g);
   if (dusk < .005) return surface;
-  vec2 offset = worldPos.xz - carPose.xy;
+  vec2 offset = toSurface.xz + (cameraPosition.xz - carPose.xy);
   float z = dot(offset,carPose.zw) - 2.;
   if (z < 0. || z > 43.) return surface;
   float x = abs(dot(offset,vec2(carPose.w,-carPose.z)));
@@ -104,8 +109,8 @@ vec3 lowBeams(vec3 surface) {
 
 const groundSource = `${shared}
 void main() {
-  vec2 p = worldPos.xz;
-  float dist = length(cameraPosition - worldPos);
+  vec2 p = toSurface.xz + cameraPosition.xz;
+  float dist = length(toSurface);
   gl_FragColor = vec4(aerial(lowBeams(field(p)), dist), 1.);
 }
 `;
@@ -118,16 +123,20 @@ export function soilSurface(scene: Scene, light: Daylight) {
       precision highp float;
       attribute vec3 position;
       attribute vec4 color;
-      uniform mat4 world, worldViewProjection;
-      varying vec3 worldPos, soil;
+      ${relativeGLSL}
+      uniform mat4 world;
+      varying vec3 toSurface, soil;
+      varying vec2 pavement;
       void main() {
         soil = color.rgb;
-        worldPos = (world * vec4(position,1.)).xyz;
-        gl_Position = worldViewProjection * vec4(position,1.);
+        toSurface = relativePoint(world,position);
+        pavement = toSurface.xz + (mod(cameraPosition.xz + 500.,1000.) - 500.);
+        gl_Position = projectRelative(toSurface);
       }`,
     fragmentSource: `${shared}
       varying vec3 soil;
       void main() {
+        vec3 worldPos = toSurface + cameraPosition;
         vec2 p = worldPos.xz;
         vec4 grit = texture2D(noiseMap,p*.24);
         vec4 silt = texture2D(noiseMap,p*.137);
@@ -136,9 +145,9 @@ export function soilSurface(scene: Scene, light: Daylight) {
         float edge = smoothstep(.017,.135,d) * smoothstep(.0,.025,h);
         vec3 dirt = soil * (.46+.37*grit.r+.46*silt.g) * (.39+.69*skyColor);
         vec3 surface = mix(field(p),dirt,edge);
-        gl_FragColor = vec4(aerial(surface,length(cameraPosition-worldPos)),1.);
+        gl_FragColor = vec4(aerial(surface,length(toSurface)),1.);
       }`,
-  }, { attributes: ["position", "color"], uniforms: ["world", "worldViewProjection", "cameraPosition"] });
+  }, { attributes: ["position", "color"], uniforms: [...relativeUniforms] });
   mat.backFaceCulling = false;
   light.bind(mat);
   mat.setColor3("turf", light.ground);
@@ -149,17 +158,17 @@ const roadSource = `${shared}
 uniform float halfWidth;
 varying vec2 road;
 void main() {
-  vec3 view = normalize(cameraPosition - worldPos);
-  float dist = length(cameraPosition - worldPos);
+  vec3 view = normalize(-toSurface);
+  float dist = length(toSurface);
   float x = abs(road.x);
   float edge = x - halfWidth;
-  vec2 p = worldPos.xz;
+  vec2 p = toSurface.xz + cameraPosition.xz;
   // Grain is world-locked. Wheel tracks, tar repairs and the paving join
   // instead follow the arclength of the road, even around a hairpin.
-  vec4 fine = texture2D(noiseMap, p * .327);
+  vec4 fine = texture2D(noiseMap, pavement * .327);
   vec4 slab = texture2D(noiseMap, p * .0123);
-  vec4 dust = texture2D(noiseMap, p * .79);
-  vec4 seams = texture2D(noiseMap, p * .034 + .012 * slab.gb);
+  vec4 dust = texture2D(noiseMap, pavement * .79);
+  vec4 seams = texture2D(noiseMap, pavement * .034 + .012 * slab.gb);
   float grit = fine.r-.5 + .72 * (dust.r-.5);
   vec4 grooves = texture2D(noiseMap, road * vec2(.257, .004));
   vec4 grain = texture2D(noiseMap, road * vec2(.618,.029));
@@ -245,7 +254,7 @@ export function createLandscape(scene: Scene, light: Daylight) {
     const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
       defines: fragmentSource === groundSource ? ["#define MEADOW"] : [],
       attributes: ["position", "uv"],
-      uniforms: ["world", "worldViewProjection", "viewProjection", "cameraPosition"],
+      uniforms: [...relativeUniforms],
     });
     light.bind(mat);
     mat.setArray4("carPose", pose);

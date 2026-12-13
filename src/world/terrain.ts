@@ -1,5 +1,6 @@
 import { Scene, ShaderMaterial } from "../babylon";
 import { Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
+import { relativeGLSL, relativeUniforms } from "../render/relative";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
@@ -13,9 +14,9 @@ attribute vec4 color;
 #else
   uniform mat4 world;
 #endif
-uniform mat4 viewProjection;
+${relativeGLSL}
 #ifdef GRASS
-  uniform vec3 wind, cameraPosition;
+  uniform vec3 wind;
 #endif
 varying vec3 p, local, n, rgb;
 void main() {
@@ -27,18 +28,19 @@ void main() {
   local = position;
   n = mat3(model)*normal;
   rgb = color.rgb;
-  vec4 worldPos = model*vec4(position,1.);
+  vec3 relative = relativePoint(model,position);
   #ifdef GRASS
     // Bend only the tips. Sink the blades before the entire 11 m patch
     // leaves its LOD range, keeping an opaque pass without alpha sorting.
+    vec3 worldPos = relative + cameraPosition;
     float gust = dot(worldPos.xz,vec2(.753,.491)) - 2900.*wind.x;
     float bend = sin(gust) + .31*sin(gust*2.23+worldPos.x);
-    worldPos.xz += vec2(.123,.057)*bend*max(0.,position.y);
-    float fade = smoothstep(39.,76.,length(cameraPosition-worldPos.xyz));
-    worldPos.y = mix(worldPos.y,model[3].y-.079,fade);
+    relative.xz += vec2(.123,.057)*bend*max(0.,position.y);
+    float fade = smoothstep(39.,76.,length(relative));
+    relative.y = mix(relative.y,model[3].y-cameraPosition.y-.079,fade);
   #endif
-  p = worldPos.xyz;
-  gl_Position = viewProjection*worldPos;
+  p = relative;
+  gl_Position = projectRelative(relative);
 }
 `;
 
@@ -51,28 +53,29 @@ uniform sampler2D noiseMap;
 varying vec3 p, local, n, rgb;
 ${groundMistGLSL}
 vec3 aerial(vec3 color) {
-  float d = length(cameraPosition-p);
+  float d = length(p);
   float fog = clamp((d-vFogInfos.y)/(vFogInfos.z-vFogInfos.y),0.,1.);
-  vec3 light = mix(color,haze+.054*sunColor,groundMist(p,d));
+  vec3 light = mix(color,haze+.054*sunColor,groundMist(p+cameraPosition,d));
   return mix(light,haze,fog);
 }
 `;
 
 const canopySource = `${shared}
 void main() {
-  vec2 uv = p.xz*vec2(.097,.132)+p.y*vec2(.032,.107);
+  vec3 worldPos = p+cameraPosition;
+  vec2 uv = worldPos.xz*vec2(.097,.132)+worldPos.y*vec2(.032,.107);
   vec4 small = texture2D(noiseMap,uv);
   vec4 broad = texture2D(noiseMap,uv*.22);
-  float near = 1.-smoothstep(19.,47.,distance(p,cameraPosition));
+  float near = 1.-smoothstep(19.,47.,length(p));
   float leaves = smoothstep(-.025,.013,rgb.g-rgb.r) * near;
   vec4 sprays = texture2D(noiseMap,uv*3.67+.029*small.gb);
   float holes = .31*small.b + .32*sprays.g + .21*sprays.b + .16*sprays.r;
   if (holes < .374*smoothstep(-.025,.013,rgb.g-rgb.r)) discard;
-  vec3 view = normalize(cameraPosition-p);
+  vec3 view = normalize(-p);
   vec3 normal = normalize(n+vec3(.0001)+(sprays.gba-.44)*leaves*.57);
   if (dot(normal,view)<0.) normal=-normal;
   float flecks = .681 + .54*small.g + .43*(small.r-.5) + .753*(broad.b-.5);
-  float dapple = texture2D(noiseMap,p.xz*.00128+wind.xy+vec2(.18,.6)).b;
+  float dapple = texture2D(noiseMap,worldPos.xz*.00128+wind.xy+vec2(.18,.6)).b;
   float corona = smoothstep(.43,.724,broad.g+.42*(small.g-.5));
   float wrap = smoothstep(-.34,.79,dot(normal,sunDir));
   float back = pow(max(0.,dot(-view,sunDir)),3.);
@@ -88,7 +91,7 @@ void main() {
 
 const grassSource = `${shared}
 void main() {
-  vec3 view = normalize(cameraPosition-p);
+  vec3 view = normalize(-p);
   float glow = pow(max(0.,dot(-view,sunDir)),4.);
   float angle = abs(dot(normalize(n+vec3(.0001)),sunDir));
   float sun = smoothstep(.33,.72,skyColor.g);
@@ -101,10 +104,10 @@ void main() {
 
 const waterSource = `${shared}
 void main() {
-  vec2 uv = p.xz * vec2(.051,.192);
+  vec2 uv = (p.xz+cameraPosition.xz) * vec2(.051,.192);
   vec4 wave = texture2D(noiseMap,uv+wind.xy*14.);
   vec4 breeze = texture2D(noiseMap,uv*.29-wind.yx*7.);
-  vec3 view = normalize(cameraPosition-p);
+  vec3 view = normalize(-p);
   vec3 normal = normalize(vec3((wave.g-.5)*.081,1.,(breeze.g-.5)*.165+.034*(wave.r-.5)));
   vec3 r = reflect(-view,normal);
   float shore = rgb.r + (wave.b-.5)*.048;
@@ -137,7 +140,7 @@ function terrainSurface(scene: Scene, light: Daylight, name: string, fragmentSou
   const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
     defines,
     attributes: ["position", "normal", "color"],
-    uniforms: ["world", "viewProjection", "cameraPosition"],
+    uniforms: [...relativeUniforms],
   });
   light.bind(mat);
   mat.setColor3("turf", light.ground);

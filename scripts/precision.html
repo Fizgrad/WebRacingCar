@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>County — WebGL distance check</title>
+<canvas width="384" height="240"></canvas>
+<pre id="result">Rendering…</pre>
+<script type="module">
+  import { FreeCamera, Vector3 } from "../src/babylon.ts";
+  import { createRenderContext } from "../src/render/scene.ts";
+  import { frontage } from "../src/world/county/facades.ts";
+  import { countySurface } from "../src/world/county/surface.ts";
+
+  const canvas = document.querySelector("canvas");
+  const output = document.querySelector("#result");
+  const { scene, engine, daylight } = createRenderContext(canvas);
+  engine.setSize(384, 240);
+  const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+  const camera = new FreeCamera("test", Vector3.Zero(), scene);
+  camera.minZ = 0.25;
+  camera.maxZ = 1500;
+  camera.fov = 0.86;
+  daylight.county = true;
+  daylight.update(0.1);
+  const { material } = countySurface(scene, daylight);
+  const shop = frontage(3, true).mesh(scene, "shop", material);
+  shop.isVisible = false;
+  const building = shop.createInstance("building");
+  function pixels(z) {
+    camera.position.set(-9, 2.75, z - 18);
+    building.position.set(0, 0, z);
+    scene.render();
+    const data = new Uint8Array(canvas.width * canvas.height * 4);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    return data;
+  }
+
+  try {
+    // Use integer translations to keep the camera-to-shop vector exact.
+    // The texture, sun and camera orientation are otherwise identical.
+    building.rotation.y = Math.PI / 2;
+    camera.rotation.set(0.145, 0.38, 0);
+    pixels(0);
+    await scene.whenReadyAsync();
+    const baseline = pixels(0);
+    const visible = baseline.filter((v, i) => i % 4 === 0 && Math.abs(v - baseline[0]) > 20);
+    if (visible.length < 4000) throw Error("Shop missing from reference frame");
+    const results = [];
+    for (const km of [1, 5, 10, 50, 100]) {
+      const frame = pixels(km * 1000);
+      let changed = 0;
+      for (let i = 0; i < frame.length; i += 4) {
+        if ([0, 1, 2].some(k => Math.abs(frame[i+k] - baseline[i+k]) > 10)) changed++;
+      }
+      results.push(km + " km: " + changed + " changed pixels");
+      if (changed > 8 || gl.getError() !== gl.NO_ERROR) throw Error(results.at(-1));
+    }
+    output.textContent = "PASS\n" + results.join("\n");
+  } catch (error) {
+    output.textContent = "FAIL: " + error;
+    throw error;
+  }
+</script>

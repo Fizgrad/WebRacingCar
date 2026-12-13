@@ -1,5 +1,6 @@
 import { ShaderMaterial, type Scene } from "../../babylon";
 import { daylightGLSL, type Daylight } from "../../render/daylight";
+import { relativeGLSL, relativeUniforms } from "../../render/relative";
 import { signAtlas, W, H, COL, ROW } from "./signs";
 
 const vertexSource = `
@@ -12,7 +13,7 @@ attribute vec2 uv;
 #else
  uniform mat4 world;
 #endif
-uniform mat4 viewProjection;
+${relativeGLSL}
 varying vec4 paint;
 varying vec3 p, n, local;
 varying vec2 st;
@@ -23,11 +24,11 @@ void main(){
     mat4 model=world;
   #endif
   local=position;
-  p=(model*vec4(position,1.)).xyz;
+  p=relativePoint(model,position);
   n=mat3(model)*normal;
   st=uv;
   paint=color;
-  gl_Position=viewProjection*vec4(p,1.);
+  gl_Position=projectRelative(p);
 }`;
 const fragmentSource = `
 #ifdef COUNTY_DERIVATIVES
@@ -36,7 +37,6 @@ const fragmentSource = `
 precision highp float;
 ${daylightGLSL}
 uniform sampler2D noiseMap,signs;
-uniform vec3 cameraPosition,wind;
 uniform vec4 vFogInfos;
 varying vec3 p,n,local;
 varying vec2 st;
@@ -57,7 +57,7 @@ float courses(vec2 uv, vec2 pixel, float halfLine){
   return line.x+line.y-line.x*line.y;
 }
 void main(){
- vec3 V=cameraPosition-p;
+ vec3 V=-p;
  float dist=length(V);
  V/=dist;
  vec3 N=normalize(n);
@@ -172,7 +172,7 @@ export function countySurface(scene: Scene, day: Daylight) {
     {
       defines: scene.getEngine().getCaps().standardDerivatives ? ["#define COUNTY_DERIVATIVES"] : [],
       attributes: ["position", "normal", "color", "uv"],
-      uniforms: ["world", "viewProjection", "cameraPosition"],
+      uniforms: [...relativeUniforms],
     },
   );
   material.backFaceCulling = false;

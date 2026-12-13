@@ -10,7 +10,8 @@ import { buildWheel } from "./wheels";
 export function createCarModel(scene: Scene, daylight: Daylight, car: CarSpec) {
   const root = new TransformNode(`${car.id}.root`, scene);
   const finish = carFinish(scene, daylight);
-  buildBody(car).mesh(`${car.id}.body`, scene, finish).parent = root;
+  const shell = buildBody(car).mesh(`${car.id}.body`, scene, finish);
+  shell.parent = root;
   const { shadow, projection } = carShadow(scene, car, daylight);
   const wheels = [0, 1, 2, 3].map((i) => {
     const side = i % 2 ? -1 : 1;
@@ -25,7 +26,7 @@ export function createCarModel(scene: Scene, daylight: Daylight, car: CarSpec) {
     return mesh;
   });
   return {
-    root, wheels, shadow,
+    root, shell, wheels, shadow,
     setLights(brake: boolean, reversing: boolean): void {
       finish.setFloat("brake", brake ? 1 : 0);
       projection.setFloat("brake", brake ? 1 : 0);

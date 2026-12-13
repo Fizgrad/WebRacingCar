@@ -1,4 +1,4 @@
-import { OBSTACLE, ROAD, SceneryBodies } from "../physics/scenery";
+import { OBSTACLE, ROAD, SceneryBodies, part } from "../physics/scenery";
 import { RoadClearance } from "./clearance";
 import { elevation } from "../world/elevation";
 import { buildBarrier } from "./barrier";
@@ -118,29 +118,23 @@ export function buildPlayerTrack(
 
   const startC = centerline[0];
   const startT = tangentAt(centerline, 0, closed);
-  const markers = new SceneryMesh();
   const yaw = Math.atan2(startT.x, startT.z);
-  let hasMarker = false;
   for (const side of [-1, 1]) {
     const x = side * (half + .84);
     const u = startC.x + startT.z * x, v = startC.z - startT.x * x;
     if (!clearance.allows(u, v, .39, .12)) continue;
-    hasMarker = true;
-    const h = elevation(u,v);
-    props.box(u, h + 1.11, v, .184, 2.22, .17, yaw);
-    props.box(u, h + .188, v, .52, .376, .56, yaw);
-    markers.box([.18,.175,.21],x,h+.88,0,.159,1.76,.169);
-    markers.box([.51,.465,.48],x,h+.188,0,.52,.376,.56);
-    markers.box([.957,.312,.246],x,h+1.78,0,.372,.913,.096);
+    const markers = new SceneryMesh();
+    markers.box([.18,.175,.21],0,.88,0,.159,1.76,.169);
+    markers.box([.51,.465,.48],0,.188,0,.52,.376,.56);
+    markers.box([.957,.312,.246],0,1.78,0,.372,.913,.096);
     for (let i = 0; i < 3; i++) {
-      markers.box([.968,.855,.669],x,h+1.519+i*.259,-.056,.373,.093,.024);
+      markers.box([.968,.855,.669],0,1.519+i*.259,-.056,.373,.093,.024);
     }
-  }
-  if (hasMarker) {
     const startMarkers = markers.mesh(scene, "track.markers", fixtures);
-    startMarkers.position.set(startC.x, 0, startC.z);
+    startMarkers.position.set(u, elevation(u, v), v);
     startMarkers.parent = root;
     startMarkers.rotation.y = yaw;
+    props.prop(startMarkers, [part(125, .52, .376, .56), part(19, .184, 2.22, .17)]);
   }
 
   const spawnPos = new Vector3(startC.x - startT.x * 2.0, 0.52, startC.z - startT.z * 2.0);

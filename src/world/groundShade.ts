@@ -1,4 +1,5 @@
 import { elevationGLSL } from "./elevation";
+import { relativeGLSL, relativeUniforms } from "../render/relative";
 import { DirectionalLight, MeshBuilder, Scene, ShaderMaterial, Vector3 } from "../babylon";
 
 /** One instanced ground projection for the trees, rocks and cottages. Its
@@ -15,9 +16,8 @@ export function groundShade(scene: Scene, paved = false, flat = false) {
       #else
         uniform mat4 world;
       #endif
-      uniform mat4 viewProjection;
+      ${relativeGLSL}
       uniform vec3 lightDirection;
-      uniform vec3 cameraPosition;
       varying vec2 local;
       varying float fade;
       void main() {
@@ -34,7 +34,9 @@ export function groundShade(scene: Scene, paved = false, flat = false) {
         local = position.xz;
         fade = 1. - smoothstep(85.,260.,length(cameraPosition-origin));
         vec2 p = origin.xz + offset;
-        gl_Position = viewProjection * vec4(p.x,${flat ? "0." : "elevation(p)"}+${paved ? ".15" : ".031"},p.y,1.);
+        vec2 relative = (origin.xz-cameraPosition.xz) + offset;
+        float height = ${flat ? "0." : "elevation(p)"}+${paved ? ".15" : ".031"};
+        gl_Position = projectRelative(vec3(relative.x,height-cameraPosition.y,relative.y));
       }`,
     fragmentSource: `
       precision highp float;
@@ -46,7 +48,7 @@ export function groundShade(scene: Scene, paved = false, flat = false) {
         float alpha = .49*(1.-smoothstep(.43,1.,d)) + .41*(1.-smoothstep(.02,.81,root));
         gl_FragColor = vec4(.023,.028,.06,fade*alpha);
       }`,
-  }, { attributes: ["position"], uniforms: ["world", "viewProjection", "cameraPosition"], needAlphaBlending: true });
+  }, { attributes: ["position"], uniforms: [...relativeUniforms], needAlphaBlending: true });
   const sun = scene.getLightByName("sun");
   if (sun instanceof DirectionalLight) material.setVector3("lightDirection", sun.direction);
   else material.setVector3("lightDirection", new Vector3(-0.42, -0.22, -1));

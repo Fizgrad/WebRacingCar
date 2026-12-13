@@ -1,4 +1,4 @@
-import { SceneryBodies } from "../physics/scenery";
+import { SceneryBodies, part } from "../physics/scenery";
 import type { PhysicsWorld } from "../physics/world";
 import { ShaderMaterial, TransformNode } from "../babylon";
 import { exterior } from "../render/exterior";
@@ -31,6 +31,10 @@ export function buildEndlessStartArea(
   root.parent = parent;
 
   const bodies = new SceneryBodies(phys);
+  const frameMat = exterior(scene, daylight, "endless.start.steel");
+  const shadowMat = trussProjection(ctx);
+  const fence = new TransformNode("endless.start.fence", scene);
+  fence.parent = parent;
   const forwardX = Math.sin(yaw);
   const forwardZ = Math.cos(yaw);
   function post(x: number, z: number, w: number, h: number, d: number) {
@@ -100,22 +104,39 @@ export function buildEndlessStartArea(
     const offset = s > 0 ? 7.81 : 10.25;
     const fenceX = offset * s;
     const spacing = 3.87;
-    post(fenceX, spacing * 5.5, .175, 1.24, spacing * 17 + .15);
-    for (let j = 0; j <= 17; j++) {
-      const z = (j - 3) * spacing;
-      const h = 1.26 + 0.051 * Math.cos(4.57 * j + s);
-      frame.box(wood, fenceX, h * 0.5, z, 0.137, h, 0.156);
-      shadow.quad(dark, [fenceX - 0.08, 0, z], [fenceX + 0.08, 0, z], [fenceX + 0.08, h, z], [fenceX - 0.08, h, z]);
-      shadow.quad(dark, [fenceX - 0.18, 0, z - 0.14], [fenceX + 0.18, 0, z - 0.14], [fenceX + 0.18, 0, z + 0.14], [fenceX - 0.18, 0, z + 0.14]);
-      frame.box(silver, fenceX, h - 0.014, z, 0.141, 0.043, 0.161);
-      if (j % 4 === 0) frame.box(ivory, fenceX, 1.07, z, 0.142, 0.146, 0.161);
-      if (j === 17) continue;
-      for (const y of [0.48, 0.976]) {
-        const o = fenceX - 0.079 * s;
-        frame.beam(steel, [o, y, z], [o, y - 0.052, z + spacing * 0.5], 0.021);
-        frame.beam(steel, [o, y - 0.052, z + spacing * 0.5], [o, y, z + spacing], 0.021);
-      }
+    const panel = new SceneryMesh();
+    panel.box(wood, 0, .63, 0, .137, 1.26, .156);
+    panel.box(silver, 0, 1.246, 0, .141, .043, .161);
+    panel.box(ivory, 0, 1.07, 0, .142, .146, .161);
+    for (const y of [.48, .976]) {
+      const o = -.079 * s;
+      panel.beam(steel, [o, y, 0], [o, y - .052, spacing * .5], .021);
+      panel.beam(steel, [o, y - .052, spacing * .5], [o, y, spacing], .021);
     }
+    const section = panel.mesh(scene, "fence.panel", frameMat);
+    section.isVisible = false;
+    section.parent = fence;
+    const projection = new SceneryMesh();
+    projection.quad(dark, [-.08, 0, 0], [.08, 0, 0], [.08, 1.26, 0], [-.08, 1.26, 0]);
+    const shade = projection.mesh(scene, "fence.shadow", shadowMat);
+    shade.isVisible = false;
+    shade.parent = fence;
+    for (let j = 0; j < 17; j++) {
+      const z = (j - 3) * spacing;
+      const board = section.createInstance("endless.fence");
+      const cast = shade.createInstance("endless.fence.shadow");
+      for (const node of [board, cast]) {
+        node.parent = fence;
+        node.position.set(center.x + fenceX * forwardZ + z * forwardX, 0, center.z - fenceX * forwardX + z * forwardZ);
+        node.rotation.y = yaw;
+        node.freezeWorldMatrix();
+      }
+      bodies.prop(board, [part(17, .14, 1.26, .15), part(4, .045, .54, spacing - .17, .71, -.079 * s, spacing / 2)], { shade: cast });
+    }
+    // A fixed end post anchors the last run.
+    const end = 14 * spacing;
+    frame.box(wood, fenceX, .63, end, .137, 1.26, .156);
+    post(fenceX, end, .14, 1.26, .16);
   }
   frame.box(dark, 0, 4.914, -0.516, 4.034, 0.876, 0.327);
   frame.box(steel, 0, 5.374, -0.648, 4.114, 0.068, 0.49);
@@ -142,9 +163,7 @@ export function buildEndlessStartArea(
         [x, 0.099, z], [x, 0.099, z + 0.48], [x + 0.47, 0.099, z + 0.48], [x + 0.47, 0.099, z]);
     }
   }
-  const frameMat = exterior(scene, daylight, "endless.start.steel");
   frame.mesh(scene, "endless.start.structure", frameMat).parent = root;
-  const shadowMat = trussProjection(ctx);
   shadow.quad(dark, [-2, 4.48, -0.66], [2, 4.48, -0.66], [2, 5.35, -0.66], [-2, 5.35, -0.66]);
   shadow.mesh(scene, "endless.start.projection", shadowMat).parent = root;
 
@@ -160,6 +179,7 @@ export function buildEndlessStartArea(
     sceneryExclusion,
     dispose(): void {
       bodies.dispose();
+      fence.dispose();
       root.dispose(false, false);
       frameMat.dispose();
       shadowMat.dispose();
@@ -174,11 +194,21 @@ function trussProjection({ scene, daylight }: RenderContext) {
     vertexSource: `
       precision highp float;
       attribute vec3 position;
-      uniform mat4 world, viewProjection;
+      #ifdef INSTANCES
+        attribute vec4 world0, world1, world2, world3;
+      #else
+        uniform mat4 world;
+      #endif
+      uniform mat4 viewProjection;
       uniform vec3 sunDir, cameraPosition;
       varying float fade;
       void main() {
-        vec3 p = (world*vec4(position,1.)).xyz;
+        #ifdef INSTANCES
+          mat4 model = mat4(world0, world1, world2, world3);
+        #else
+          mat4 model = world;
+        #endif
+        vec3 p = (model*vec4(position,1.)).xyz;
         p.xz -= sunDir.xz * p.y / (.49+sunDir.y);
         p.y = .074;
         fade = 1.-smoothstep(55.,175.,length(cameraPosition-p));

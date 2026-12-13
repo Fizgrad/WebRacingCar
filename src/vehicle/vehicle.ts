@@ -15,6 +15,8 @@ import type { CarSpec } from "./cars";
 import { DriverControls, resolveLongitudinalCommands } from "./controlLogic";
 import { Powertrain } from "./powertrain";
 import { TyrePatch } from "./tyres";
+import { Damage, type Impact } from "./damage";
+import { Crumple } from "./crumple";
 
 /**
  * Generic vehicle: chassis rigid body + 4 raycast wheels with a Pacejka-lite
@@ -50,6 +52,9 @@ export interface Vehicle {
   driveLoad(): number;
   readonly gear: number;
   readonly rpm: number;
+  readonly damage: number;
+  readonly wrecked: boolean;
+  takeImpact(): Impact | undefined;
   /** Tyre scrub 0–1 for smoke, tracks and sound. */
   tireSlip: number;
   /** Bit masks in wheel order (front left, front right, rear left, rear right). */
@@ -122,6 +127,9 @@ export function createVehicle(
   // ── visual ──
   const model = createCarModel(scene, daylight, spec);
   const { root, shadow } = model;
+  const panels = new Crumple(model.shell);
+  const damage = new Damage(world, body, (hit, loss) => panels.dent(hit, loss));
+  const unsubscribe = phys.listen(damage);
 
   // ── wheels ──
   const w = spec.wheelLocalPos;
@@ -171,6 +179,8 @@ export function createVehicle(
     body.resetForces(true);
     body.resetTorques(true);
     setYaw(body, yaw);
+    damage.reset();
+    panels.restore();
     controls.reset();
     transmission.reset();
     v.tireSlip = v.groundedWheels = v.meadowWheels = 0;
@@ -193,21 +203,24 @@ export function createVehicle(
     tmpQ.set(r.x, r.y, r.z, r.w);
     const forward = tmpHeading.set(2 * (r.x * r.z + r.w * r.y), 0, 1 - 2 * (r.x * r.x + r.y * r.y)).normalize();
     const linvel = body.linvel();
+    damage.begin(linvel);
     const angvel = body.angvel();
     const speed = Math.hypot(linvel.x, linvel.z); // m/s, planar
     const signedForwardSpeed = linvel.x * forward.x + linvel.z * forward.z;
 
-    controls.step(dt, input, speed, signedForwardSpeed, spec);
-    const longitudinal = resolveLongitudinalCommands(
-      controls.throttle, controls.brake, signedForwardSpeed,
-    );
-    const drive = transmission.step(
+    const disabled = damage.wrecked;
+    if (disabled) controls.reset();
+    else controls.step(dt, input, speed, signedForwardSpeed, spec);
+    const longitudinal = disabled
+      ? { forwardDrive: 0, reverseDrive: 0, serviceBrake: .6 }
+      : resolveLongitudinalCommands(controls.throttle, controls.brake, signedForwardSpeed);
+    const drive = disabled ? 0 : transmission.step(
       dt, signedForwardSpeed, longitudinal.forwardDrive, longitudinal.reverseDrive,
     );
-    model.setLights(input.handbrake || longitudinal.serviceBrake > .05, transmission.gear < 0);
+    model.setLights(!disabled && (input.handbrake || longitudinal.serviceBrake > .05), !disabled && transmission.gear < 0);
 
-    const coast = transmission.overrun * (1 - longitudinal.serviceBrake);
-    const axleForce = drive - Math.sign(signedForwardSpeed) * coast;
+    const coast = disabled ? 0 : transmission.overrun * (1 - longitudinal.serviceBrake);
+    const axleForce = drive * (1 - .62 * damage.fraction ** 2) - Math.sign(signedForwardSpeed) * coast;
     const steerAngle = controls.angle;
     let grip = 0;
     let scrub = 0;
@@ -302,7 +315,7 @@ export function createVehicle(
     // A bounded yaw moment, never a velocity or orientation rewrite. Allow
     // intentional slip under handbrake; progressively catch the tail on exit.
     const assist = grip * clamp((speed - 3) / 8, 0, 1);
-    if (assist > 0) {
+    if (assist > 0 && !disabled) {
       const across = linvel.x * forward.z - linvel.z * forward.x;
       const beta = Math.atan2(across, Math.abs(signedForwardSpeed) + 1);
       // Staying on the gas and turning into an established slide floats the
@@ -351,6 +364,7 @@ export function createVehicle(
   }
 
   function dispose(): void {
+    unsubscribe();
     model.dispose();
     world.removeRigidBody(body);
   }
@@ -370,9 +384,12 @@ export function createVehicle(
     body,
     root,
     speedKmh,
-    driveLoad: () => transmission.load,
-    get gear() { return transmission.gear; },
-    get rpm() { return transmission.rpm; },
+    driveLoad: () => damage.wrecked ? 0 : transmission.load,
+    get gear() { return damage.wrecked ? 0 : transmission.gear; },
+    get rpm() { return damage.wrecked ? 0 : transmission.rpm; },
+    get damage() { return damage.fraction; },
+    get wrecked() { return damage.wrecked; },
+    takeImpact: () => damage.takeImpact(),
     reset,
     update,
     syncRender,

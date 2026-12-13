@@ -9,8 +9,8 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false, ws: false, watch: null },
 });
 const load = (name) => server.ssrLoadModule("/src/" + name + ".ts");
-const [{ Scene, Vector3 }, { createPhysicsWorld }, { createVehicle }, { CARS }, { Daylight }] = await Promise.all(
-  ["babylon", "physics/world", "vehicle/vehicle", "vehicle/cars", "render/daylight"].map(load),
+const [{ Scene, Vector3 }, { createPhysicsWorld }, { createVehicle }, { CARS }, { Daylight }, { SceneryBodies }] = await Promise.all(
+  ["babylon", "physics/world", "vehicle/vehicle", "vehicle/cars", "render/daylight", "physics/scenery"].map(load),
 ).finally(() => server.close());
 
 const engine = new NullEngine();
@@ -122,6 +122,63 @@ function check(car) {
   assert.equal(vehicle.groundedWheels, 15);
   assert.ok(vehicle.speedKmh() > 40 && vehicle.speedKmh() < 90);
   floor.userData = undefined;
+  assert.equal(vehicle.damage, 0, "ordinary driving caused damage");
+
+  // Damage must track the impulse across the wall, not speed along it.
+  const wall = new SceneryBodies(phys);
+  wall.box(1.18, 1, 20, 0.1, 3, 110);
+  start();
+  body.setLinvel({ x: 3, y: 0, z: 36 }, true);
+  run(8);
+  assert.ok(vehicle.takeImpact()?.x > 0.8, "missing side contact");
+  assert.ok(vehicle.damage < 0.02, "glancing scrape treated like a head-on crash");
+  wall.dispose();
+
+  const shell = scene.getMeshByName(car.id + ".body");
+  const vertices = () => Float32Array.from(shell.getVerticesData("position"));
+  start(18);
+  const original = vertices();
+  wall.box(0, 1.5, 5, 160, 4, 0.12);
+  run(70);
+  assert.ok(vehicle.damage > 0 && vehicle.damage < 0.08, "minor impact");
+  assert.ok(vehicle.takeImpact()?.z > 2, "front contact expected");
+  assert.equal(vehicle.takeImpact(), undefined);
+  assert.notDeepEqual(vertices(), original, "impact left the bodywork untouched");
+  const first = vehicle.damage;
+  run(90, gas);
+  assert.equal(vehicle.damage, first, "resting contact kept charging damage");
+
+  start(36);
+  run(40);
+  assert.ok(vehicle.damage > 0.15 && vehicle.damage < 0.35);
+  for (let i = 0; i < 3; i++) {
+    const previous = vehicle.damage;
+    body.setTranslation(spawn.position, true);
+    body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    body.setLinvel({ x: 0, y: 0, z: 11.75 }, true);
+    run(45);
+    assert.ok(vehicle.damage > previous, "successive impacts must accumulate");
+  }
+  assert.ok(vehicle.wrecked);
+
+  start(160);
+  run(20);
+  wall.dispose();
+  assert.ok(vehicle.wrecked, "hard impact should disable car");
+  assert.equal(vehicle.rpm, 0);
+  assert.equal(vehicle.gear, 0);
+  assert.equal(vehicle.driveLoad(), 0);
+  for (const input of [gas, brake]) {
+    run(120, { ...input, steer: 1 });
+    assert.ok(vehicle.speedKmh() < 0.2, "wreck could still drive");
+  }
+  start();
+  assert.equal(vehicle.damage, 0);
+  assert.equal(vehicle.takeImpact(), undefined);
+  assert.deepEqual(vertices(), original, "restart left dents");
+  run(60, gas);
+  assert.ok(vehicle.speedKmh() > 20, "restart did not restore power");
 
   results.push({
     car: car.label,

@@ -27,6 +27,9 @@ export interface RenderContext {
 export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   const engine = new Engine(canvas, true, {
     antialias: true,
+    // Preserve local offsets when composing the chase camera and models
+    // far along the endless highway. WebGL uniforms are still float32.
+    useHighPrecisionMatrix: true,
     stencil: false,
     preserveDrawingBuffer: false,
     powerPreference: "high-performance",

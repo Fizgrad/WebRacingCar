@@ -1,4 +1,5 @@
 import type { Vehicle } from "../vehicle/vehicle";
+import type { Impact } from "../vehicle/damage";
 import type { CarSpec } from "../vehicle/cars";
 import type { MemorySound } from "../world/memoryRoad";
 import { filter, gain, glide, noise, oscillator, room } from "./acoustics";
@@ -61,6 +62,7 @@ export class DriveAudio {
   private engine?: OscillatorNode;
   private cylinders = 0;
   private gear = 0;
+  private lastImpact = -1;
 
   constructor() {
     this.hall.connect(this.output);
@@ -86,10 +88,38 @@ export class DriveAudio {
 
   stop() {
     this.gear = 0;
+    this.lastImpact = -1;
     const now = this.ctx.currentTime;
     glide(this.bus.gain, 0, now, 0.066);
     this.echoes.listen(null, 0);
     this.radio.atmosphere(0, 1);
+  }
+
+  /** Short body knock followed by a brighter rattle. Rate-limit repeated
+   * contacts with the same tumbling prop without hiding a hard collision. */
+  impact({ strength, loose }: Impact) {
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (ctx.state !== "running" || (t - this.lastImpact < .095 && strength < .65)) return;
+    this.lastImpact = t;
+    const thud = oscillator(ctx, loose ? 151 : 113, [1, .34, .16, .03]);
+    const body = gain(ctx, 0);
+    thud.frequency.exponentialRampToValueAtTime(39, t + .135);
+    body.gain.linearRampToValueAtTime(.28 * strength, t + .005);
+    body.gain.exponentialRampToValueAtTime(.0001, t + .31);
+    thud.connect(body).connect(this.effects);
+    thud.start(t);
+    thud.stop(t + .32);
+    const src = ctx.createBufferSource();
+    src.buffer = this.sample;
+    const band = filter(ctx, "bandpass", loose ? 1870 : 866, .86);
+    const rattle = gain(ctx, 0);
+    const end = t + .17 + .41 * strength;
+    rattle.gain.linearRampToValueAtTime(.12 + .48 * strength, t + .007);
+    rattle.gain.exponentialRampToValueAtTime(.0001, end);
+    band.frequency.exponentialRampToValueAtTime(266, end);
+    src.connect(band).connect(rattle).connect(this.effects);
+    src.start(t, .4 + strength);
+    src.stop(end);
   }
 
   update(
@@ -127,9 +157,9 @@ export class DriveAudio {
     glide(this.engine.frequency, rpm / 120, now, 0.024);
     glide(this.wobble.frequency, 6 + 9 * rev, now, 0.049);
     glide(this.muffler.frequency, 201 + pulse * (1.06 + 0.45 * load), now);
-    glide(this.motor.gain, 0.015 + 0.011 * rev + 0.054 * load, now, 0.035);
+    glide(this.motor.gain, car.wrecked ? 0 : 0.015 + 0.011 * rev + 0.054 * load, now, 0.035);
     glide(this.airbox.band.frequency, 264 + pulse * 1.5, now);
-    glide(this.airbox.level.gain, 0.005 + 0.12 * load + 0.026 * rev, now);
+    glide(this.airbox.level.gain, car.wrecked ? 0 : 0.005 + 0.12 * load + 0.026 * rev, now);
 
     if (this.gear > 0 && gear > 0 && gear !== this.gear) {
       // The muted mechanical thunk follows the gearbox and its torque cut.
