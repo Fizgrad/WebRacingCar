@@ -79,6 +79,18 @@ export function skyGarden(scene: Scene, parent: TransformNode, stone: ShaderMate
       }
     }
   }
+  // A driver sees the underside of the island. Give it recessed courses,
+  // transverse ribs and a spillway rather than the bottom of a flat box.
+  for (let j=0; j<3; j++) {
+    g.box(j===2 ? mortar : trim,0,-.439-j*.225,0,15.95-j*1.497,.261,10.81-j*1.581);
+  }
+  for (let j=-4;j<=4;j++) {
+    g.box(limestone, j*1.39,-1.031,0,.295,.18,7.56);
+    for (const d of [-1,1]) {
+      g.box(trim,j*1.39,-1.162,d*3.338,.549,.258,.721);
+    }
+  }
+  for (const z of [-1.91,1.637]) g.box(limestone,-side*7.946,.632,z,1.427,.561,.295);
   g.mesh(scene, parent.name + ".terraces", stone).parent = parent;
   const falls = new SceneryMesh();
   for (let j = 0; j < 33; j++) {

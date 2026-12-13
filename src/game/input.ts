@@ -97,6 +97,8 @@ export class Input implements MobileBindings {
   }
 
   private onDown = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
+    if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
     this.keys.add(e.code);
     if (e.code === "KeyR") this.state.reset = true;
   };

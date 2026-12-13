@@ -102,6 +102,12 @@ void main() {
   vec3 reflection = mix(skyColor*vec3(.276,.365,.411),zenith(r),smoothstep(.005,.12,r.y));
   vec3 water = mix(turf*vec3(.14,.34,.335),reflection,.33+.56*rim);
   water += .84*sunColor*glint;
+  if (rgb.g>.9 && rgb.b<.5) {
+    vec2 uvTile = (local.xz + wave.gb*.095)*2.;
+    vec2 edge = smoothstep(.93,1.,abs(fract(uvTile)*2.-1.));
+    vec3 basin = vec3(.11,.547,.591)*(.79+.38*wave.b-.14*max(edge.x,edge.y));
+    water = mix(basin,reflection,.23+.68*rim) + sunColor*.67*glint;
+  }
   if (rgb.b>.5) {
     vec2 sheet = vec2(local.z*.302,local.y*.031+wind.x*74.);
     vec4 spray = texture2D(noiseMap,sheet);

@@ -1,56 +1,67 @@
-import { Engine, FreeCamera, Scene, Vector3 } from "../babylon";
+import { FreeCamera, TransformNode, Vector3 } from "../babylon";
 import { Daylight } from "../render/daylight";
+import type { RenderContext } from "../render/scene";
+import { buildRibbon } from "../track/ribbon";
 import type { CarSpec } from "../vehicle/cars";
 import { createCarModel } from "../vehicle/model";
 
-export interface CarPreview {
-  canvas: HTMLCanvasElement;
-  dispose(): void;
-}
-
-export function createCarPreview(car: CarSpec): CarPreview {
-  const canvas = document.createElement("canvas");
-  canvas.width = 384;
-  canvas.height = 232;
-  canvas.className = "carPreviewCanvas";
-  canvas.style.pointerEvents = "none";
-
-  const engine = new Engine(canvas, true, {
-    antialias: true,
-    stencil: false,
-    preserveDrawingBuffer: false,
-    powerPreference: "low-power",
-  });
-  engine.setHardwareScalingLevel(1);
-
-  const scene = new Scene(engine);
-  scene.useRightHandedSystem = true;
-  scene.clearColor.set(0, 0, 0, 0);
-  const camera = new FreeCamera("preview.camera", new Vector3(4.9, 1.82, 4.75), scene);
-  camera.setTarget(new Vector3(0, 0.16, 0));
-  camera.fov = 0.485;
+/** One parked model in the game scene. No additional WebGL contexts,
+ * physics bodies or independent render loops for thumbnails. */
+export function createCarPreview(ctx: RenderContext) {
+  const { scene, daylight } = ctx;
+  const camera = new FreeCamera("menu.camera", new Vector3(0, 1.29, -7), scene);
+  camera.detachControl();
+  camera.maxZ = 1500;
+  camera.minZ = 0.1;
   scene.activeCamera = camera;
+  const stage = new TransformNode("menu.stage", scene);
+  camera.parent = stage;
+  const fill = new Daylight(daylight.noise);
+  fill.update(2);
+  fill.sky.set(0.75, 0.82, 0.96);
+  fill.sun.set(-0.34, 0.88, -0.22).normalize();
+  const line = Array.from({ length: 81 }, (_, i) => ({ x: 0, z: i * 4 - 45 }));
+  const { mesh } = buildRibbon(ctx, stage, "menu.tarmac", line, 5.6, false);
+  // Streamed verges are normally fixed in world space. Here the entire stage can turn.
+  for (const tuft of mesh.getChildMeshes()) tuft.unfreezeWorldMatrix();
+  ctx.landscape.aim(0, 0, 0);
+  let car: ReturnType<typeof createCarModel> | undefined;
+  let current: CarSpec | undefined;
 
-  const { root, shadow, wheels } = createCarModel(scene, new Daylight(), car);
-  for (const wheel of wheels) wheel.parent = root;
-  shadow.parent = root;
-  shadow.position.y = -0.46;
-  root.rotation.y = -0.21;
+  function select(next: CarSpec) {
+    if (current === next) return;
+    current = next;
+    car?.dispose();
+    car = createCarModel(scene, fill, next);
+    car.root.parent = stage;
+    for (const wheel of car.wheels) wheel.parent = car.root;
+    car.shadow.parent = car.root;
+    car.shadow.position.y = -0.45;
+    car.root.position.y = 0.52;
+    car.root.rotation.y = 2.23;
+    resize();
+  }
 
-  let disposed = false;
-  engine.runRenderLoop(() => {
-    if (disposed) return;
-    root.rotation.y -= Math.min(engine.getDeltaTime(), 80) * 0.00034;
-    scene.render();
-  });
+  function resize() {
+    if (!car) return;
+    const aspect = ctx.engine.getAspectRatio(camera);
+    const portrait = matchMedia("(max-aspect-ratio: 1/1)").matches;
+    stage.rotation.y = portrait ? 0.425 : 0.555;
+    const width = portrait ? Math.max(6.34, aspect * 10.4) : Math.max(10.54, aspect * 5.8);
+    const focal = Math.max(7.9, width / aspect / 0.78);
+    camera.fov = 2 * Math.atan(width / aspect / (2 * focal));
+    camera.position.set(0, 0.47 + 0.129 * focal, -focal);
+    camera.rotation.set(0.128 + (portrait ? 0.196 : -0.05) * camera.fov, 0, 0);
+    car.root.position.x = portrait ? 0 : -0.189 * width;
+  }
 
   return {
-    canvas,
-    dispose(): void {
-      disposed = true;
-      engine.stopRenderLoop();
-      scene.dispose();
-      engine.dispose();
+    select,
+    resize,
+    dispose() {
+      car?.dispose();
+      camera.dispose();
+      stage.dispose(false, false);
     },
   };
 }

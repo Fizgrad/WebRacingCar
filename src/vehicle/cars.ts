@@ -9,6 +9,8 @@ export interface CarSpec {
   id: "apex-rs" | "retro-wedge" | "v10-strada";
   label: string;
   description: string;
+  /** Quoted engine output for the selector only, in metric horsepower. */
+  powerPS: number;
 
   // ── geometry ──
   /** Half-extents of the physics collider (cuboid). */
@@ -60,8 +62,8 @@ export interface CarSpec {
 export const APEX_RS: CarSpec = {
   id: "apex-rs",
   label: "Apex RS",
-  description:
-    "1450 kg • 525 PS NA flat-six RWD • swan-neck wing, huge aero, razor-sharp turn-in.",
+  powerPS: 525,
+  description: "水平对置六缸　/　灵敏转向",
   chassisHalf: { x: 0.95, y: 0.16, z: 2.21 },
   mass: 1450,
   wheelRadiusFront: 0.34,
@@ -102,7 +104,8 @@ export const APEX_RS: CarSpec = {
 export const RETRO_WEDGE: CarSpec = {
   id: "retro-wedge",
   label: "Retro Wedge",
-  description: "1100 kg • 478 PS twin-turbo V8 • raw, light, snappy.",
+  powerPS: 478,
+  description: "双涡轮增压　/　轻量车身",
   chassisHalf: { x: 0.97, y: 0.15, z: 2.15 },
   mass: 1100,
   wheelRadiusFront: 0.33,
@@ -140,8 +143,8 @@ export const RETRO_WEDGE: CarSpec = {
 export const V10_STRADA: CarSpec = {
   id: "v10-strada",
   label: "V10 Strada",
-  description:
-    "1340 kg • 640 PS NA V10 RWD • razor wedge, huge aero, hyper-quick turn-in.",
+  powerPS: 640,
+  description: "自然吸气 V10　/　高下压力",
   chassisHalf: { x: 0.99, y: 0.15, z: 2.20 },
   mass: 1340,
   wheelRadiusFront: 0.34,

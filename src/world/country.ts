@@ -1,4 +1,5 @@
 import type { Scene, ShaderMaterial } from "../babylon";
+import { warm, brass, blue } from "./props";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 const siding: Tint = [0.791, 0.718, 0.592];
@@ -33,10 +34,18 @@ export function cottage(scene: Scene, material: ShaderMaterial, style: "cottage"
     const z = s * 2.42;
     for (const w of [-2.04, 2.04]) {
       g.box(cream, w, 1.54, z, 1.33, 1.52, 0.082);
-      g.box(glass, w, 1.54, z + s * 0.049, 1.161, 1.367, 0.039);
+      g.box(dream && w>0 ? warm : glass, w, 1.54, z + s * 0.049, 1.161, 1.367, 0.039);
       g.box(cream, w, 1.54, z + s * 0.074, 0.053, 1.385, 0.031);
       g.box(cream, w, 1.63, z + s * 0.076, 1.23, 0.072, 0.038);
       g.box(cream, w, 0.781, z + s * 0.061, 1.46, 0.111, 0.29);
+    }
+    if (dream) {
+      for(const w of [-2.04,2.04]) for(const d of [-1,1]) {
+        g.box(blue,w+d*.851,1.557,z+s*.076,.329,1.47,.088);
+        for (let j=0; j<8; j++) g.box(slate,w+d*.85,1.04+j*.154,z+s*.125,.276,.033,.028);
+      }
+      g.box(brass,.333,1.19,z+s*.116,.079,.116,.133);
+      g.box(warm,0,2.39,z+s*.552,.21,.113,.106);
     }
     const span = barn ? 2.195 : 0.991;
     g.box(wood, 0, 1.286, z, span, 2.153, 0.104);

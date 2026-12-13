@@ -1,36 +1,25 @@
+import { Props, brass, rubber } from "./props";
 import type { Scene, ShaderMaterial, TransformNode } from "../babylon";
-import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
+import { Finish, SceneryMesh, type Tint } from "./sceneryMesh";
 
 type Section = [x: number, y: number, z: number, radius: number, depth: number];
 
 /** Tapered elliptical sections perpendicular to a spine in the XY plane. */
 function loft(g: SceneryMesh, tint: Tint, path: Section[], sides = 12): void {
-  let previous: Vertex[] = [];
-  for (let i = 0; i < path.length; i++) {
+  g.surface(tint, sides, path.length - 1, (j,i) => {
     const [x, y, z, r, d] = path[i];
     const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
     const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    const ring: Vertex[] = [];
-    for (let j = 0; j < sides; j++) {
-      const t = 2 * Math.PI * j / sides;
-      const c = Math.cos(t);
-      ring.push([x - r * c * Math.sin(angle), y + r * c * Math.cos(angle), z + d * Math.sin(t)]);
-    }
-    if (i > 0) {
-      for (let j = 0; j < sides; j++) {
-        const k = (j + 1) % sides;
-        const value = 0.88 + 0.129 * Math.cos(j * 2 * Math.PI / sides) + 0.033 * Math.sin(i * 31 + j * 17);
-        g.quad(tint, previous[j], previous[k], ring[k], ring[j], value);
-      }
-    }
-    previous = ring;
-  }
+    const t = 2 * Math.PI * j / sides;
+    const c = Math.cos(t);
+    return [x - r * c * Math.sin(angle), y + r * c * Math.cos(angle), z + d * Math.sin(t)];
+  }, (j,i) => .89 + .105*Math.cos(j * 2 * Math.PI / sides) + .016*Math.sin(i*31 + j*17));
 }
 
 export function buildSauropod(scene: Scene, parent: TransformNode, material: ShaderMaterial): void {
-  const g = new SceneryMesh();
-  const jade: Tint = [0.436, 0.692, 0.584];
-  const shade: Tint = [0.263, 0.439, 0.405];
+  const g = new Props();
+  const jade: Tint = [0.39, 0.591, 0.477, Finish.hide];
+  const shade: Tint = [0.194, 0.314, 0.297, Finish.hide];
   const chalk: Tint = [0.865, 0.838, 0.657];
   loft(g, jade, [
     [-18, 6.73, 0, 0.028, 0.028], [-15, 6.4, 0, 0.269, 0.26], [-12, 6.45, 0, 0.46, 0.38],
@@ -50,10 +39,13 @@ export function buildSauropod(scene: Scene, parent: TransformNode, material: Sha
         [dx - 0.23, 2.28, z, 0.555, 0.52], [dx + 0.056, 3.33, z, 0.759, 0.675],
         [dx, 4.35, z, 0.744, 0.661], [x, 5.67, z * 0.98, 1.112, 0.998], [x, 6.74, z * 0.77, 0.938, 0.87],
       ]);
-      g.box(shade, dx, 0.18, z, 1.462, 0.34, 1.11);
+      g.soft(shade, dx, .146, z, 1.58, .337, 1.28, .85, 12, 6);
+      for (let j=-1;j<=1;j++) g.soft([.48,.432,.312],dx+.663-.1*j*j,.17,z+j*.31,.32,.314,.289,.7,8,5);
     }
     loft(g, shade, [[6.871, 16.933, s * 0.738, 0.05, 0.055], [7.084, 16.984, s * 0.741, 0.224, 0.109], [7.31, 17, s * 0.71, 0.01, 0.01]]);
     loft(g, chalk, [[7, 17.027, s * 0.817, 0.03, 0.015], [7.093, 17.044, s * 0.82, 0.078, 0.04], [7.21, 17.04, s * 0.78, 0.005, 0.005]]);
+    g.soft(rubber,8.048,16.538,s*.427,.184,.127,.049,.93,8,5);
+    g.pipe(shade,[[7.234,16.213,s*.487],[7.803,16.142,s*.493],[8.347,16.166,s*.249]],.041,5);
     for (let i = 0; i < 11; i++) {
       const t = 0.25 + i * 0.18;
       const x = -1 + 4.3 * Math.cos(t);
@@ -76,9 +68,9 @@ export function buildWatcher(
   scene: Scene, parent: TransformNode, material: ShaderMaterial, i: number,
   style: "watcher" | "bound" | "alabaster" | "violet" = "watcher",
 ) {
-  const g = new SceneryMesh();
+  const g = new Props();
   const coat: Tint = style === "alabaster" ? [0.932, 0.811, 0.731] :
-    style === "violet" ? [0.574, 0.471, 0.724] : [0.116, 0.088, 0.146];
+    style === "violet" ? [0.574, 0.471, 0.724] : [0.145, 0.112, 0.167, Finish.cloth];
   const ivory: Tint = [0.951, 0.852, 0.749];
   loft(g, coat, [
     [0, 4.16, 0, 1.127, 0.789], [0, 4.61, 0, 1.168, 0.824], [0, 5.75, 0, 0.996, 0.77],
@@ -104,6 +96,15 @@ export function buildWatcher(
     [0, 13.162, 0.05, 0.838, 0.889], [0, 13.657, 0.111, 0.747, 0.728], [0, 13.96, 0.123, 0.498, 0.449],
     [0, 14.132, 0.096, 0.033, 0.038],
   ], 16);
+  // Folds fall outward from the collar without hiding the blank mask.
+  if (style === "bound" || style === "watcher") {
+    const collar: Tint = [.255,.191,.24,Finish.cloth];
+    for (const d of [-1,1]) {
+      g.triangle(collar,[0,9.6,-.926],[d*1.137,11.022,-.642],[d*.588,11.625,-.611],.69,1.36);
+      g.pipe(collar,[[d*1.006,4.216,-.468],[d*.732,7.518,-.501],[d*.849,9.44,-.697]],.064);
+    }
+    for(let j=0;j<5;j++) g.disc(brass,[0,6.286+j*.719,-.831],.071,.052,"z",8);
+  }
   if (style === "bound") {
     loft(g, [0.202, 0.146, 0.245], [[0, 12.826, 0.025, 0.828, 0.896], [0, 13.241, 0.05, 0.871, 0.929]], 24);
     loft(g, [0.549, 0.416, 0.654], [[0, 4.42, 0, 1.271, 0.931], [0, 5.12, 0, 1.214, 0.91]], 16);
@@ -128,7 +129,7 @@ export function buildWatcher(
 export function buildCorridor(
   scene: Scene, parent: TransformNode, material: ShaderMaterial, side: number, ordinal: number,
 ) {
-  const g = new SceneryMesh();
+  const g = new Props();
   const plaster: Tint = [0.858, 0.751, 0.421];
   const edge: Tint = [0.449, 0.334, 0.184];
   const light: Tint = [1.64, 1.575, 1.225];

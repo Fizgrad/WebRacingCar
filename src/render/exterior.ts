@@ -3,7 +3,7 @@ import type { Daylight } from "../render/daylight";
 
 /** Weathering at real-world scale on the existing vertex colours. World
  * coordinates keep the surface continuous across separate concrete panels. */
-export function exterior(scene: Scene, daylight: Daylight, name: string) {
+export function exterior(scene: Scene, daylight: Daylight, name: string, memory = false) {
   const mat = new ShaderMaterial(name, scene, {
     vertexSource: `
       precision highp float;
@@ -16,6 +16,10 @@ export function exterior(scene: Scene, daylight: Daylight, name: string) {
       #endif
       uniform mat4 viewProjection;
       varying vec3 worldPos, n, pigment;
+      #ifdef MEMORY
+        varying float finish;
+        varying vec3 local;
+      #endif
       void main() {
         #ifdef INSTANCES
           mat4 model = mat4(world0,world1,world2,world3);
@@ -23,7 +27,14 @@ export function exterior(scene: Scene, daylight: Daylight, name: string) {
           mat4 model = world;
         #endif
         worldPos = (model*vec4(position,1.)).xyz;
-        n = mat3(model)*normal;
+        #ifdef MEMORY
+          local = position;
+          finish = color.a;
+          mat3 m = mat3(model);
+          n = mat3(cross(m[1],m[2]),cross(m[2],m[0]),cross(m[0],m[1])) * normal;
+        #else
+          n = mat3(model)*normal;
+        #endif
         pigment = color.rgb;
         gl_Position = viewProjection*vec4(worldPos,1.);
       }`,
@@ -33,6 +44,10 @@ export function exterior(scene: Scene, daylight: Daylight, name: string) {
       uniform vec3 cameraPosition, sunDir, sunColor, skyColor, haze;
       uniform sampler2D noiseMap;
       varying vec3 worldPos, n, pigment;
+      #ifdef MEMORY
+        varying float finish;
+        varying vec3 local;
+      #endif
       void main() {
         vec3 view = cameraPosition - worldPos;
         float distanceToEye = length(view);
@@ -41,6 +56,10 @@ export function exterior(scene: Scene, daylight: Daylight, name: string) {
         if (dot(face,view) < 0.) face = -face;
         vec2 p = vec2(worldPos.x + .79*worldPos.z, worldPos.y);
         if (abs(face.y) > .69) p = worldPos.xz;
+        #ifdef MEMORY
+          p = local.xy + vec2(.61,-.13)*local.z;
+          if (abs(face.y) > .69) p = local.xz;
+        #endif
         vec4 fine = texture2D(noiseMap, p * .31);
         vec4 porous = texture2D(noiseMap, p * .076);
         vec4 runs = texture2D(noiseMap, p * vec2(.097,.009));
@@ -54,6 +73,36 @@ export function exterior(scene: Scene, daylight: Daylight, name: string) {
         float rim = pow(max(0.,1.-dot(face,view)),3.);
         color *= .17 + sky*.94 + .85*key*sunColor;
         color += (.041+.051*rim)*skyColor + sunColor*.267*pow(light,25.);
+        #ifdef MEMORY
+          // The geometry is animated, so grain is locked to the object, not
+          // projected from the roadside. Reflect the same sky as the car.
+          vec3 bounce = reflect(-view, face);
+          float skyWeight = smoothstep(-.23,.24,bounce.y);
+          vec3 horizon = mix(vec3(.19,.145,.16), mix(haze,skyColor,skyWeight), skyWeight);
+          float streak = texture2D(noiseMap,p*vec2(.043,.72)).g;
+          float fresnel = .09 + .91*rim;
+          float glint = pow(light,84.);
+          if (finish > 6.5) {
+            // Pebbled hide, dark in the folds.
+            float scales = smoothstep(.27,.67,fine.g);
+            color *= .87 + .16*scales + .09*porous.g;
+          } else if (finish > 5.5) {
+            color = pigment*(.96+.16*rim);
+          } else if (finish > 4.5) {
+            float grain = sin(p.y*132.+streak*5.+13.*porous.b);
+            color *= .92 + .21*streak + .056*grain*(1.-smoothstep(4.,18.,distanceToEye));
+          } else if (finish > 3.5) {
+            color = color*(.94+.11*fine.g) + skyColor*.083*rim;
+          } else if (finish > 2.5) {
+            color = mix(color,pigment*horizon*(1.04+.32*skyWeight),.43+.29*rim)
+                  + .12*fresnel*horizon + .6*sunColor*glint;
+          } else if (finish > 1.5) {
+            color += .29*fresnel*horizon + .37*sunColor*glint;
+          } else {
+            float pits = smoothstep(.53,.84,porous.b+.25*(fine.g-.5));
+            color *= 1.-.23*pits;
+          }
+        #endif
         color *= ao;
         // Flat road paint remains lit by the sky instead of ground spill.
         if (worldPos.y<.113 && face.y>.94) color = pigment*(.65+.27*fine.r+.092*fine.g);
@@ -61,6 +110,7 @@ export function exterior(scene: Scene, daylight: Daylight, name: string) {
         gl_FragColor = vec4(mix(color,haze,fog),1.);
       }`,
   }, {
+    defines: memory ? ["#define MEMORY"] : [],
     attributes: ["position", "normal", "color"],
     uniforms: ["world", "viewProjection", "cameraPosition"],
   });

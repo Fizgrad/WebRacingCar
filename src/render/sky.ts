@@ -32,9 +32,9 @@ export function buildSky(ctx: RenderContext): DreamSky {
   horizon.mesh.parent = root;
   const ranges = buildRanges(scene, ctx.daylight);
   ranges.mesh.parent = root;
-  const lavender = unlitMat("sky.lavender", scene, palette.lavender);
-  const pink = unlitMat("sky.pink", scene, palette.pink);
-  const cream = unlitMat("sky.cream", scene, palette.cream);
+  const lavender = crystal("sky.lavender", scene, palette.lavender);
+  const pink = crystal("sky.pink", scene, palette.pink);
+  const cream = crystal("sky.cream", scene, palette.cream);
   const materials = [horizon.material, ranges.material, lavender, pink, cream];
 
   const seed = mulberry32(0x9e37);
@@ -57,6 +57,7 @@ export function buildSky(ctx: RenderContext): DreamSky {
       Math.sin(angle) * distance,
     );
     shard.rotation.set(seed() * Math.PI, seed() * Math.PI, seed() * Math.PI);
+    shard.scaling.set(0.61, 1.14, 0.66);
     shard.material = i % 3 === 0 ? pink : i % 3 === 1 ? lavender : cream;
     shard.isPickable = false;
     shard.parent = root;
@@ -103,15 +104,16 @@ function applyMood(
     from[1] + (to[1] - from[1]) * mix,
     from[2] + (to[2] - from[2]) * mix,
   );
-  material.emissiveColor.copyFrom(material.diffuseColor);
+  material.emissiveColor.copyFrom(material.diffuseColor).scaleInPlace(0.18);
 }
 
-function unlitMat(name: string, scene: Scene, color: Color3): StandardMaterial {
+function crystal(name: string, scene: Scene, color: Color3): StandardMaterial {
   const material = new StandardMaterial(name, scene);
   material.diffuseColor = color.clone();
-  material.emissiveColor = color.clone();
-  material.specularColor = new Color3(0, 0, 0);
-  material.disableLighting = true;
+  material.emissiveColor = color.scale(.18);
+  material.specularColor = new Color3(.87,.72,.78);
+  material.specularPower = 44;
+  material.alpha = .76;
   return material;
 }
 

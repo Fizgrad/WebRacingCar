@@ -8,7 +8,9 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 - Floating doors, impossible stairways, memory shards, stone circles and giant roadside figures
 - Track-bound memory encounters: portals, empty pools, playgrounds, repeated houses, and bus stops
 - Four slowly shifting atmosphere chapters with event-triggered dream captions
-- Brief landmark signal interruptions on Endless Highway, with the ambient fracture loop disabled
+- Clear driving instruments and readable story captions, without timed glitches or full-screen corruption
+- Live sunset car selection, a compact radio and a lap display for closed courses
+- Furnished roadside memories, with weathered surfaces, projected shadows and animated details
 - Level chase camera with a fixed field of view, smooth yaw and portrait framing
 - Contoured car bodies, model-specific wheels, reactive lights and headlight pools at dusk
 - Weathered asphalt, worn markings, gravel shoulders, fading tire tracks and adaptive driving resolution
@@ -67,6 +69,7 @@ npm run typecheck && npm run lint && npm run build
 
 ### Desktop
 
+- In the menu use arrow keys to browse, `Enter` to select, and `Esc` to change car. You can also click any option.
 - `W` / `ArrowUp`: throttle
 - `S` / `ArrowDown`: brake, then reverse once stopped
 - `A/D` / `ArrowLeft/ArrowRight`: steer
@@ -79,23 +82,22 @@ npm run typecheck && npm run lint && npm run build
 
 ### Mobile
 
-- Tilt phone left/right to steer
-- Right button: gas
-- Left button: brake / reverse
-- Top-right button: menu
+- Left: steering arrows and handbrake (手刹)
+- Right: accelerate (油门) or brake / reverse (刹车 / 倒车)
+- Top right: enable tilt steering (重力), reset (重置) or return to the menu (菜单)
 
 For Android/Samsung device orientation, test through a secure context. `http://<LAN-IP>:5173` may block motion sensors in Chrome. Use HTTPS, localhost tunneling, or a trusted local setup.
 
 ## Custom Track Mode
 
-Choose **Custom — Draw Your Own** to open the top-down keypoint editor.
+Choose **绘制记忆 / Track Editor** to open the top-down keypoint editor.
 
 - Click empty ground to add key points.
 - Drag existing points to reshape the route.
 - Green point = start, red point = end, blue points = intermediate controls.
 - Use the curve smoothness slider to move between straighter connections and smoother arc-like bends.
-- Use the mouse wheel to zoom; the side panel shows the approximate view scale.
-- Click **Start driving** or press `Enter` when the route is ready.
+- Use the mouse wheel to zoom. The panel shows the point count and estimated route length. Closed loops need at least three points.
+- Click **开始驾驶** or press `Enter` when the route is ready.
 
 The final path is still processed by the track builder: high-curvature regions are smoothed, unsafe corners are rounded, the road ribbon is generated from centerline normals, and Rapier trimesh colliders are created.
 

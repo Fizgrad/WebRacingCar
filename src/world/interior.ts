@@ -1,8 +1,9 @@
+import type { Daylight } from "../render/daylight";
 import { Scene, ShaderMaterial } from "../babylon";
 
 /** Local-space lighting for the open hallway. Repeat the two rows of
  * fluorescent tubes in the mesh's own coordinates, even on mirrored bends. */
-export function corridorMaterial(scene: Scene) {
+export function corridorMaterial(scene: Scene, light: Daylight) {
   const mat = new ShaderMaterial("memory.hall", scene, {
     vertexSource: `
       precision highp float;
@@ -22,7 +23,8 @@ export function corridorMaterial(scene: Scene) {
     fragmentSource: `
       precision highp float;
       uniform vec4 vFogInfos;
-      uniform vec3 vFogColor;
+      uniform vec3 vFogColor, skyColor, sunColor;
+      uniform sampler2D noiseMap;
       varying vec3 p, rgb, up;
       varying float depth;
       void main() {
@@ -47,6 +49,14 @@ export function corridorMaterial(scene: Scene) {
           c *= (.59+.41*smoothstep(-.03,.53,trim))*(.97+.061*paper*(1.-smoothstep(18.,41.,depth)));
           c *= .88+.12*up.z;
         }
+        vec2 uv = up.y>.9 ? p.xz : vec2(p.x+.721*p.z,p.y);
+        vec4 fibres = texture2D(noiseMap,uv*.318);
+        vec4 damp = texture2D(noiseMap,uv*.039);
+        float openings = smoothstep(2.86,7.,-p.x) + smoothstep(8.23,13.3,abs(p.z));
+        float grain = .927+.122*fibres.g+.18*(fibres.r-.5);
+        c *= grain*(1.-.18*smoothstep(.48,.89,damp.b+.09*fibres.g));
+        c += rgb*(.144*skyColor+.08*sunColor)*openings;
+        if(p.y>3.49) c = rgb*skyColor*grain*(.81+.21*damp.g);
         if (rgb.r > 1.5) c = vec3(1.72,1.64,1.34);
         float fog = smoothstep(vFogInfos.y,vFogInfos.z,depth);
         gl_FragColor = vec4(mix(c,vFogColor,fog),1.);
@@ -56,5 +66,6 @@ export function corridorMaterial(scene: Scene) {
     uniforms: ["world", "worldViewProjection", "cameraPosition"],
   });
   mat.backFaceCulling = false;
+  light.bind(mat);
   return mat;
 }

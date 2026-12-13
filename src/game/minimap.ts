@@ -16,8 +16,6 @@ export class Minimap {
   private size = 180; // CSS px
   private centerline: ReadonlyArray<Vec2> = [];
   private closed = false;
-  private fracture = 0;
-  private glitchFrame = 0;
 
   /** Smoothed visible-radius (m) so the zoom doesn't jitter with speed. */
   private smoothedRadius = 80;
@@ -36,16 +34,8 @@ export class Minimap {
     this.canvas.className = "minimap";
     this.canvas.width = this.size * dpr;
     this.canvas.height = this.size * dpr;
-    this.canvas.style.position = "fixed";
-    this.canvas.style.right = "12px";
-    this.canvas.style.top = "12px";
-    this.canvas.style.width = `${this.size}px`;
-    this.canvas.style.height = `${this.size}px`;
-    this.canvas.style.border = "1px solid rgba(255,244,223,0.62)";
-    this.canvas.style.borderRadius = "2px 16px 2px 16px";
-    this.canvas.style.background = "rgba(255,246,234,0.70)";
-    this.canvas.style.boxShadow = "0 8px 24px rgba(58,38,76,0.15)";
-    this.canvas.style.pointerEvents = "none";
+    this.canvas.setAttribute("role", "img");
+    this.canvas.setAttribute("aria-label", "赛道小地图，车头朝上");
     this.canvas.style.display = "none";
     container.appendChild(this.canvas);
 
@@ -62,9 +52,6 @@ export class Minimap {
 
   show(): void { this.canvas.style.display = "block"; }
   hide(): void { this.canvas.style.display = "none"; }
-  setFracture(amount: number): void {
-    this.fracture = Math.max(0, Math.min(1, amount));
-  }
 
   /**
    * Draw the minimap.
@@ -87,9 +74,23 @@ export class Minimap {
     const ppm = (s / 2) / r;
     const cx = s / 2;
     const cy = s / 2;
-    this.glitchFrame = Math.floor(performance.now() / 170);
 
     ctx.clearRect(0, 0, s, s);
+    // Registration rings evoke an analogue direction finder.
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255,235,244,0.21)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, s * 0.31, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < 48; i++) {
+      const a = i * Math.PI / 24;
+      const x = Math.cos(a), y = Math.sin(a);
+      const inner = s / 2 - (i % 6 ? 7 : 13);
+      ctx.moveTo(cx + x * inner, cy + y * inner);
+      ctx.lineTo(cx + x * (s / 2 - 3), cy + y * (s / 2 - 3));
+    }
+    ctx.stroke();
 
     // Track polyline — convert world deltas into car-local space first.
     // local +X = car right, local +Z = car forward. The minimap is heading-up:
@@ -97,8 +98,8 @@ export class Minimap {
     const sy = Math.sin(yaw);
     const cyaw = Math.cos(yaw);
     if (this.centerline.length >= 2) {
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#554867";
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#fff1dd";
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       ctx.beginPath();
@@ -107,13 +108,6 @@ export class Minimap {
       let pen = false;
       const pointCount = this.centerline.length + (this.closed ? 1 : 0);
       for (let i = 0; i < pointCount; i++) {
-        const fracturedGap =
-          this.fracture > 0.16 &&
-          minimapHash(this.glitchFrame * 89 + i * 31) < this.fracture * 0.025;
-        if (fracturedGap) {
-          pen = false;
-          continue;
-        }
         const p = this.centerline[i % this.centerline.length];
         const dx = p.x - carX;
         const dz = p.z - carZ;
@@ -134,17 +128,6 @@ export class Minimap {
         }
       }
       ctx.stroke();
-      if (this.fracture > 0.12) {
-        const ghostX = minimapSignedHash(this.glitchFrame * 47) * this.fracture * 6;
-        const ghostY = minimapSignedHash(this.glitchFrame * 59) * this.fracture * 3;
-        ctx.save();
-        ctx.translate(ghostX, ghostY);
-        ctx.globalAlpha = this.fracture * 0.28;
-        ctx.strokeStyle = "#e06f99";
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-        ctx.restore();
-      }
 
       drawDotIfVisible(ctx, this.centerline[0], carX, carZ, yaw, r, cx, cy, ppm, "#69a98b");
       if (!this.closed) {
@@ -158,40 +141,22 @@ export class Minimap {
     // Car marker — heading-up minimap, so the car always points upward.
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.fillStyle = "#e06f99";
+    ctx.fillStyle = "#ffabc8";
     ctx.beginPath();
-    ctx.moveTo(0, -7);
-    ctx.lineTo(5, 5);
-    ctx.lineTo(-5, 5);
+    ctx.moveTo(0, -12);
+    ctx.lineTo(9, 9);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-9, 9);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = "#352c4b";
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
     ctx.restore();
 
-    // North arrow / "scale" hint at bottom-left.
-    ctx.fillStyle = "rgba(53,44,75,0.58)";
-    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText(`${(r * 2).toFixed(0)} m`, 8, s - 8);
-
-    if (this.fracture > 0.28) {
-      const strips = Math.floor(this.fracture * 4);
-      ctx.save();
-      for (let i = 0; i < strips; i++) {
-        const y = minimapHash(this.glitchFrame * 101 + i * 17) * s;
-        ctx.fillStyle = `rgba(224,111,153,${(this.fracture * 0.08).toFixed(3)})`;
-        ctx.fillRect(0, y, s, 1 + this.fracture * 3);
-      }
-      if (
-        this.fracture > 0.62 &&
-        minimapHash(this.glitchFrame * 127) < this.fracture * 0.45
-      ) {
-        ctx.fillStyle = "rgba(161,79,120,0.72)";
-        ctx.fillText("SIGNAL LOST", 8, 16);
-      }
-      ctx.restore();
-    }
+    ctx.fillStyle = "#fff5f3";
+    ctx.font = "13px monospace";
+    ctx.fillText(`${(r * 2).toFixed(0)}m`, 29, s - 42);
   }
 
   dispose(): void {
@@ -222,15 +187,6 @@ function drawDotIfVisible(
   ctx.beginPath();
   ctx.arc(cx + localX * ppm, cy - localZ * ppm, 3.5, 0, Math.PI * 2);
   ctx.fill();
-}
-
-function minimapHash(seed: number): number {
-  const value = Math.sin(seed * 12.9898 + 31.731) * 43758.5453;
-  return value - Math.floor(value);
-}
-
-function minimapSignedHash(seed: number): number {
-  return minimapHash(seed) * 2 - 1;
 }
 
 /**

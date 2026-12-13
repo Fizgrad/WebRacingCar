@@ -99,7 +99,7 @@ export function stoneRing(scene: Scene, parent: TransformNode, material: ShaderM
     for (const f of [0, 0.096, 0.483, 0.87, 1]) {
       const ring = corners.map(([a, b], i): Vertex => {
         const phase = 19 * f + 2.881 * i + x + z;
-        const scale = 0.5 - 0.046 * f - 0.069 * f ** 8 + 0.041 * Math.sin(phase);
+        const scale = 0.5 - 0.046 * f - 0.069 * f ** 8 + 0.052 * Math.sin(phase);
         const u = scale * a * width, v = scale * b * depth;
         return [x + u * Math.cos(yaw) - v * Math.sin(yaw), y + height * f + 0.074 * Math.cos(phase),
           z + u * Math.sin(yaw) + v * Math.cos(yaw)];
@@ -117,9 +117,9 @@ export function stoneRing(scene: Scene, parent: TransformNode, material: ShaderM
     const a = i * step;
     const b = a + step / 2;
     const color = i % 3 === 0 ? chalk : slate;
-    rock(color, radius * Math.cos(a), -0.21, radius * Math.sin(a), a, 1.96, 6.45, 2.03);
+    rock(color, radius * Math.cos(a), -0.21, radius * Math.sin(a), a + .092*Math.cos(i*4), 1.96+.21*Math.sin(i), 6.45, 2.03);
     const r = radius * Math.cos(step / 2);
-    rock(color, r * Math.cos(b), 6.01, r * Math.sin(b), b + Math.PI / 2, 5.47, 0.94, 1.87);
+    rock(color, r * Math.cos(b), 6.01, r * Math.sin(b), b + Math.PI / 2, 5.47, .92+.11*Math.sin(3.84*i), 1.87);
   }
   for (const s of [-1, 1]) rock(dark, 0, -0.24, s * 2.45, 0, 1.98, 8.27, 1.87);
   rock(dark, 0, 7.86, 0, 0, 2.09, 1.08, 6.88);
@@ -141,8 +141,11 @@ export function pyramidCourses(scene: Scene, parent: TransformNode, material: Sh
         ];
         for (let k = 0; k < blocks; k++) {
           const left = width * (k * 2 / blocks - 1), right = width * ((k + 1) * 2 / blocks - 1);
+          // Short, dark returns give each block a tapered mortar joint.
+          const seam = .023 * width/blocks;
+          g.quad(color,p(left,width,y),p(left+seam,width,y),p(left+seam,width,top),p(left,width,top),.52);
           const shade = 0.81 + 0.094 * Math.sin(11.8 * i + 17 * k + 3 * j) + 0.094 * (i / count);
-          g.quad(color, p(left, width, y), p(right, width, y), p(right, width, top), p(left, width, top), shade);
+          g.quad(color, p(left+seam, width, y), p(right, width, y), p(right, width, top), p(left+seam, width, top), shade);
         }
         g.quad(color, p(-width, width, top), p(width, width, top), p(inner, inner, top), p(-inner, inner, top), 1.13);
       }

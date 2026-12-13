@@ -84,6 +84,7 @@ export class TrackDesigner {
     this.camera = cam;
     this.scene.activeCamera = cam;
 
+    this.rebuildPreview();
     this.canvas.addEventListener("pointerdown", this.onDown);
     this.canvas.addEventListener("pointermove", this.onMove);
     this.canvas.addEventListener("pointerup", this.onUp);
@@ -110,7 +111,7 @@ export class TrackDesigner {
   }
 
   hasUsableStroke(): boolean {
-    return this.points.length >= 2;
+    return this.points.length >= (this.closed ? 3 : 2);
   }
 
   clear(): void {
@@ -142,17 +143,14 @@ export class TrackDesigner {
     return this.points.length;
   }
 
-  scaleText(): string {
-    const r = this.camera?.radius ?? 200;
-    return `view ${(r * 2).toFixed(0)} m`;
-  }
-
   statsText(): string {
+    if (!this.hasUsableStroke()) {
+      return `${this.points.length} 个节点 · ${this.closed ? "闭合需 3 个节点" : "至少放置 2 个节点"}`;
+    }
     const path = this.buildPath();
-    const len = pathLength(path);
     const minR = minTurnRadius(path);
-    const warning = minR < 18 && path.length >= 3 ? ` · narrow turn ${minR.toFixed(0)} m` : "";
-    return `${this.points.length} points · ${this.segmentMode}${this.isClosed() ? " · closed" : ""} · ${len.toFixed(0)} m${warning} · ${this.scaleText()}`;
+    const turn = minR < 18 ? ` · 急弯 R${minR.toFixed(0)} m` : "";
+    return `${this.points.length} 个节点 · ${pathLength(path).toFixed(0)} m${turn}`;
   }
 
   private onDown = (ev: PointerEvent): void => {

@@ -1,16 +1,18 @@
 import type { Scene, ShaderMaterial, TransformNode } from "../babylon";
-import { SceneryMesh, type Vertex, type Tint } from "./sceneryMesh";
+import { Finish, type Vertex, type Tint } from "./sceneryMesh";
+
+import { Props, brass } from "./props";
 
 const ochre: Tint = [0.758, 0.477, 0.195];
-const gold: Tint = [1.135, 0.817, 0.344];
-const bronze: Tint = [0.502, 0.304, 0.183];
-const turquoise: Tint = [0.187, 0.571, 0.486];
+const gold: Tint = [1.135, 0.817, 0.344, Finish.metal];
+const bronze: Tint = [0.502, 0.304, 0.183, Finish.metal];
+const turquoise: Tint = [0.187, 0.571, 0.486, Finish.enamel];
 const obsidian: Tint = [0.112, 0.076, 0.091];
 
 /** A hammered sun disc with concentric relief and folded, tapered rays.
  * Face and collar lie in YZ so the disc looks across the road. */
 export function sunDisc(scene: Scene, parent: TransformNode, side: number, material: ShaderMaterial) {
-  const g = new SceneryMesh();
+  const g = new Props();
   const center = 15.4;
   const point = (depth: number, r: number, t: number): Vertex =>
     [-side * depth, center + r * Math.cos(t), r * Math.sin(t)];
@@ -28,6 +30,7 @@ export function sunDisc(scene: Scene, parent: TransformNode, side: number, mater
     band(gold, 3.32, 3.633, 0.544, 0.71);
     band(bronze, 3.633, 3.71, 0.71, -0.427);
     band(ochre, 3.71, 0, -0.427, -0.596);
+    g.disc(i%2 ? brass : obsidian,point(.696,3.013,a),.103,.284,"x",8);
     if (i % 2) continue;
     const outer = i % 4 ? 5.295 : 7.25;
     const top = point(0.097, outer, a);
@@ -51,12 +54,12 @@ export function sunDisc(scene: Scene, parent: TransformNode, side: number, mater
   }
   for (const s of [-1, 1]) {
     const eye: Vertex = [-side * 1.07, center + 0.577, s * 1.057];
-    g.box(obsidian, ...eye, 0.226, 0.438, 0.878);
-    g.box(gold, -side * 1.205, eye[1], eye[2], 0.099, 0.334, 0.164);
+    g.soft(obsidian, ...eye, 0.226, 0.47, 0.928, .73);
+    g.disc(gold,[-side*1.214,eye[1],eye[2]],.166,.097,"x",12);
     g.beam(bronze, [-side * 1.19, center + 0.921, s * 0.155], [-side * 0.883, center + 1.176, s * 1.746], 0.297);
     g.beam(ochre, [0, 10.075, s * 1.66], [0, 6.219, s * 3.941], 0.981);
     g.beam(gold, [0, 6.219, s * 3.941], [0, 10.782, s * 5.414], 0.771);
-    g.box(bronze, 0, 10.782, s * 5.414, 1.135, 0.724, 1.235);
+    g.soft(bronze, 0, 10.782, s * 5.414, 1.135, 0.724, 1.235,.58);
     g.beam(gold, [0, 10.263, s * 1.84], [0, 12.996, s * 0.783], 0.893);
   }
   g.box(bronze, -side * 1.107, center - 0.16, 0, 0.459, 1.902, 0.501);

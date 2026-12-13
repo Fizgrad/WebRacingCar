@@ -1,16 +1,17 @@
 import type { Scene, ShaderMaterial, TransformNode } from "../babylon";
-import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
+import { Props, brass } from "./props";
+import { Finish, type Tint, type Vertex } from "./sceneryMesh";
 
 const ivory: Tint = [0.894, 0.819, 0.689];
-const blush: Tint = [0.916, 0.478, 0.468];
+const blush: Tint = [0.916, 0.478, 0.468, Finish.cloth];
 const plum: Tint = [0.273, 0.209, 0.267];
 
 /** Curved, tensioned panels, a scalloped hem and the ribs beneath.
  * All the pieces follow the same motion node and share one draw. */
 export function parasol(scene: Scene, parent: TransformNode, material: ShaderMaterial, side: number) {
-  const g = new SceneryMesh();
-  const shaft: Tint = [0.422, 0.289, 0.21];
-  g.beam(shaft, [0, 1.02, 0], [0, 18.24, 0], 0.42);
+  const g = new Props();
+  const shaft: Tint = [0.422, 0.289, 0.21, Finish.wood];
+  g.disc(shaft,[0,9.63,0],.217,17.22);
   for (let i = 0; i < 16; i++) {
     const p = (j: number): Vertex => {
       const t = Math.PI * j / 16;
@@ -19,10 +20,10 @@ export function parasol(scene: Scene, parent: TransformNode, material: ShaderMat
     g.beam(shaft, p(i), p(i + 1), 0.41);
   }
   g.beam(shaft, [-side * 2.3, 1.22, 0], [-side * 2.3, 2.18, 0], 0.41);
-  for (const y of [2.46, 10.28, 17.35, 17.96]) g.box(ivory, 0, y, 0, 0.589, 0.273, 0.589);
+  for (const y of [2.46, 10.28, 17.35, 17.96]) g.disc(brass,[0,y,0],.324,.273);
   const count = 12;
   for (let i = 0; i < count; i++) {
-    const fabric: Tint = i % 2 ? blush : [1.04, 0.846, 0.741];
+    const fabric: Tint = i % 2 ? blush : [1.04, 0.846, 0.741, Finish.cloth];
     const cloth = (u: number, v: number): Vertex => {
       const t = (i + u) * Math.PI * 2 / count;
       const sag = Math.sin(u * Math.PI);

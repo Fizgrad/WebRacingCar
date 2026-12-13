@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from "./babylon";
+import { Quaternion } from "./babylon";
 import { createRenderContext } from "./render/scene";
 import { DrivingResolution } from "./render/resolution";
 import { buildSky } from "./render/sky";
@@ -8,14 +8,13 @@ import {
   buildGround,
   buildPlayerTrack,
   buildPresetTrack,
-  PRESETS,
   type BuiltTrack,
   type Ground,
 } from "./track/builder";
 import { buildEndlessTrack, type EndlessTrack } from "./track/streamer";
 import { TrackDesigner } from "./track/designer";
 import { createVehicle, type Vehicle } from "./vehicle/vehicle";
-import { CARS, APEX_RS, type CarSpec } from "./vehicle/cars";
+import { APEX_RS, type CarSpec } from "./vehicle/cars";
 import { buildRoadside, type Roadside } from "./world/endlessProps";
 import { buildDreamscape } from "./world/dreamscape";
 import { MemoryRoad, memorySeedForPath } from "./world/memoryRoad";
@@ -29,21 +28,22 @@ import {
   TireScreech,
   type DreamTrackId,
 } from "./game/audio";
-import { createCarPreview, type CarPreview } from "./game/carPreview";
-import { RaceTimer, formatLap } from "./game/race";
+import { createMenu } from "./game/menu";
+import { RaceTimer } from "./game/race";
+import { createHud } from "./game/hud";
 import { TireEffects } from "./game/tireEffects";
-import { UiFracture } from "./game/uiFracture";
 
 const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement | null;
-const hud = document.getElementById("hud");
 const designHint = document.getElementById("designHint");
 const designPanel = document.getElementById("designPanel");
 const curveSlider = document.getElementById("curveSlider") as HTMLInputElement | null;
 const segmentMode = document.getElementById("segmentMode") as HTMLSelectElement | null;
 const closedTrackToggle = document.getElementById("closedTrackToggle") as HTMLInputElement | null;
 const editorHintToggle = document.getElementById("editorHintToggle") as HTMLInputElement | null;
-const clearTrackBtn = document.getElementById("clearTrackBtn");
-const startTrackBtn = document.getElementById("startTrackBtn");
+const clearTrackBtn = document.querySelector<HTMLButtonElement>("#clearTrackBtn");
+const editorBack = document.getElementById("editorBack");
+const smoothness = document.getElementById("smoothness");
+const startTrackBtn = document.querySelector<HTMLButtonElement>("#startTrackBtn");
 const designStats = document.getElementById("designStats");
 const menuEl = document.getElementById("menu");
 const appRoot = document.getElementById("app");
@@ -61,7 +61,7 @@ const drivingResolution = new DrivingResolution(ctx.engine);
 const phys = await createPhysicsWorld();
 
 const dreamSky = buildSky(ctx);
-const dreamscape = buildDreamscape(ctx.scene);
+const dreamscape = buildDreamscape(ctx);
 const memoryAtmosphere = new MemoryAtmosphere(ctx.scene);
 const ground: Ground = buildGround(ctx, phys);
 
@@ -69,7 +69,7 @@ const input = new Input();
 const followCam = new FollowCamera(ctx.scene);
 const designer = new TrackDesigner(ctx.scene, ctx.engine, canvas);
 const minimap = new Minimap(appRoot);
-const uiFracture = new UiFracture(appRoot, hud);
+const updateHud = createHud(appRoot);
 const engineAudio = new EngineAudio();
 const dreamRadio = new DreamRadio(engineAudio.ctx);
 const tireScreech = new TireScreech(engineAudio.ctx);
@@ -79,7 +79,7 @@ let raceTimer: RaceTimer | null = null;
 for (const trackOption of DREAM_TRACKS) {
   const option = document.createElement("option");
   option.value = trackOption.id;
-  option.textContent = trackOption.label;
+  option.textContent = trackOption.label.split(" · ")[0];
   musicTrack?.appendChild(option);
 }
 
@@ -91,11 +91,13 @@ function syncRadioUi(): void {
   const playing = dreamRadio.isPlaying;
   if (musicTrack) musicTrack.value = dreamRadio.currentTrack;
   if (musicToggle) {
-    musicToggle.textContent = playing ? "PAUSE" : "PLAY";
+    const label = playing ? "暂停电台" : "播放电台";
+    musicToggle.setAttribute("aria-label", label);
+    musicToggle.title = label + " (M)";
     musicToggle.setAttribute("aria-pressed", playing ? "true" : "false");
   }
   if (musicStatus) {
-    musicStatus.textContent = playing ? "ON AIR · 实时合成" : "SIGNAL SLEEPING";
+    musicStatus.textContent = playing ? "ON AIR · 8-BIT" : "DREAM RADIO";
   }
   document.getElementById("dreamRadio")?.classList.toggle("playing", playing);
 }
@@ -103,10 +105,12 @@ function syncRadioUi(): void {
 const onMusicTrackChange = (): void => {
   const value = musicTrack?.value;
   if (value && isDreamTrackId(value)) dreamRadio.setTrack(value);
+  if (mode === "drive") musicTrack?.blur();
   syncRadioUi();
 };
 let radioAutoStart = true;
-const onMusicToggle = (): void => {
+const onMusicToggle = (event: MouseEvent): void => {
+  if (event.detail > 0) musicToggle?.blur();
   dreamRadio.toggle();
   radioAutoStart = dreamRadio.isPlaying;
   syncRadioUi();
@@ -143,9 +147,10 @@ const onMobileTiltClick = async (): Promise<void> => {
   (btnTilt as HTMLButtonElement).disabled = false;
   btnTilt.classList.toggle("active", enabled);
   btnTilt.setAttribute("aria-pressed", enabled ? "true" : "false");
-  btnTilt.textContent = enabled ? "TILT ON" : "TILT N/A";
+  btnTilt.textContent = enabled ? "已开启" : "不可用";
 };
 
+appRoot.classList.toggle("touch", isTouchDevice);
 if (isTouchDevice && mobileControls) {
   mobileControls.classList.add("visible");
 
@@ -172,7 +177,6 @@ let vehicle: Vehicle | null = null;
 let roadside: Roadside | null = null;
 let memoryRoad: MemoryRoad | null = null;
 let selectedCar: CarSpec = APEX_RS;
-let carPreviews: CarPreview[] = [];
 let driveElapsed = 0;
 let journeyDistance = 0;
 let lastJourneyPosition: { x: number; z: number } | null = null;
@@ -181,30 +185,9 @@ let intrusiveUntil = 0;
 let nextIntrusionAt = 30;
 let intrusionIndex = 0;
 let memoryIntensity = 0;
-let uiFractureAmount = 0;
 let memoryMood = 0;
-let ambientCycleStartedAt: number | null = null;
-let landmarkSignalStartedAt: number | null = null;
-let suddenGlitchIndex = 0;
-let nextSuddenGlitchAt = 8;
-let suddenGlitchStartedAt = 0;
-let suddenGlitchUntil = 0;
-let suddenGlitchStrength = 0;
-let dreamCaptionSource = dreamCaption?.textContent ?? "";
-let intrusiveCaptionSource = "";
 
 const TEXT_QUIET_SECONDS = 30;
-const AMBIENT_FRACTURE_ENABLED = false;
-const AMBIENT_CYCLE_SECONDS = 30;
-const AMBIENT_FRACTURE_MIN = 0.04;
-const AMBIENT_FRACTURE_MAX = 0.3;
-const LANDMARK_SIGNAL_ATTACK_SECONDS = 0.07;
-const LANDMARK_SIGNAL_HOLD_SECONDS = 0.1;
-const LANDMARK_SIGNAL_RELEASE_SECONDS = 0.18;
-const SUDDEN_GLITCH_GAPS = [13, 19, 11, 21, 15] as const;
-const SUDDEN_GLITCH_DURATIONS = [0.18, 0.28, 0.16, 0.42, 0.24] as const;
-const SUDDEN_GLITCH_STRENGTHS = [0.48, 0.72, 0.58, 0.86, 0.66] as const;
-
 const AMBIENT_INTRUSIONS = [
   "不要回头\nDO NOT TURN AROUND",
   "你不在车里\nYOU ARE NOT IN THE CAR",
@@ -227,19 +210,8 @@ function resetDreamJourney(): void {
   nextIntrusionAt = TEXT_QUIET_SECONDS;
   intrusionIndex = 0;
   memoryIntensity = 0;
-  uiFractureAmount = 0;
   memoryMood = 0;
-  ambientCycleStartedAt = null;
-  landmarkSignalStartedAt = null;
-  suddenGlitchIndex = 0;
-  nextSuddenGlitchAt = 8;
-  suddenGlitchStartedAt = 0;
-  suddenGlitchUntil = 0;
-  suddenGlitchStrength = 0;
-  intrusiveCaptionSource = "";
   memoryAtmosphere.reset();
-  uiFracture.reset();
-  minimap.setFracture(0);
   appRoot!.style.setProperty("--memory-haze-opacity", "0");
   intrusiveCaption?.classList.remove("visible");
   if (intrusiveCaption) intrusiveCaption.textContent = "";
@@ -249,7 +221,6 @@ function resetDreamJourney(): void {
 
 function showDreamCaption(message: string, duration = 6.5): void {
   if (!dreamCaption) return;
-  dreamCaptionSource = message;
   dreamCaption.textContent = message;
   dreamCaption.classList.add("visible");
   dreamCaption.classList.remove("changing");
@@ -260,74 +231,11 @@ function showDreamCaption(message: string, duration = 6.5): void {
 
 function showIntrusiveCaption(message: string, duration = 1.75): void {
   if (!intrusiveCaption) return;
-  intrusiveCaptionSource = message;
   intrusiveCaption.textContent = message;
   intrusiveCaption.classList.remove("visible");
   void intrusiveCaption.offsetWidth;
   intrusiveCaption.classList.add("visible");
   intrusiveUntil = driveElapsed + duration;
-}
-
-function applyAmbientFractureCycle(progress: number): number {
-  const limitedAmount = clamp01(progress) * AMBIENT_FRACTURE_MAX;
-  if (progress < 0.995) {
-    ambientCycleStartedAt = null;
-    return limitedAmount;
-  }
-
-  ambientCycleStartedAt ??= driveElapsed;
-  const phase = (driveElapsed - ambientCycleStartedAt) % AMBIENT_CYCLE_SECONDS;
-  if (phase < 10) {
-    const recovery = smoothstep01(phase / 10);
-    return AMBIENT_FRACTURE_MAX - recovery * (
-      AMBIENT_FRACTURE_MAX - AMBIENT_FRACTURE_MIN
-    );
-  }
-  if (phase < 20) return AMBIENT_FRACTURE_MIN;
-  const returnProgress = smoothstep01((phase - 20) / 10);
-  return AMBIENT_FRACTURE_MIN + returnProgress * (
-    AMBIENT_FRACTURE_MAX - AMBIENT_FRACTURE_MIN
-  );
-}
-
-function triggerLandmarkSignal(): void {
-  landmarkSignalStartedAt = driveElapsed;
-}
-
-function updateLandmarkSignal(): number {
-  if (landmarkSignalStartedAt === null) return 0;
-  const elapsed = driveElapsed - landmarkSignalStartedAt;
-  if (elapsed < LANDMARK_SIGNAL_ATTACK_SECONDS) {
-    return smoothstep01(elapsed / LANDMARK_SIGNAL_ATTACK_SECONDS);
-  }
-  const releaseStart = LANDMARK_SIGNAL_ATTACK_SECONDS + LANDMARK_SIGNAL_HOLD_SECONDS;
-  if (elapsed < releaseStart) return 1;
-  const releaseEnd = releaseStart + LANDMARK_SIGNAL_RELEASE_SECONDS;
-  if (elapsed < releaseEnd) {
-    return 1 - smoothstep01(
-      (elapsed - releaseStart) / LANDMARK_SIGNAL_RELEASE_SECONDS,
-    );
-  }
-  landmarkSignalStartedAt = null;
-  return 0;
-}
-
-function updateSuddenVisualGlitch(): number {
-  if (driveElapsed >= nextSuddenGlitchAt && driveElapsed >= suddenGlitchUntil) {
-    const patternIndex = suddenGlitchIndex % SUDDEN_GLITCH_GAPS.length;
-    suddenGlitchStartedAt = driveElapsed;
-    suddenGlitchUntil = driveElapsed + SUDDEN_GLITCH_DURATIONS[patternIndex];
-    suddenGlitchStrength = SUDDEN_GLITCH_STRENGTHS[patternIndex];
-    nextSuddenGlitchAt = driveElapsed + SUDDEN_GLITCH_GAPS[patternIndex];
-    suddenGlitchIndex += 1;
-  }
-
-  if (driveElapsed >= suddenGlitchUntil) return 0;
-  const duration = Math.max(0.001, suddenGlitchUntil - suddenGlitchStartedAt);
-  const progress = clamp01((driveElapsed - suddenGlitchStartedAt) / duration);
-  if (progress < 0.35) return suddenGlitchStrength;
-  const fade = smoothstep01((progress - 0.35) / 0.65);
-  return suddenGlitchStrength * (1 - fade);
 }
 
 function installMemoryRoad(
@@ -343,89 +251,12 @@ function installMemoryRoad(
 
 // ── menu ──────────────────────────────────────────────────────────────────
 
-let menuStep: "car" | "track" = "car";
-
-function appendMenuHeading(kicker: string, title: string, note: string): void {
-  const eyebrow = document.createElement("div");
-  eyebrow.className = "menuEyebrow";
-  eyebrow.textContent = kicker;
-  const heading = document.createElement("h2");
-  heading.textContent = title;
-  const subtitle = document.createElement("p");
-  subtitle.className = "menuNote";
-  subtitle.textContent = note;
-  menuEl!.append(eyebrow, heading, subtitle);
-}
-
-function renderMenu(): void {
-  for (const p of carPreviews) p.dispose();
-  carPreviews = [];
-  menuEl!.innerHTML = "";
-  if (menuStep === "car") {
-    appendMenuHeading(
-      "RALLY DREAM / SIGNAL 07",
-      "选择一辆旧梦里的车",
-      "CHOOSE THE CAR YOU REMEMBER",
-    );
-
-    for (const car of CARS) {
-      const b = document.createElement("button");
-      b.className = "opt carOpt";
-      const preview = createCarPreview(car);
-      carPreviews.push(preview);
-      const copy = document.createElement("div");
-      copy.className = "carCopy";
-      copy.innerHTML = `<strong>${car.label}</strong><span>${car.description}</span>`;
-      b.appendChild(preview.canvas);
-      b.appendChild(copy);
-      b.addEventListener("click", () => {
-        selectedCar = car;
-        menuStep = "track";
-        renderMenu();
-      });
-      menuEl!.appendChild(b);
-    }
-  } else {
-    appendMenuHeading(
-      `MEMORY VEHICLE / ${selectedCar.label.toUpperCase()}`,
-      "你想开向哪里？",
-      "THE ROAD IS WAITING. IT MAY NOT LEAD BACK.",
-    );
-
-    for (const p of PRESETS) {
-      const b = document.createElement("button");
-      b.className = "opt";
-      b.innerHTML = `<strong>${p.label}</strong><span>${p.description}</span>`;
-      b.addEventListener("click", () => enterDriveModePreset(p.id));
-      menuEl!.appendChild(b);
-    }
-
-    const endlessBtn = document.createElement("button");
-    endlessBtn.className = "opt";
-    endlessBtn.innerHTML =
-      `<strong>Endless Highway / 无尽公路</strong>` +
-      `<span>A road assembled from a memory that never happened.</span>`;
-    endlessBtn.addEventListener("click", () => enterDriveModeEndless());
-    menuEl!.appendChild(endlessBtn);
-
-    const draw = document.createElement("button");
-    draw.className = "opt";
-    draw.innerHTML =
-      `<strong>Draw a Memory / 绘制记忆</strong>` +
-      `<span>Sketch a road, then enter it.</span>`;
-    draw.addEventListener("click", () => enterDesignMode());
-    menuEl!.appendChild(draw);
-
-    const back = document.createElement("button");
-    back.className = "opt backOpt";
-    back.innerHTML = `<strong>← WAKE UP</strong><span>Pick a different car.</span>`;
-    back.addEventListener("click", () => {
-      menuStep = "car";
-      renderMenu();
-    });
-    menuEl!.appendChild(back);
-  }
-}
+const menu = createMenu(ctx, menuEl, {
+  selectCar: (car) => { selectedCar = car; },
+  preset: enterDriveModePreset,
+  endless: enterDriveModeEndless,
+  draw: enterDesignMode,
+});
 
 function showMenu(): void {
   drivingResolution.reset();
@@ -442,9 +273,6 @@ function showMenu(): void {
   tireScreech.stop();
   tireEffects.clear();
   designer.deactivate();
-  followCam.camera.position.set(0, 5, -10);
-  followCam.camera.setTarget(new Vector3(0, 4, 0));
-  ctx.scene.activeCamera = followCam.camera;
   ground.follow({ x: 0, z: 0 });
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
@@ -452,9 +280,9 @@ function showMenu(): void {
   dreamCaption?.classList.remove("visible");
   resetDreamJourney();
   setMobileDrivingControlsVisible(false);
-  menuStep = "car";
-  renderMenu();
-  menuEl!.classList.add("visible");
+  dreamscape.root.setEnabled(true);
+  menu.show(selectedCar);
+  syncRadioUi();
 }
 
 function setMobileDrivingControlsVisible(v: boolean): void {
@@ -478,6 +306,7 @@ function enterDesignMode(): void {
   tireEffects.clear();
   designer.clear();
   designer.activate();
+  dreamscape.root.setEnabled(false);
   designHint?.classList.toggle("visible", !!editorHintToggle?.checked);
   designPanel?.classList.add("visible");
   updateDesignStats();
@@ -485,7 +314,6 @@ function enterDesignMode(): void {
   dreamCaption?.classList.remove("visible");
   resetDreamJourney();
   setMobileDrivingControlsVisible(false);
-  menuEl!.classList.remove("visible");
 }
 
 // ── drive mode ────────────────────────────────────────────────────────────
@@ -497,6 +325,7 @@ function landmarkNearby(x: number, z: number, padding: number): boolean {
 function startDrive(built: BuiltTrack): void {
   endlessSeed = null;
   track = built;
+  dreamscape.root.setEnabled(true);
   const seed = memorySeedForPath(built.centerline);
   installMemoryRoad(built.centerline, seed, false, built.closed);
   vehicle = createVehicle(ctx, phys, built.spawn, selectedCar);
@@ -517,7 +346,6 @@ function startDrive(built: BuiltTrack): void {
   appRoot!.dataset.mode = mode;
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
-  menuEl!.classList.remove("visible");
   minimap.setCenterline(built.centerline, built.closed);
   minimap.show();
   resetDreamJourney();
@@ -529,7 +357,11 @@ function enterDriveModeFromDesigner(): void {
   const drawn = designer.deactivate();
   if (drawn.length < 2) { designer.activate(); return; }
   const built = buildPlayerTrack(ctx, phys, drawn, { closed: designer.isClosed() });
-  if (!built) { designer.activate(); return; }
+  if (!built) {
+    designer.activate();
+    if (designStats) designStats.textContent = "节点太近了，请拉开距离再试。";
+    return;
+  }
   startDrive(built);
 }
 
@@ -561,11 +393,10 @@ function enterDriveModeEndless(): void {
   appRoot!.dataset.mode = mode;
   designHint?.classList.remove("visible");
   designPanel?.classList.remove("visible");
-  menuEl!.classList.remove("visible");
   minimap.setCenterline(endless.centerline);
   minimap.show();
   resetDreamJourney();
-  showDreamCaption("一直走，直到界面忘记你 / DRIVE UNTIL THE SIGNAL FORGETS", 8.5);
+  showDreamCaption("一直走，直到公路忘记你 / DRIVE UNTIL THE ROAD FORGETS", 8.5);
   setMobileDrivingControlsVisible(true);
 }
 
@@ -612,8 +443,11 @@ function resetEndlessToStart(): void {
 // ── input wiring ──────────────────────────────────────────────────────────
 
 function updateDesignStats(): void {
-  if (!designStats) return;
-  designStats.textContent = designer.statsText();
+  if (mode !== "design") return;
+  if (designStats) designStats.textContent = designer.statsText();
+  if (startTrackBtn) startTrackBtn.disabled = !designer.hasUsableStroke();
+  if (clearTrackBtn) clearTrackBtn.disabled = !designer.keyPointCount();
+  if (smoothness && curveSlider) smoothness.textContent = curveSlider.value + "%";
 }
 
 const onCurveInput = (): void => {
@@ -622,6 +456,7 @@ const onCurveInput = (): void => {
   updateDesignStats();
 };
 const onSegmentModeChange = (): void => {
+  if (curveSlider) curveSlider.disabled = segmentMode?.value === "line";
   designer.setSegmentMode(segmentMode?.value === "line" ? "line" : "curve");
   updateDesignStats();
 };
@@ -639,6 +474,9 @@ const onClearTrack = (): void => {
 const onStartTrack = (): void => {
   if (mode === "design" && designer.hasUsableStroke()) enterDriveModeFromDesigner();
 };
+editorBack?.addEventListener("click", showMenu);
+canvas.addEventListener("pointerup", updateDesignStats);
+canvas.addEventListener("pointercancel", updateDesignStats);
 curveSlider?.addEventListener("input", onCurveInput);
 segmentMode?.addEventListener("change", onSegmentModeChange);
 closedTrackToggle?.addEventListener("change", onClosedTrackChange);
@@ -648,7 +486,8 @@ startTrackBtn?.addEventListener("click", onStartTrack);
 
 const onGlobalKeyDown = (e: KeyboardEvent): void => {
   engineAudio.start();
-  if (e.code === "Enter") {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.target instanceof HTMLSelectElement) return;
+  if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
     if (mode === "design" && designer.hasUsableStroke()) enterDriveModeFromDesigner();
   } else if (e.code === "KeyT") {
     if (mode === "drive") showMenu();
@@ -662,7 +501,10 @@ const onGlobalKeyDown = (e: KeyboardEvent): void => {
 };
 window.addEventListener("keydown", onGlobalKeyDown);
 
-const onResize = (): void => ctx.engine.resize();
+const onResize = (): void => {
+  ctx.engine.resize();
+  menu.resize();
+};
 window.addEventListener("resize", onResize);
 
 const onFirstPointerDown = (event: PointerEvent): void => {
@@ -748,36 +590,19 @@ ctx.engine.runRenderLoop(() => {
       elapsedSeconds,
       textEventsEnabled,
     );
-    if (roadState?.signalBurst) triggerLandmarkSignal();
     memoryIntensity = roadState?.intensity ?? 0;
-    const fractureProgress = endless
-      ? smoothstep01((journeyDistance - 220) / 2200)
-      : 0;
-    const journeyFractureAmount = endless && AMBIENT_FRACTURE_ENABLED
-      ? applyAmbientFractureCycle(fractureProgress)
-      : 0;
-    const landmarkSignalAmount = updateLandmarkSignal();
-    uiFractureAmount = Math.max(
-      journeyFractureAmount,
-      updateSuddenVisualGlitch(),
-    );
-    const atmosphere = memoryAtmosphere.update(
-      driveElapsed,
-      clamp01(memoryIntensity + uiFractureAmount * 0.22),
-    );
+    const atmosphere = memoryAtmosphere.update(driveElapsed, memoryIntensity);
     memoryMood = atmosphere.mood;
     if (roadState?.caption) showDreamCaption(roadState.caption);
     else if (textEventsEnabled && atmosphere.caption) showDreamCaption(atmosphere.caption, 7.2);
 
-    const audioDream = clamp01(memoryIntensity * 0.92 + uiFractureAmount * 0.62);
+    const audioDream = memoryIntensity * 0.92;
     dreamRadio.updateDreamState(audioDream, elapsedSeconds);
     engineAudio.setDreamIntensity(audioDream * 0.78);
     appRoot!.style.setProperty(
       "--memory-haze-opacity",
-      (memoryIntensity * 0.28 + uiFractureAmount * 0.16).toFixed(3),
+      (memoryIntensity * 0.28).toFixed(3),
     );
-    minimap.setFracture(uiFractureAmount);
-    uiFracture.update(uiFractureAmount, elapsedSeconds, landmarkSignalAmount);
 
     if (roadState?.intrusion) {
       showIntrusiveCaption(roadState.intrusion);
@@ -786,23 +611,7 @@ ctx.engine.runRenderLoop(() => {
       const message = AMBIENT_INTRUSIONS[intrusionIndex % AMBIENT_INTRUSIONS.length];
       showIntrusiveCaption(message);
       intrusionIndex += 1;
-      const ordinaryGap = 22 + ((intrusionIndex * 11) % 13);
-      nextIntrusionAt = driveElapsed + (uiFracture.isTerminal ? 4.2 : ordinaryGap);
-    }
-
-    if (dreamCaption?.classList.contains("visible")) {
-      dreamCaption.textContent = uiFracture.corruptText(
-        dreamCaptionSource,
-        elapsedSeconds,
-        1,
-      );
-    }
-    if (intrusiveCaption?.classList.contains("visible")) {
-      intrusiveCaption.textContent = uiFracture.corruptText(
-        intrusiveCaptionSource,
-        elapsedSeconds,
-        1,
-      );
+      nextIntrusionAt = driveElapsed + 22 + ((intrusionIndex * 11) % 13);
     }
 
     followCam.update(dt, vehicle.root.position, tmpQ);
@@ -825,85 +634,26 @@ ctx.engine.runRenderLoop(() => {
       const baseStatus = dreamRadio.isPlaying
         ? memoryIntensity > 0.48
           ? "SIGNAL BENDING"
-          : `ON AIR · ${atmosphere.chapterName}`
-        : "SIGNAL SLEEPING";
-      musicStatus.textContent = uiFracture.corruptText(
-        baseStatus,
-        elapsedSeconds,
-        uiFracture.isTerminal ? 1 : 0.85,
-      );
+          : atmosphere.chapterName
+        : "DREAM RADIO";
+      if (musicStatus.textContent !== baseStatus) musicStatus.textContent = baseStatus;
     }
   } else {
     input.consumeReset();
-    if (mode === "design" && frameCounter % 10 === 0) updateDesignStats();
-    memoryMood = 0;
+    memoryMood = mode === "menu" ? 2 : 0;
   }
 
   const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
   ctx.daylight.update(memoryMood, elapsedSeconds);
   dreamSky.update(elapsedSeconds, ambienceFocus, memoryMood);
-  dreamscape.update(elapsedSeconds, ambienceFocus);
+  if (mode !== "design") dreamscape.update(elapsedSeconds, ambienceFocus);
 
   ctx.scene.render();
 
-  if (hud) {
-    if (mode === "menu") {
-      hud.textContent = "";
-    } else if (mode === "design") {
-      hud.textContent =
-        `TRACK EDITOR\n` +
-        `Click empty ground     add key point\n` +
-        `Drag point             adjust point\n` +
-        `Mouse wheel            zoom\n` +
-        `Enter / Start          drive\n` +
-        `Esc                    back to menu`;
-    } else if (vehicle) {
-      const speed = vehicle.speedKmh().toFixed(0).padStart(3, " ");
-      const compactTouch = isTouchDevice && (window.innerHeight > window.innerWidth || window.innerHeight < 520);
-      const showControls = driveElapsed < 8;
-      const controlsHud = showControls
-        ? isTouchDevice
-          ? compactTouch
-            ? ""
-            : `Touch      steer / gas / brake-reverse\n` +
-              `DRIFT      handbrake\n` +
-              `RESET      reset to start\n` +
-              `MENU       back to menu`
-          : `WASD / Arrows  drive\n` +
-            `Space          handbrake\n` +
-            `R              reset to start\n` +
-            `T              back to menu\n` +
-            `M              dream radio`
-        : "";
-      const race = raceTimer?.snapshot();
-      const raceHud = race?.enabled
-        ? `LAP ${race.lap}  CP ${race.checkpoint}/${race.checkpointCount}\nTIME ${formatLap(race.currentLapMs)}\nBEST ${formatLap(race.bestLapMs)}\n`
-        : "";
-      const brokenSignal = endless && uiFractureAmount > 0.08
-        ? `${uiFracture.corruptText("SIGNAL 07", elapsedSeconds, 1)}\n`
-        : "";
-      const readableHud =
-        `SPEED ${speed} km/h\n` +
-        raceHud +
-        brokenSignal +
-        controlsHud;
-      hud.textContent = uiFracture.corruptText(
-        readableHud,
-        elapsedSeconds,
-        uiFracture.isTerminal ? 1 : 0.62,
-      );
-    }
+  if (mode === "drive" && vehicle) {
+    updateHud(vehicle.speedKmh(), journeyDistance, raceTimer?.snapshot(), !isTouchDevice && driveElapsed < 8);
   }
 });
-
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
-function smoothstep01(value: number): number {
-  const clamped = clamp01(value);
-  return clamped * clamped * (3 - 2 * clamped);
-}
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
@@ -913,6 +663,9 @@ if (import.meta.hot) {
     btnMenu?.removeEventListener("click", onMobileMenuClick);
     btnReset?.removeEventListener("click", onMobileResetClick);
     btnTilt?.removeEventListener("click", onMobileTiltClick);
+    editorBack?.removeEventListener("click", showMenu);
+    canvas.removeEventListener("pointerup", updateDesignStats);
+    canvas.removeEventListener("pointercancel", updateDesignStats);
     curveSlider?.removeEventListener("input", onCurveInput);
     segmentMode?.removeEventListener("change", onSegmentModeChange);
     closedTrackToggle?.removeEventListener("change", onClosedTrackChange);
@@ -921,12 +674,10 @@ if (import.meta.hot) {
     startTrackBtn?.removeEventListener("click", onStartTrack);
     musicTrack?.removeEventListener("change", onMusicTrackChange);
     musicToggle?.removeEventListener("click", onMusicToggle);
-    for (const p of carPreviews) p.dispose();
-    carPreviews = [];
+    menu.dispose();
     input.dispose();
     designer.dispose();
     minimap.dispose();
-    uiFracture.dispose();
     dreamRadio.dispose();
     tireScreech.dispose();
     engineAudio.dispose();

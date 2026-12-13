@@ -1,12 +1,43 @@
-import { Color3, Mesh, Scene, StandardMaterial, TransformNode, VertexData } from "../babylon";
+import { Mesh, Scene, ShaderMaterial, TransformNode, VertexData } from "../babylon";
+import type { Daylight } from "../render/daylight";
 
-export function contactMaterial(scene: Scene): StandardMaterial {
-  const mat = new StandardMaterial("memory.contact", scene);
-  mat.disableLighting = true;
-  mat.emissiveColor = new Color3(0.038, 0.026, 0.069);
-  mat.backFaceCulling = false;
+/** Soft projections, including a low-resolution silhouette of elevated parts.
+ * A single transparent draw per site, no light camera or shadow map. */
+export function contactMaterial(scene: Scene, light: Daylight): ShaderMaterial {
+  const mat = new ShaderMaterial(
+    "memory.contact",
+    scene,
+    {
+      vertexSource: `
+      precision highp float;
+      attribute vec3 position;
+      attribute vec4 color;
+      uniform mat4 world, viewProjection;
+      uniform vec3 sunDir, cameraPosition;
+      varying float alpha;
+      void main() {
+        vec3 p = (world * vec4(position,1.)).xyz;
+        p.xz -= sunDir.xz*position.y*clamp(.28/sunDir.y,.9,1.58);
+        p.y = .035;
+        alpha = color.a * .63 * (1.-smoothstep(120.,292.,length(cameraPosition-p)));
+        gl_Position = viewProjection * vec4(p,1.);
+      }`,
+      fragmentSource: `
+      precision highp float;
+      varying float alpha;
+      void main() {
+        gl_FragColor = vec4(.033,.024,.055,alpha);
+      }`,
+    },
+    {
+      attributes: ["position", "color"],
+      uniforms: ["world", "viewProjection", "cameraPosition"],
+      needAlphaBlending: true,
+    },
+  );
+  light.bind(mat);
   mat.zOffset = -1;
-  mat.alpha = 0.56;
+  mat.backFaceCulling = false;
   return mat;
 }
 
@@ -17,17 +48,23 @@ export class Footprints {
   private colors: number[] = [];
   private indices: number[] = [];
 
-  spot(x: number, z: number, width: number, depth: number, strength = 1): void {
+  spot(x: number, z: number, width: number, depth: number, strength = 1, elevation = 0): void {
     const n = 20;
     let row = 0;
-    for (const [radius, alpha] of [[0.001, 1], [0.47, 0.81], [0.77, 0.25], [1, 0]]) {
+    for (const [radius, alpha] of [
+      [0.001, 1],
+      [0.47, 0.81],
+      [0.77, 0.25],
+      [1, 0],
+    ]) {
       const start = this.positions.length / 3;
       for (let j = 0; j < n; j++) {
-        const a = Math.PI * 2 * j / n;
-        this.positions.push(x + Math.cos(a) * width * radius, 0.026, z + Math.sin(a) * depth * radius);
+        const a = (Math.PI * 2 * j) / n;
+        this.positions.push(x + Math.cos(a) * width * radius, elevation, z + Math.sin(a) * depth * radius);
         this.colors.push(1, 1, 1, alpha * strength);
         if (row > 0) {
-          const i = start + j, next = start + (j + 1) % n;
+          const i = start + j,
+            next = start + ((j + 1) % n);
           this.indices.push(i - n, next - n, i, i, next - n, next);
         }
       }
@@ -35,7 +72,7 @@ export class Footprints {
     }
   }
 
-  attach(parent: TransformNode, material: StandardMaterial): void {
+  attach(parent: TransformNode, material: ShaderMaterial): void {
     if (!this.positions.length) return;
     const mesh = new Mesh(parent.name + ".contact", parent.getScene());
     const data = new VertexData();
