@@ -108,7 +108,7 @@ export class MemoryAtmosphere {
 
     setColor4(this.scene.clearColor, sample.current.sky, sample.next.sky, sample.mix);
     setColor3(this.scene.fogColor, sample.current.fog, sample.next.fog, sample.mix);
-    this.scene.fogStart = 150 - event * 58 + Math.sin(journeySeconds * 0.18) * event * 7;
+    this.scene.fogStart = 42 - event * 21 + Math.sin(journeySeconds * 0.18) * event * 7;
     this.scene.fogEnd = 520 - event * 165 + Math.sin(journeySeconds * 0.13) * event * 12;
 
     let caption: string | null = null;

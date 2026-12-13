@@ -11,6 +11,7 @@ import { Daylight } from "./daylight";
 import { createNoise } from "./noise";
 import { createLandscape } from "./landscape";
 import { grassPatch } from "../world/foliage";
+import { grassSurface } from "../world/terrain";
 
 export interface RenderContext {
   engine: Engine;
@@ -39,7 +40,7 @@ export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   // distant objects the soft, half-remembered dreamcore silhouette.
   scene.fogMode = Scene.FOGMODE_LINEAR;
   scene.fogColor = palette.fog.clone();
-  scene.fogStart = 150;
+  scene.fogStart = 42;
   scene.fogEnd = 520;
 
   // Single key with hemispheric fill; only lightweight projected shadows.
@@ -58,5 +59,5 @@ export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   });
 
   const landscape = createLandscape(scene, daylight);
-  return { engine, scene, daylight, landscape, grass: grassPatch(scene) };
+  return { engine, scene, daylight, landscape, grass: grassPatch(scene, grassSurface(scene, daylight)) };
 }

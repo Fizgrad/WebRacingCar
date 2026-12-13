@@ -29,7 +29,7 @@ export class Daylight {
     setColor3(this.haze, current.fog, next.fog, mix);
     setColor3(this.blush, current.cloudBlush, next.cloudBlush, mix);
     const angle = mood * Math.PI / 2;
-    this.sun.set(0.342 - 0.128 * Math.sin(angle), 0.147 + 0.083 * Math.sin(angle + 0.24), 1).normalize();
+    this.sun.set(0.427 - 0.164 * Math.sin(angle), 0.188 + 0.11 * Math.sin(angle + 0.27), 1).normalize();
   }
 
   bind(material: ShaderMaterial): void {
@@ -48,8 +48,8 @@ export const daylightGLSL = `
 uniform vec3 sunDir, sunColor, skyColor, haze;
 vec3 zenith(vec3 dir) {
   float altitude = clamp(dir.y, 0., 1.);
-  vec3 upper = skyColor * vec3(.50, .69, .89);
-  return mix(haze, upper, 1. - exp(-4.6 * altitude));
+  vec3 upper = skyColor * vec3(.30, .54, .79);
+  return mix(haze, upper, 1. - exp(-5.7 * altitude));
 }
 `;
 
@@ -57,11 +57,11 @@ export const cloudGLSL = `
 uniform sampler2D noiseMap;
 uniform vec3 wind;
 vec2 cloudUV(vec3 dir) {
-  return dir.xz / (max(.0, dir.y) + .055) * .064 + wind.xy;
+  return dir.xz / (max(.0, dir.y) + .08) * .092 + wind.xy;
 }
 float cloudBank(vec2 p) {
   vec3 weather = texture2D(noiseMap, p).gba;
   vec3 turbulence = texture2D(noiseMap, p * 3.4 + weather.y * .027).gba;
-  return weather.y * .66 + turbulence.y * .25 + .095 * weather.x + .061 * turbulence.z;
+  return weather.y * .58 + turbulence.y * .28 + .11 * weather.x + .078 * turbulence.z;
 }
 `;

@@ -22,6 +22,37 @@ export class Coachwork {
   private positions: number[] = [];
   private indices: number[] = [];
   private colors: number[] = [];
+  private shellEdges: number[] = [];
+  private shellClosed = false;
+
+  /** Only the painted body shell shares its edges. Panel gaps, wings and
+   * trim added afterwards intentionally keep sharp, separate normals. */
+  closeShell(): void {
+    this.shellClosed = true;
+  }
+
+  private blendEdges(normals: number[]): void {
+    const edges = new Map<string, number>();
+    for (const i of this.shellEdges) {
+      const j = i * 3;
+      const key = this.positions.slice(j, j + 3).map(x => Math.round(x * 100000)).join(":");
+      const k = edges.get(key);
+      if (k === undefined) {
+        edges.set(key, j);
+        continue;
+      }
+      const dot = normals[k] * normals[j] + normals[k + 1] * normals[j + 1] + normals[k + 2] * normals[j + 2];
+      const sign = dot < 0 ? -1 : 1;
+      const x = normals[k] + sign * normals[j];
+      const y = normals[k + 1] + sign * normals[j + 1];
+      const z = normals[k + 2] + sign * normals[j + 2];
+      const len = Math.hypot(x, y, z) || 1;
+      normals[k] = x / len;
+      normals[k + 1] = y / len;
+      normals[k + 2] = z / len;
+      for (let a = 0; a < 3; a++) normals[j + a] = normals[k + a] * sign;
+    }
+  }
 
   patch(
     finish: Finish,
@@ -33,6 +64,9 @@ export class Coachwork {
     for (let y = 0; y <= rows; y++) {
       for (let x = 0; x <= columns; x++) {
         const i = this.positions.length / 3;
+        if (!this.shellClosed && finish[3] === 1 && (!x || !y || x === columns || y === rows)) {
+          this.shellEdges.push(i);
+        }
         this.positions.push(...sample(x / columns, y / rows));
         this.colors.push(...finish);
         if (x && y) this.indices.push(i - stride - 1, i - stride, i, i - stride - 1, i, i - 1);
@@ -72,8 +106,10 @@ export class Coachwork {
     data.positions = this.positions;
     data.indices = this.indices;
     data.colors = this.colors;
-    data.normals = [];
-    VertexData.ComputeNormals(this.positions, this.indices, data.normals, { useRightHandedSystem: true });
+    const normals: number[] = [];
+    VertexData.ComputeNormals(this.positions, this.indices, normals, { useRightHandedSystem: true });
+    this.blendEdges(normals);
+    data.normals = normals;
     const mesh = new Mesh(name, scene);
     data.applyToMesh(mesh);
     mesh.material = material;

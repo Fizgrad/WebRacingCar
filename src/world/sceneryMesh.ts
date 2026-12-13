@@ -1,4 +1,4 @@
-import { Color3, Mesh, Scene, StandardMaterial, Vector3, VertexData } from "../babylon";
+import { Mesh, Scene, ShaderMaterial, StandardMaterial, Vector3, VertexData } from "../babylon";
 
 export type Vertex = [number, number, number];
 export type Tint = readonly [number, number, number];
@@ -51,7 +51,7 @@ export class SceneryMesh {
     this.beam(tint, [x, y - h / 2, z], [x, y + h / 2, z], w, d);
   }
 
-  mesh(scene: Scene, name: string, material: StandardMaterial): Mesh {
+  mesh(scene: Scene, name: string, material: StandardMaterial | ShaderMaterial): Mesh {
     const mesh = new Mesh(name, scene);
     const data = new VertexData();
     data.positions = this.positions;
@@ -64,14 +64,4 @@ export class SceneryMesh {
     mesh.material = material;
     return mesh;
   }
-}
-
-export function sceneryMaterial(scene: Scene, name: string, unlit = false): StandardMaterial {
-  const material = new StandardMaterial(name, scene);
-  material.specularColor = Color3.Black();
-  material.backFaceCulling = false;
-  material.twoSidedLighting = true;
-  material.disableLighting = unlit;
-  material.emissiveColor = unlit ? Color3.White() : new Color3(0.12, 0.115, 0.15);
-  return material;
 }

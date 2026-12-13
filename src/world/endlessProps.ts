@@ -1,62 +1,66 @@
-import { pine } from "./foliage";
-import {
-  Mesh,
-  MeshBuilder,
-  Scene,
-  StandardMaterial,
-  Color3,
-  TransformNode,
-  InstancedMesh,
-} from "../babylon";
+import { InstancedMesh, Mesh, TransformNode } from "../babylon";
+import type { RenderContext } from "../render/scene";
+import { exterior } from "../render/exterior";
+import { pond, terrainMaterials } from "./terrain";
+import { fieldProps } from "./vegetation";
 import type { Vec2 } from "../track/spline";
-import { palette } from "../render/palette";
-import {
-  isInsideAnySceneryExclusion,
-  type SceneryExclusion,
-} from "./sceneryExclusion";
+import { woodedBank } from "./bank";
+import { cottage, marker, outcrop } from "./country";
+import { broadleaf, pine } from "./foliage";
+import { groundShade } from "./groundShade";
+import { isInsideAnySceneryExclusion, type SceneryExclusion } from "./sceneryExclusion";
 
-/**
- * Endless-mode roadside scenery. Spawns lightweight props (trees, pines,
- * rocks, signs) at fixed intervals along the centerline as new chunks of
- * track come into existence, and disposes any that drift far behind the car.
- *
- * Bookkeeping is keyed by "stamp index": every `STAMP_SPACING` meters of
- * centerline gets one stamp slot. Each slot deterministically spawns 0–N
- * props on each side of the road based on a per-stamp PRNG seed, so the
- * world is reproducible even though we only generate it lazily.
- */
+const STAMP_SPACING = 12;
+// Allow for the follow camera and props offset to either side of a strip.
+// Hysteresis avoids rebuilding strips when the car hovers near the threshold.
+const SPAWN_RADIUS = 590;
+const KEEP_RADIUS = 655;
 
-const STAMP_SPACING = 12;        // meters between scenery decision points
-const LATERAL_MIN = 8;           // closest a prop may sit from the centerline
-const LATERAL_MAX = 38;          // farthest the lateral spread reaches
-const KEEP_RADIUS = 380;         // dispose stamps farther than this from car
-const SPAWN_RADIUS = 280;        // spawn new stamps within this distance
-/** Covers the half-size of the largest flat terrain patch, not just its center. */
-const EXCLUSION_FOOTPRINT_PADDING = 16;
-
-export interface EndlessProps {
-  /** Notify of a new centerline (called every time it grows). */
+export interface Roadside {
   setCenterline(line: ReadonlyArray<Vec2>): void;
-  /** Per-frame update; recycles distant stamps. */
-  update(carPos: { x: number; z: number }): void;
+  update(carPos: Vec2): void;
   dispose(): void;
 }
 
-interface StampInstances { meshes: InstancedMesh[]; cx: number; cz: number }
+interface RoadsideOptions {
+  seed: number;
+  closed?: boolean;
+  streaming?: boolean;
+  exclusions?: readonly SceneryExclusion[];
+  occupied?: (x: number, z: number, padding: number) => boolean;
+}
 
-export function buildEndlessProps(
-  scene: Scene,
-  seed: number,
-  exclusions: ReadonlyArray<SceneryExclusion> = [],
-): EndlessProps {
-  const root = new TransformNode("endlessProps.root", scene);
-  const proto = buildProtos(scene);
-  for (const m of Object.values(proto)) {
-    if (m instanceof Mesh) m.parent = root;
-  }
+type Placement = [source: Mesh, x: number, z: number, w: number, h: number, d: number, yaw: number];
+interface Anchor extends Vec2 {
+  tx: number;
+  tz: number;
+}
+interface Strip {
+  placements: Placement[];
+  footprints: SceneryExclusion[];
+}
 
-  // Active stamps keyed by stamp index (an integer along the centerline).
-  const stamps = new Map<number, StampInstances>();
+/** Deterministic 12 m strips, shared by the presets, drawn paths and the
+ * endless streamer. Reclaim each strip including its light projections. */
+export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roadside {
+  const { scene, daylight } = ctx;
+  const { seed, closed = false, streaming = false, exclusions = [], occupied } = options;
+  const root = new TransformNode("roadside.root", scene);
+  const terrain = terrainMaterials(scene, daylight);
+  const solid = exterior(scene, daylight, "country.siding");
+  const proto = {
+    pine: pine(scene, terrain.leaf),
+    tree: broadleaf(scene, terrain.leaf),
+    shrub: broadleaf(scene, terrain.leaf, "shrub"),
+    house: cottage(scene, solid), barn: cottage(scene, solid, "barn"),
+    stone: outcrop(scene, solid), marker: marker(scene, solid),
+    bank: woodedBank(scene, terrain.leaf), shadow: groundShade(scene),
+    ...pond(scene, terrain), ...fieldProps(scene, terrain.leaf, solid),
+  };
+  for (const m of Object.values(proto)) m.parent = root;
+  const stamps = new Map<number, InstancedMesh[]>();
+  const layout = new Map<number, Strip>();
+  const sparse = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
 
   // Centerline we're currently sampling along. We accumulate arc length as
   // it grows so stamp indices remain stable as the streamer appends points.
@@ -65,7 +69,13 @@ export function buildEndlessProps(
   let totalLen = 0;
 
   function setCenterline(newLine: ReadonlyArray<Vec2>): void {
-    if (newLine !== line || newLine.length < cumLen.length) cumLen = [0];
+    if (newLine !== line || newLine.length < cumLen.length) {
+      for (const items of stamps.values()) for (const m of items) m.dispose();
+      stamps.clear();
+      layout.clear();
+      cumLen = [0];
+      lastX = Infinity;
+    }
     line = newLine;
     for (let i = Math.max(1, cumLen.length); i < line.length; i++) {
       const dx = line[i].x - line[i - 1].x;
@@ -73,18 +83,22 @@ export function buildEndlessProps(
       cumLen[i] = cumLen[i - 1] + Math.hypot(dx, dz);
     }
     totalLen = cumLen[cumLen.length - 1] ?? 0;
+    if (closed && line.length > 1) {
+      const a = line[line.length - 1], b = line[0];
+      totalLen += Math.hypot(b.x - a.x, b.z - a.z);
+    }
   }
 
-  function pointAtArc(s: number): { x: number; z: number; tx: number; tz: number } | null {
+  function pointAtArc(s: number): Anchor | null {
     if (line.length < 2 || s <= 0 || s >= totalLen) return null;
     // Binary search the segment containing arc length `s`.
-    let lo = 0, hi = cumLen.length - 1;
+    let lo = 0, hi = closed ? line.length : line.length - 1;
     while (lo + 1 < hi) {
       const mid = (lo + hi) >> 1;
       if (cumLen[mid] <= s) lo = mid; else hi = mid;
     }
-    const a = line[lo], b = line[lo + 1];
-    const segLen = Math.max(1e-3, cumLen[lo + 1] - cumLen[lo]);
+    const a = line[lo], b = line[hi % line.length];
+    const segLen = Math.max(1e-3, (cumLen[hi] ?? totalLen) - cumLen[lo]);
     const t = (s - cumLen[lo]) / segLen;
     const x = a.x + (b.x - a.x) * t;
     const z = a.z + (b.z - a.z) * t;
@@ -93,225 +107,176 @@ export function buildEndlessProps(
     return { x, z, tx: dx, tz: dz };
   }
 
-  function spawnStamp(idx: number): void {
-    if (stamps.has(idx)) return;
-    const s = idx * STAMP_SPACING;
-    const pt = pointAtArc(s);
-    if (!pt) return;
+  // The endless centreline is monotonic in Z. This bounds both the live
+  // window and the road-clearance checks, even after many kilometres.
+  function lowerBoundZ(z: number): number {
+    let lo = 0, hi = line.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (line[mid].z < z) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  function clear(x: number, z: number, padding: number): boolean {
+    if (occupied?.(x, z, padding) || isInsideAnySceneryExclusion(x, z, exclusions, padding)) return false;
+    const margin = padding + 8.5;
+    const start = streaming ? lowerBoundZ(z - margin) : 0;
+    for (let i = start; i < line.length; i++) {
+      const dz = line[i].z - z;
+      if (streaming && dz > margin) break;
+      if (dz * dz + (line[i].x - x) ** 2 < margin * margin) return false;
+    }
+    return true;
+  }
+
+  function plan(idx: number, pt: Anchor): Strip {
+    const offset = (lat: number, along = 0) => [
+      pt.x + pt.tz * lat + pt.tx * along,
+      pt.z - pt.tx * lat + pt.tz * along,
+    ];
     const rng = mulberry32(seed ^ idx);
-    const meshes: InstancedMesh[] = [];
-    // Decide how many props on each side (0–3).
-    for (const side of [-1, 1] as const) {
-      const n = Math.floor(rng() * 3);
+    const placements: Placement[] = [];
+    const footprints: SceneryExclusion[] = [];
+    function reserve(x: number, z: number, radius: number): boolean {
+      if (!clear(x, z, radius) || isInsideAnySceneryExclusion(x, z, footprints, radius)) return false;
+      for (const other of layout.values()) {
+        if (isInsideAnySceneryExclusion(x, z, other.footprints, radius)) return false;
+      }
+      footprints.push({ x, z, radius });
+      return true;
+    }
+    const heading = Math.atan2(pt.tx, pt.tz);
+    function add(...placement: Placement) {
+      placements.push(placement);
+    }
+    for (const side of [-1, 1]) {
+      const cluster = 0.5 + 0.5 * Math.sin(idx * 0.197 + side * 3.72 + seed % 13);
+      const n = Math.floor((sparse ? 1.8 : 3.3) * cluster + rng() * 1.71);
       for (let i = 0; i < n; i++) {
-        const lat = LATERAL_MIN + rng() * (LATERAL_MAX - LATERAL_MIN);
-        const along = (rng() - 0.5) * (STAMP_SPACING * 0.8);
-        // Normal to the tangent: (tz, -tx).
-        const nx = pt.tz, nz = -pt.tx;
-        const px = pt.x + nx * lat * side + pt.tx * along;
-        const pz = pt.z + nz * lat * side + pt.tz * along;
+        const lat = side * (10.5 + rng() * 37);
+        const along = (rng() - 0.5) * STAMP_SPACING;
+        const [x, z] = offset(lat, along);
         const kind = rng();
-        // Include the largest possible prop footprint so ponds/meadow patches
-        // cannot visually overhang the protected start clearing.
-        if (isInsideAnySceneryExclusion(
-          px,
-          pz,
-          exclusions,
-          EXCLUSION_FOOTPRINT_PADDING,
-        )) continue;
-        const inst = spawnProp(kind, rng, proto, px, pz);
-        if (inst) {
-          inst.parent = root;
-          meshes.push(inst);
+        const scale = 0.73 + rng() * 0.94;
+        const yaw = rng() * Math.PI * 2;
+        if (kind < 0.6) {
+          const conifer = kind < 0.41;
+          const height = scale * (conifer ? 1.26 : 0.98);
+          if (!reserve(x, z, scale * 2.4)) continue;
+          add(conifer ? proto.pine : proto.tree, x, z, scale, height, scale, yaw);
+          add(proto.shadow, x, z, (conifer ? 1.87 : 2.84) * scale, 1, 4.32 * height, 0);
+        } else if (kind < 0.95) {
+          if (!reserve(x, z, scale * 1.26)) continue;
+          add(kind < 0.86 ? proto.shrub : proto.stone, x, z, scale, scale, scale, yaw);
+          add(proto.shadow, x, z, 1.28 * scale, 1, 1.41 * scale, 0);
+        } else if (kind < 0.981) {
+          if (Math.abs(lat) < 20 || !reserve(x, z, 6)) continue;
+          add(kind < 0.962 ? proto.barn : proto.house, x, z, 1.24, 1.04, 1.18, heading + side * Math.PI / 2);
+          add(proto.shadow, x, z, 4.87, 1, 6.77, 0);
+        } else if (reserve(x, z, 1)) {
+          add(proto.marker, x, z, 1, 1, 1, heading);
         }
       }
+      // Separate bands for ground cover, farm equipment and the water's
+      // edge. A second generator keeps this independent of tree placement.
+      const detail = mulberry32(seed ^ Math.imul(idx, 86743) ^ side);
+      if (detail() < 0.65) {
+        const [x, z] = offset(side * (9.5 + detail() * 2));
+        if (reserve(x, z, 1.98)) add(proto.flowers, x, z, 1, 1, 1, heading);
+      }
+      if (idx % 3 === (side === 1 ? 2 : 1)) {
+        const [x, z] = offset(side * (16 + detail() * 18));
+        const yaw = heading + (detail() - 0.5) * 0.65;
+        const kind = detail();
+        if (kind < 0.17 && reserve(x, z, 2.81)) {
+          add(proto.billboard, x, z, 1, 1, 1, yaw);
+          add(proto.shadow, x, z, 2.4, 1, 3.6, 0);
+        } else if (kind < 0.76 && reserve(x, z, 1.72)) {
+          add(kind < 0.51 ? proto.bales : proto.drums, x, z, 1, 1, 1, yaw);
+          add(proto.shadow, x, z, 1.72, 1, 1.54, 0);
+        }
+      }
+      if (idx % 11 === (side === 1 ? 7 : 2)) {
+        const [x, z] = offset(side * 59);
+        const yaw = heading + Math.PI / 2;
+        if (reserve(x, z, 15.9)) {
+          add(proto.water, x, z, 1, 1, 1, yaw);
+          add(proto.reeds, x, z, 1, 1, 1, yaw);
+        }
+      } else if (idx % 17 === (side === 1 ? 14 : 10)) {
+        const [x, z] = offset(side * 58);
+        if (reserve(x, z, 3.61)) {
+          add(proto.tower, x, z, 1.4, 1.33, 1.4, heading);
+          add(proto.shadow, x, z, 3.2, 1, 8, 0);
+        }
+      }
+      // Far trees occupy a separate depth band behind the landmarks.
+      if (idx % 5 === (side === 1 ? 2 : 4)) {
+        const lat = side * (86 + rng() * 39);
+        const [x, z] = offset(lat);
+        const w = 1.11 + rng() * 0.72, h = 0.81 + rng() * 0.99;
+        if (reserve(x, z, 23 * w)) add(proto.bank, x, z, w, h, w, rng() * 6.28);
+      }
     }
-    stamps.set(idx, { meshes, cx: pt.x, cz: pt.z });
+    return { placements, footprints };
   }
 
-  function disposeStamp(idx: number): void {
-    const s = stamps.get(idx);
-    if (!s) return;
-    for (const m of s.meshes) m.dispose();
-    stamps.delete(idx);
+  function spawnStamp(idx: number, pt: Anchor) {
+    const strip = layout.get(idx) ?? plan(idx, pt);
+    layout.set(idx, strip);
+    const meshes = strip.placements.map(([source, x, z, w, h, d, yaw]) => {
+      const inst = source.createInstance("roadside." + source.name + "." + idx);
+      inst.parent = root;
+      inst.position.set(x, 0, z);
+      inst.scaling.set(w, h, d);
+      inst.rotation.y = yaw;
+      inst.freezeWorldMatrix();
+      return inst;
+    });
+    stamps.set(idx, meshes);
   }
 
-  function update(carPos: { x: number; z: number }): void {
-    if (totalLen < STAMP_SPACING * 2) return;
-    // Recycle distant stamps.
-    const toRemove: number[] = [];
-    for (const [idx, s] of stamps) {
-      const d = Math.hypot(s.cx - carPos.x, s.cz - carPos.z);
-      if (d > KEEP_RADIUS) toRemove.push(idx);
+  let lastX = Infinity, lastZ = Infinity;
+  function update(car: Vec2): void {
+    if (line.length < 2 || Math.hypot(lastX - car.x, lastZ - car.z) < 5) return;
+    lastX = car.x;
+    lastZ = car.z;
+    // Arc distance alone would cull scenery across a hairpin or oval.
+    const dist2 = (pt: Vec2) => (pt.x - car.x) ** 2 + (pt.z - car.z) ** 2;
+    for (const [idx, items] of stamps) {
+      const pt = pointAtArc(idx * STAMP_SPACING);
+      if (pt && dist2(pt) <= KEEP_RADIUS ** 2) continue;
+      for (const m of items) m.dispose();
+      stamps.delete(idx);
+      // Fixed paths can revisit an old strip in a different order; replay
+      // its layout exactly. Endless paths only retain the live window.
+      if (streaming) layout.delete(idx);
     }
-    for (const idx of toRemove) disposeStamp(idx);
 
-    // Determine which stamp indices are within spawn range. We scan every
-    // stamp slot from the car's projected arc length backward & forward.
-    // To keep the per-frame work bounded, only sample the slots that lie
-    // along the *current* centerline window — which the streamer already
-    // bounds for us.
-    // Step 1: find the centerline point closest to the car.
-    let nearestIdx = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < line.length; i++) {
-      const d = (line[i].x - carPos.x) ** 2 + (line[i].z - carPos.z) ** 2;
-      if (d < bestD) { bestD = d; nearestIdx = i; }
-    }
-    const sCar = cumLen[nearestIdx] ?? 0;
-    const sBack = Math.max(0, sCar - SPAWN_RADIUS);
-    const sFwd = Math.min(totalLen, sCar + SPAWN_RADIUS);
-    const idxStart = Math.floor(sBack / STAMP_SPACING);
-    const idxEnd = Math.floor(sFwd / STAMP_SPACING);
-    for (let i = idxStart; i <= idxEnd; i++) {
-      if (!stamps.has(i)) spawnStamp(i);
+    const lo = streaming ? Math.max(0, lowerBoundZ(car.z - SPAWN_RADIUS) - 1) : 0;
+    const hi = streaming ? lowerBoundZ(car.z + SPAWN_RADIUS) : line.length;
+    const from = Math.max(1, Math.ceil(cumLen[lo] / STAMP_SPACING));
+    const to = Math.floor((cumLen[hi] ?? totalLen) / STAMP_SPACING);
+    for (let idx = from; idx <= to; idx++) {
+      if (stamps.has(idx)) continue;
+      const pt = pointAtArc(idx * STAMP_SPACING);
+      if (pt && dist2(pt) <= SPAWN_RADIUS ** 2) spawnStamp(idx, pt);
     }
   }
 
   function dispose(): void {
-    const mats = collectMaterials(Object.values(proto));
-    for (const [, s] of stamps) for (const m of s.meshes) m.dispose();
     stamps.clear();
-    root.dispose(false, true);
-    for (const v of Object.values(proto)) {
-      if (v instanceof Mesh) v.dispose();
-    }
-    for (const mat of mats) mat.dispose();
+    layout.clear();
+    // The noise tile belongs to the render context, not any one track.
+    root.dispose(false, false);
+    terrain.leaf.dispose();
+    terrain.water.dispose();
+    solid.dispose();
+    proto.shadow.material?.dispose();
   }
-
   return { setCenterline, update, dispose };
-}
-
-// ─── prop spawning ─────────────────────────────────────────────────────────
-
-interface Protos {
-  trunk: Mesh;
-  foliage: Mesh;
-  pineLayer: Mesh;
-  rock: Mesh;
-  signPost: Mesh;
-  signFace: Mesh;
-  building: Mesh;
-  meadow: Mesh;
-  dirt: Mesh;
-  pond: Mesh;
-}
-
-function spawnProp(
-  kind: number,
-  rng: () => number,
-  proto: Protos,
-  x: number,
-  z: number,
-): InstancedMesh | null {
-  if (kind < 0.12) {
-    const pick = rng();
-    const inst = (pick < 0.45 ? proto.meadow : pick < 0.85 ? proto.dirt : proto.pond)
-      .createInstance(`ep.terrain.${++propCounter}`);
-    const s = 5 + rng() * 12;
-    inst.position.set(x, 0.014, z);
-    inst.scaling.set(s * (0.8 + rng() * 0.8), 1, s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    return inst;
-  } else if (kind < 0.55) {
-    const s = 1.0 + rng() * 0.8;
-    const layer = proto.pineLayer.createInstance(`ep.pine.${++propCounter}`);
-    layer.position.set(x, 0, z);
-    layer.scaling.set(s, s * (.82 + rng()*.47), s);
-    layer.rotation.y = rng() * Math.PI * 2;
-    return layer;
-  } else if (kind < 0.85) {
-    // Round bush (single sphere — cheap green dot near the road).
-    const s = 0.8 + rng() * 0.8;
-    const inst = proto.foliage.createInstance(`ep.bush.${++propCounter}`);
-    inst.position.set(x, 0.45 * s, z);
-    inst.scaling.set(s, s * 0.85, s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    return inst;
-  } else if (kind < 0.92) {
-    const s = 0.4 + rng() * 0.6;
-    const inst = proto.rock.createInstance(`ep.rock.${++propCounter}`);
-    inst.position.set(x, 0.25 * s, z);
-    inst.scaling.set(s, s, s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    return inst;
-  } else if (kind < 0.985) {
-    const inst = proto.building.createInstance(`ep.building.${++propCounter}`);
-    inst.position.set(x, 1.3, z);
-    inst.scaling.set(0.7 + rng() * 0.9, 0.7 + rng() * 0.8, 0.7 + rng() * 0.9);
-    inst.rotation.y = rng() * Math.PI * 2;
-    return inst;
-  } else {
-    const inst = proto.signPost.createInstance(`ep.sign.${++propCounter}`);
-    inst.position.set(x, 0.55, z);
-    return inst;
-  }
-}
-
-let propCounter = 0;
-
-function buildProtos(scene: Scene): Protos {
-  const trunkMat = flatMat("ep.trunkMat", scene, new Color3(0.43, 0.33, 0.45));
-  const leafMat  = flatMat("ep.leafMat",  scene, palette.mint);
-  const rockMat  = flatMat("ep.rockMat",  scene, new Color3(0.65, 0.60, 0.73));
-  const postMat  = flatMat("ep.postMat",  scene, palette.mauve);
-  const signMat  = flatMat("ep.signMat",  scene, palette.pink);
-  const buildingMat = flatMat("ep.buildingMat", scene, new Color3(0.88, 0.79, 0.81));
-  const meadowMat = flatMat("ep.meadow", scene, new Color3(0.58, 0.72, 0.65));
-  const dirtMat = flatMat("ep.dirt", scene, new Color3(0.73, 0.58, 0.67));
-  const pondMat = flatMat("ep.pond", scene, palette.cyan);
-
-  const trunk = MeshBuilder.CreateCylinder("ep.trunk.proto",
-    { diameterTop: 0.18, diameterBottom: 0.28, height: 1.4, tessellation: 7 }, scene);
-  trunk.material = trunkMat;
-  const foliage = MeshBuilder.CreateSphere("ep.foliage.proto", { diameter: 1.6, segments: 3 }, scene);
-  foliage.material = leafMat;
-  const pineLayer = pine(scene);
-  const rock = MeshBuilder.CreatePolyhedron("ep.rock.proto", { type: 1, size: 0.6 }, scene);
-  rock.material = rockMat;
-  const signPost = MeshBuilder.CreateCylinder("ep.signpost.proto",
-    { diameter: 0.12, height: 1.1, tessellation: 6 }, scene);
-  signPost.material = postMat;
-  const signFace = MeshBuilder.CreateBox("ep.signface.proto",
-    { width: 0.7, height: 0.5, depth: 0.06 }, scene);
-  signFace.material = signMat;
-  const building = MeshBuilder.CreateBox("ep.building.proto",
-    { width: 3.5, height: 2.6, depth: 3.0 }, scene);
-  building.material = buildingMat;
-  const meadow = flatPatch("ep.meadow.proto", scene, meadowMat, 11);
-  const dirt = flatPatch("ep.dirt.proto", scene, dirtMat, 9);
-  const pond = flatPatch("ep.pond.proto", scene, pondMat, 13);
-
-  for (const m of [trunk, foliage, pineLayer, rock, signPost, signFace, building, meadow, dirt, pond]) {
-    m.isPickable = false;
-    // Prototype meshes only supply geometry/material to instances. Leaving
-    // them visible piles every prop at world origin — exactly where endless
-    // mode used to spawn the car.
-    m.isVisible = false;
-  }
-  return { trunk, foliage, pineLayer, rock, signPost, signFace, building, meadow, dirt, pond };
-}
-
-function flatPatch(name: string, scene: Scene, mat: StandardMaterial, tessellation: number): Mesh {
-  const m = MeshBuilder.CreateCylinder(name, { diameter: 1, height: 0.01, tessellation }, scene);
-  m.material = mat;
-  return m;
-}
-
-function flatMat(name: string, scene: Scene, color: Color3): StandardMaterial {
-  const m = new StandardMaterial(name, scene);
-  m.diffuseColor = color;
-  m.specularColor = new Color3(0, 0, 0);
-  m.emissiveColor = color.scale(0.18);
-  return m;
-}
-
-function collectMaterials(values: ReadonlyArray<unknown>): Set<StandardMaterial> {
-  const mats = new Set<StandardMaterial>();
-  for (const value of values) {
-    if (value instanceof Mesh && value.material instanceof StandardMaterial) mats.add(value.material);
-  }
-  return mats;
 }
 
 function mulberry32(a: number): () => number {

@@ -1,4 +1,4 @@
-import type { Scene, StandardMaterial, TransformNode } from "../babylon";
+import type { Scene, ShaderMaterial, TransformNode } from "../babylon";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 type Section = [x: number, y: number, z: number, radius: number, depth: number];
@@ -27,7 +27,7 @@ function loft(g: SceneryMesh, tint: Tint, path: Section[], sides = 12): void {
   }
 }
 
-export function buildSauropod(scene: Scene, parent: TransformNode, material: StandardMaterial): void {
+export function buildSauropod(scene: Scene, parent: TransformNode, material: ShaderMaterial): void {
   const g = new SceneryMesh();
   const jade: Tint = [0.436, 0.692, 0.584];
   const shade: Tint = [0.263, 0.439, 0.405];
@@ -72,9 +72,13 @@ export function buildSauropod(scene: Scene, parent: TransformNode, material: Sta
 
 /** The watchers remain faceless. Varied shoulders and bent limbs give the
  * three figures different silhouettes without moving their existing anchors. */
-export function buildWatcher(scene: Scene, parent: TransformNode, material: StandardMaterial, i: number) {
+export function buildWatcher(
+  scene: Scene, parent: TransformNode, material: ShaderMaterial, i: number,
+  style: "watcher" | "bound" | "alabaster" | "violet" = "watcher",
+) {
   const g = new SceneryMesh();
-  const coat: Tint = [0.085, 0.061, 0.116];
+  const coat: Tint = style === "alabaster" ? [0.932, 0.811, 0.731] :
+    style === "violet" ? [0.574, 0.471, 0.724] : [0.116, 0.088, 0.146];
   const ivory: Tint = [0.951, 0.852, 0.749];
   loft(g, coat, [
     [0, 4.16, 0, 1.127, 0.789], [0, 4.61, 0, 1.168, 0.824], [0, 5.75, 0, 0.996, 0.77],
@@ -100,13 +104,29 @@ export function buildWatcher(scene: Scene, parent: TransformNode, material: Stan
     [0, 13.162, 0.05, 0.838, 0.889], [0, 13.657, 0.111, 0.747, 0.728], [0, 13.96, 0.123, 0.498, 0.449],
     [0, 14.132, 0.096, 0.033, 0.038],
   ], 16);
+  if (style === "bound") {
+    loft(g, [0.202, 0.146, 0.245], [[0, 12.826, 0.025, 0.828, 0.896], [0, 13.241, 0.05, 0.871, 0.929]], 24);
+    loft(g, [0.549, 0.416, 0.654], [[0, 4.42, 0, 1.271, 0.931], [0, 5.12, 0, 1.214, 0.91]], 16);
+  }
+  if (style === "violet" || style === "alabaster") {
+    // Draped fabric over the sculpted figures.
+    loft(g, [0.289, 0.552, 0.424], [
+      [0, 2.721, 0, 1.25, 0.981], [0, 4.5, 0, 1.23, 0.948], [0, 5.73, 0, 1.069, 0.824],
+    ], 18);
+    if (style === "violet") {
+      loft(g, [0.147, 0.102, 0.129], [
+        [0, 9.661, 0.722, 0.927, 0.252], [0, 11.86, 0.629, 0.81, 0.45],
+        [0, 13.32, 0.51, 0.887, 0.56], [0, 13.86, 0.165, 0.673, 0.572], [0, 14.17, 0.133, 0.055, 0.059],
+      ]);
+    }
+  }
   g.mesh(scene, parent.name + ".coat", material).parent = parent;
 }
 
 /** An open cross-section lets the driver see the fluorescent corridors
  * on approach, instead of only seeing a featureless exterior wall. */
 export function buildCorridor(
-  scene: Scene, parent: TransformNode, material: StandardMaterial, side: number, ordinal: number,
+  scene: Scene, parent: TransformNode, material: ShaderMaterial, side: number, ordinal: number,
 ) {
   const g = new SceneryMesh();
   const plaster: Tint = [0.858, 0.751, 0.421];
@@ -127,6 +147,18 @@ export function buildCorridor(
   g.box(edge, x, 3.314, -13.51, 13.5, 0.13, 0.14);
   g.box(edge, opening, 3.314, 0, 0.162, 0.13, 27);
   g.box(voidColor, outside - side * 0.14, 1.34, 3.4, 0.08, 2.65, 1.9);
+  const casing: Tint = [0.52, 0.392, 0.219];
+  for (const z of [2.4, 4.4]) {
+    g.box(casing, outside - side * 0.21, 1.43, z, 0.14, 2.58, 0.12);
+  }
+  g.box(casing, outside - side * 0.21, 2.72, 3.4, 0.14, 0.15, 2.12);
+  g.box(edge, outside - side * 0.15, 0.294, 0, 0.11, 0.23, 27);
+  g.box(edge, opening, 0.294, 10.2, 0.31, 0.23, 6.24);
+  g.box(edge, opening, 0.294, -9.37, 0.31, 0.23, 3.14);
+  g.box(edge, x, 0.294, 13.251, 13.5, 0.23, 0.106);
+  for (let i = -5; i <= 5; i++) {
+    g.box(casing, x + i * 1.214, 3.397, 0, 0.036, 0.021, 27);
+  }
   for (let i = -5; i <= 5; i++) {
     const z = 2.49 * i;
     g.box(edge, x, 3.388, z, 13.5, 0.022, 0.035);

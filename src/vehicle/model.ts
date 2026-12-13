@@ -11,7 +11,7 @@ export function createCarModel(scene: Scene, daylight: Daylight, car: CarSpec) {
   const root = new TransformNode(`${car.id}.root`, scene);
   const finish = carFinish(scene, daylight);
   buildBody(car).mesh(`${car.id}.body`, scene, finish).parent = root;
-  const { shadow, projection } = carShadow(scene, car);
+  const { shadow, projection } = carShadow(scene, car, daylight);
   const wheels = [0, 1, 2, 3].map((i) => {
     const side = i % 2 ? -1 : 1;
     const rear = i >= 2;

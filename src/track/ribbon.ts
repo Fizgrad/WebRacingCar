@@ -62,9 +62,9 @@ export function buildRibbon(
         const tuft = ctx.grass.createInstance("verge.grass");
         tuft.parent = mesh;
         const w = sign * (half + 0.58 + 0.12 * Math.cos(s));
-        tuft.position.set(p.x + nx * w, 0.032, p.z + nz * w);
+        tuft.position.set(p.x + nx * w, 0.021, p.z + nz * w);
         tuft.rotation.y = Math.atan2(t.x, t.z) + (sign < 0 ? Math.PI : 0);
-        tuft.scaling.set(1 + 0.27 * Math.sin(s), 0.98 + 0.44 * Math.cos(s * sign + 1), 0.97);
+        tuft.scaling.set((half > 5 ? 0.49 : 0.92) + 0.076 * Math.sin(s), 1.02 + 0.32 * Math.cos(s * sign + 1), 0.97);
         tuft.freezeWorldMatrix();
       }
       nextPatch += 9;

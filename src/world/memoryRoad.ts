@@ -1,6 +1,16 @@
-import { pyramidCourses, stoneRing } from "./stone";
+import { sunDisc } from "./sunDisc";
+import { broadleaf } from "./foliage";
+import { cottage } from "./country";
+import { skyGarden } from "./skyGarden";
+import { waterSurface } from "./terrain";
+import { SceneryMesh } from "./sceneryMesh";
+import { parasol } from "./parasol";
+import { corridorMaterial } from "./interior";
+import { moai, pyramidCourses, ruinGround, stoneRing } from "./stone";
 import { contactMaterial, Footprints } from "./contact";
-import { sceneryMaterial } from "./sceneryMesh";
+import { exterior } from "../render/exterior";
+import { soilSurface } from "../render/landscape";
+import type { RenderContext } from "../render/scene";
 import { buildCorridor, buildSauropod, buildWatcher } from "./landmarks";
 import {
   Color3,
@@ -64,7 +74,10 @@ interface Encounter {
 
 interface MemoryMaterials {
   contact: StandardMaterial;
-  scenery: StandardMaterial;
+  soil: ShaderMaterial;
+  scenery: ShaderMaterial;
+  corridor: ShaderMaterial;
+  water: ShaderMaterial;
   frame: StandardMaterial;
   portal: StandardMaterial;
   cream: StandardMaterial;
@@ -186,18 +199,17 @@ export class MemoryRoad {
   private closestIndex = 0;
 
   constructor(
-    scene: Scene,
-    asphalt: ShaderMaterial,
+    ctx: RenderContext,
     options: MemoryRoadOptions,
   ) {
-    this.scene = scene;
-    this.asphalt = asphalt;
+    this.scene = ctx.scene;
+    this.asphalt = ctx.landscape.road;
     this.streaming = options.streaming;
     this.closed = options.closed ?? false;
     this.random = mulberry32(options.seed >>> 0);
     this.nextEventDistance = 185 + this.random() * 55;
-    this.root = new TransformNode("memoryRoad.root", scene);
-    this.materials = createMaterials(scene);
+    this.root = new TransformNode("memoryRoad.root", ctx.scene);
+    this.materials = createMaterials(ctx);
   }
 
   setCenterline(points: ReadonlyArray<Vec2>): void {
@@ -279,6 +291,13 @@ export class MemoryRoad {
     return { intensity: clamp01(intensity), caption, intrusion, signalBurst };
   }
 
+  /** Keep roadside vegetation clear of both the landmark and its vignette
+   * across the road, including roots and the footprint of wide canopies. */
+  blocksScenery(x: number, z: number, padding: number): boolean {
+    return this.encounters.some(({ position }) =>
+      (x-position.x)**2 + (z-position.z)**2 < (42+padding)**2);
+  }
+
   reset(): void {
     for (const encounter of this.encounters) {
       encounter.triggered = false;
@@ -309,6 +328,9 @@ export class MemoryRoad {
     const visual = new TransformNode(`memory.${kind}.${ordinal}.visual`, this.scene);
     visual.parent = root;
     groundLandmark(root, this.materials.contact, kind, side);
+    if (kind === "stonehenge" || kind === "pyramid" || kind === "moai" || kind === "sun-idol") {
+      ruinGround(this.scene, root, this.materials.scenery, this.materials.soil, kind, side);
+    }
     const motions = buildEncounter(
       this.scene,
       visual,
@@ -407,7 +429,9 @@ function groundLandmark(parent: TransformNode, material: StandardMaterial, kind:
     case "pyramid": shadow.spot(side*28,-1,14,14); break;
     case "sky-garden": shadow.spot(side*25,-2,12,9,.49); break;
     case "giant-umbrella": shadow.spot(side*24,-3,12,10,.61); break;
-    case "moai": shadow.spot(side*23,-.58,7,14); break;
+    case "moai":
+      for (let i=0; i<4; i++) shadow.spot(side*23,-14+i*9,5.24,4.57);
+      break;
     case "wounded-giant":
     case "sun-idol":
     case "first-pair": shadow.spot(side*25,-1,6,9); break;
@@ -915,60 +939,7 @@ function buildSkyGarden(
   garden.rotation.y = -side * 0.12;
   garden.parent = parent;
 
-  const terraces = [
-    { width: 17, depth: 12, y: 0, material: materials.lavender },
-    { width: 12.5, depth: 9.2, y: 3.0, material: materials.cream },
-    { width: 8.5, depth: 6.2, y: 6.0, material: materials.mint },
-  ] as const;
-
-  for (const [level, terrace] of terraces.entries()) {
-    addBox(
-      scene,
-      garden,
-      `memory.skyGarden.${ordinal}.terrace.${level}`,
-      terrace.width,
-      0.72,
-      terrace.depth,
-      0,
-      terrace.y,
-      0,
-      terrace.material,
-    );
-    for (let i = 0; i < 4; i++) {
-      const x = (i % 2 === 0 ? -1 : 1) * (terrace.width * 0.27);
-      const z = (i < 2 ? -1 : 1) * (terrace.depth * 0.28);
-      addLowPolySphere(
-        scene,
-        garden,
-        `memory.skyGarden.${ordinal}.foliage.${level}.${i}`,
-        x,
-        terrace.y + 1.25 + (i % 2) * 0.25,
-        z,
-        1.55 - level * 0.12,
-        1.35 + (i % 2) * 0.22,
-        1.45,
-        i === 3 && level === 2 ? materials.pink : materials.mint,
-      );
-    }
-  }
-
-  addBox(scene, garden, `memory.skyGarden.${ordinal}.waterfall`, 0.14, 10.5, 2.1, -side * 8.42, 0.25, 1.7, materials.cyan);
-  for (let i = 0; i < 7; i++) {
-    const length = 4.5 + (i % 3) * 1.25;
-    const root = addBox(
-      scene,
-      garden,
-      `memory.skyGarden.${ordinal}.root.${i}`,
-      0.18 + (i % 2) * 0.08,
-      length,
-      0.2,
-      -6.6 + i * 2.2,
-      -0.3 - length / 2,
-      i % 2 === 0 ? -3.7 : 3.7,
-      i % 3 === 0 ? materials.pink : materials.mauve,
-    );
-    root.rotation.z = (i - 3) * 0.025;
-  }
+  skyGarden(scene, garden, materials.scenery, materials.water, side);
 
   return [{ node: garden, baseY: 6.4, amplitude: 0.48, speed: 0.12, phase: ordinal * 0.6 }];
 }
@@ -985,38 +956,7 @@ function buildGiantUmbrella(
   umbrella.rotation.z = side * 0.025;
   umbrella.parent = parent;
 
-  addCylinder(scene, umbrella, `memory.umbrella.${ordinal}.shaft`, 0.5, 0.62, 14.8, 8, 0, 7.5, 0, materials.mauve);
-  const canopy = addCylinder(
-    scene,
-    umbrella,
-    `memory.umbrella.${ordinal}.canopy`,
-    1.2,
-    19.5,
-    3.2,
-    12,
-    0,
-    16.0,
-    0,
-    materials.pink,
-  );
-  canopy.rotation.y = Math.PI / 12;
-  addLowPolySphere(scene, umbrella, `memory.umbrella.${ordinal}.cap`, 0, 18.0, 0, 0.55, 0.72, 0.55, materials.cream);
-
-  addBox(scene, umbrella, `memory.umbrella.${ordinal}.handleA`, 0.58, 2.5, 0.58, 0, 0.75, 0, materials.mauve);
-  const handleB = addBox(scene, umbrella, `memory.umbrella.${ordinal}.handleB`, 2.8, 0.58, 0.58, -side * 1.1, -0.3, 0, materials.mauve);
-  handleB.rotation.z = side * 0.22;
-  addBox(scene, umbrella, `memory.umbrella.${ordinal}.handleEnd`, 0.58, 2.1, 0.58, -side * 2.42, 0.45, 0, materials.mauve);
-
-  for (let i = -1; i <= 1; i++) {
-    const chair = new TransformNode(`memory.umbrella.${ordinal}.chair.${i}`, scene);
-    chair.position.set(i * 4.1, 0, 3.1 + Math.abs(i) * 1.4);
-    chair.rotation.y = i * 0.28;
-    chair.parent = umbrella;
-    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.seat`, 2.2, 0.3, 2.0, 0, 1.2, 0, materials.cream);
-    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.back`, 2.2, 2.6, 0.3, 0, 2.45, 0.85, materials.cream);
-    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.legA`, 0.22, 1.2, 0.22, -0.8, 0.6, -0.65, materials.dark);
-    addBox(scene, chair, `memory.umbrella.${ordinal}.chair.${i}.legB`, 0.22, 1.2, 0.22, 0.8, 0.6, -0.65, materials.dark);
-  }
+  parasol(scene, umbrella, materials.scenery, side);
 
   return [{ node: umbrella, baseY: 0, amplitude: 0.22, speed: 0.13, phase: ordinal }];
 }
@@ -1042,12 +982,7 @@ function buildMoai(
     statue.scaling.setAll(scale);
     statue.parent = island;
 
-    addBox(scene, statue, `memory.moai.${ordinal}.body.${i}`, 3.8, 6.0, 3.1, 0, 3.0, 0, materials.lavender);
-    addLowPolySphere(scene, statue, `memory.moai.${ordinal}.head.${i}`, 0, 9.0, 0, 2.05, 3.55, 1.7, materials.cream);
-    addBox(scene, statue, `memory.moai.${ordinal}.brow.${i}`, 0.18, 0.5, 2.65, -side * 1.88, 9.65, 0, materials.mauve);
-    addBox(scene, statue, `memory.moai.${ordinal}.nose.${i}`, 2.25, 0.72, 0.78, -side * 2.3, 9.1, 0, materials.cream);
-    addBox(scene, statue, `memory.moai.${ordinal}.mouth.${i}`, 0.16, 0.32, 1.55, -side * 1.94, 7.85, 0, materials.dark);
-    addBox(scene, statue, `memory.moai.${ordinal}.base.${i}`, 5.2, 0.7, 4.5, 0, 0.35, 0, materials.mauve);
+    moai(scene, statue, materials.scenery, side, i);
 
     motions.push({
       node: statue,
@@ -1074,19 +1009,10 @@ function buildWoundedGiant(
   giant.rotation.y = -side * 0.14;
   giant.parent = parent;
 
-  addBox(scene, giant, `memory.woundedGiant.${ordinal}.torso`, 4.8, 8.0, 2.65, 0, 10.0, 0, materials.dark);
-  addBox(scene, giant, `memory.woundedGiant.${ordinal}.legA`, 1.35, 7.2, 1.4, -1.25, 3.65, 0, materials.dark);
-  addBox(scene, giant, `memory.woundedGiant.${ordinal}.legB`, 1.35, 7.2, 1.4, 1.25, 3.65, 0, materials.dark);
-  addBox(scene, giant, `memory.woundedGiant.${ordinal}.footA`, 2.4, 0.8, 3.1, -1.25, 0.42, -0.55, materials.dark);
-  addBox(scene, giant, `memory.woundedGiant.${ordinal}.footB`, 2.4, 0.8, 3.1, 1.25, 0.42, -0.55, materials.dark);
-
-  const armA = addBox(scene, giant, `memory.woundedGiant.${ordinal}.armA`, 1.0, 9.0, 1.15, -3.1, 9.2, 0, materials.dark);
-  armA.rotation.z = -side * 0.18;
-  const armB = addBox(scene, giant, `memory.woundedGiant.${ordinal}.armB`, 1.0, 9.0, 1.15, 3.2, 10.5, 0, materials.dark);
-  armB.rotation.z = side * 0.35;
-  addLowPolySphere(scene, giant, `memory.woundedGiant.${ordinal}.head`, 0, 16.2, 0, 2.0, 2.35, 1.85, materials.cream);
-  addBox(scene, giant, `memory.woundedGiant.${ordinal}.blindfold`, 4.0, 0.65, 2.0, 0, 16.55, -0.05, materials.mauve);
-  addBox(scene, giant, `memory.woundedGiant.${ordinal}.sash`, 5.15, 1.6, 2.85, 0, 6.55, 0, materials.lavender);
+  const figure = new TransformNode(giant.name + ".figure", scene);
+  figure.parent = giant;
+  figure.scaling.set(1.632, 1.33, 1.705);
+  buildWatcher(scene, figure, materials.scenery, 1, "bound");
 
   const arrowHeights = [8.0, 10.6, 12.55] as const;
   for (const [index, height] of arrowHeights.entries()) {
@@ -1125,51 +1051,7 @@ function buildSunIdol(
   idol.position.set(side * 25, 0, 0);
   idol.parent = parent;
 
-  addBox(scene, idol, `memory.sunIdol.${ordinal}.stepA`, 9.5, 1.0, 8.2, 0, 0.5, 0, materials.mauve);
-  addBox(scene, idol, `memory.sunIdol.${ordinal}.stepB`, 6.8, 1.0, 6.0, 0, 1.5, 0, materials.lavender);
-  addBox(scene, idol, `memory.sunIdol.${ordinal}.body`, 3.9, 8.0, 4.8, 0, 6.0, 0, materials.yellow);
-  addBox(scene, idol, `memory.sunIdol.${ordinal}.belt`, 4.15, 1.0, 5.05, 0, 4.0, 0, materials.pink);
-
-  const armA = addBox(scene, idol, `memory.sunIdol.${ordinal}.armA`, 1.0, 7.5, 1.1, 0, 8.3, -4.15, materials.yellow);
-  armA.rotation.x = -0.34;
-  const armB = addBox(scene, idol, `memory.sunIdol.${ordinal}.armB`, 1.0, 7.5, 1.1, 0, 8.3, 4.15, materials.yellow);
-  armB.rotation.x = 0.34;
-
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2;
-    const ray = addBox(
-      scene,
-      idol,
-      `memory.sunIdol.${ordinal}.ray.${i}`,
-      0.62,
-      4.2,
-      0.62,
-      0,
-      15.4 + Math.cos(angle) * 5.05,
-      Math.sin(angle) * 5.05,
-      i % 3 === 0 ? materials.pink : materials.yellow,
-    );
-    ray.rotation.x = angle;
-  }
-
-  const sun = addCylinder(
-    scene,
-    idol,
-    `memory.sunIdol.${ordinal}.sun`,
-    7.4,
-    7.4,
-    0.75,
-    12,
-    0,
-    15.4,
-    0,
-    materials.yellow,
-  );
-  sun.rotation.z = Math.PI / 2;
-  const faceX = -side * 0.43;
-  addBox(scene, idol, `memory.sunIdol.${ordinal}.eyeA`, 0.13, 0.62, 0.76, faceX, 16.15, -1.25, materials.dark);
-  addBox(scene, idol, `memory.sunIdol.${ordinal}.eyeB`, 0.13, 0.62, 0.76, faceX, 16.15, 1.25, materials.dark);
-  addBox(scene, idol, `memory.sunIdol.${ordinal}.mouth`, 0.13, 0.38, 2.2, faceX, 14.3, 0, materials.dark);
+  sunDisc(scene, idol, side, materials.scenery);
 
   return [{ node: idol, baseY: 0, amplitude: 0.24, speed: 0.085, phase: ordinal * 0.72 }];
 }
@@ -1189,14 +1071,10 @@ function buildFirstPair(
   const tree = new TransformNode(`memory.firstPair.${ordinal}.tree`, scene);
   tree.position.set(side * 2.6, 0, 0);
   tree.parent = garden;
-  addBox(scene, tree, `memory.firstPair.${ordinal}.trunk`, 1.25, 9.5, 1.25, 0, 4.75, 0, materials.mauve);
-  const branchA = addBox(scene, tree, `memory.firstPair.${ordinal}.branchA`, 0.7, 5.2, 0.72, 0, 8.2, -2.0, materials.mauve);
-  branchA.rotation.x = -0.62;
-  const branchB = addBox(scene, tree, `memory.firstPair.${ordinal}.branchB`, 0.7, 5.2, 0.72, 0, 8.2, 2.0, materials.mauve);
-  branchB.rotation.x = 0.62;
-  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.crownA`, 0, 11.2, 0, 4.4, 3.6, 4.5, materials.mint);
-  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.crownB`, 0, 10.0, -3.1, 2.7, 2.5, 2.8, materials.mint);
-  addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.crownC`, 0, 10.0, 3.1, 2.7, 2.5, 2.8, materials.mint);
+  const orchard = broadleaf(scene, materials.scenery, "orchard");
+  orchard.name = tree.name + ".crown";
+  orchard.scaling.set(2.27, 2.86, 2.469);
+  orchard.parent = tree;
   addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.fruitA`, -side * 3.1, 10.5, -2.2, 0.48, 0.48, 0.48, materials.pink);
   addLowPolySphere(scene, tree, `memory.firstPair.${ordinal}.fruitB`, -side * 3.2, 9.25, 2.45, 0.48, 0.48, 0.48, materials.pink);
 
@@ -1208,17 +1086,9 @@ function buildFirstPair(
     figure.position.set(-side * 2.0, 0, i === 0 ? -4.8 : 4.8);
     figure.rotation.y = side * (i === 0 ? -0.08 : 0.08);
     figure.parent = garden;
-    const bodyMaterial = i === 0 ? materials.cream : materials.lavender;
-    addBox(scene, figure, `memory.firstPair.${ordinal}.torso.${i}`, 1.8, 5.0, 2.3, 0, 6.8, 0, bodyMaterial);
-    addBox(scene, figure, `memory.firstPair.${ordinal}.legA.${i}`, 0.68, 4.2, 0.72, 0, 2.2, -0.58, bodyMaterial);
-    addBox(scene, figure, `memory.firstPair.${ordinal}.legB.${i}`, 0.68, 4.2, 0.72, 0, 2.2, 0.58, bodyMaterial);
-    addBox(scene, figure, `memory.firstPair.${ordinal}.armA.${i}`, 0.5, 5.6, 0.56, 0, 6.4, -1.5, bodyMaterial);
-    addBox(scene, figure, `memory.firstPair.${ordinal}.armB.${i}`, 0.5, 5.6, 0.56, 0, 6.4, 1.5, bodyMaterial);
-    addLowPolySphere(scene, figure, `memory.firstPair.${ordinal}.head.${i}`, 0, 10.2, 0, 1.15, 1.38, 1.15, bodyMaterial);
-    addBox(scene, figure, `memory.firstPair.${ordinal}.leaf.${i}`, 2.1, 1.6, 2.65, 0, 4.55, 0, materials.mint);
-    if (i === 1) {
-      addBox(scene, figure, `memory.firstPair.${ordinal}.hair.${i}`, 0.48, 3.6, 2.4, side * 0.82, 9.0, 0, materials.dark);
-    }
+    figure.scaling.set(0.78, 0.801, 0.82);
+    figure.rotation.y += side * 1.28;
+    buildWatcher(scene, figure, materials.scenery, i, i === 0 ? "alabaster" : "violet");
     motions.push({
       node: figure,
       baseY: 0,
@@ -1238,7 +1108,7 @@ function buildBackrooms(
   side: -1 | 1,
   ordinal: number,
 ): MotionPart[] {
-  buildCorridor(scene, parent, materials.scenery, side, ordinal);
+  buildCorridor(scene, parent, materials.corridor, side, ordinal);
   return [];
 }
 
@@ -1272,7 +1142,9 @@ function buildPool(
   ordinal: number,
 ): MotionPart[] {
   const x = side * 17;
-  addBox(scene, parent, `memory.pool.${ordinal}.floor`, 12, 0.12, 18, x, 0.09, 0, materials.cyan);
+  const pool = new SceneryMesh();
+  pool.quad([0,0,0], [x-6,.193,-9], [x-6,.193,9], [x+6,.193,9], [x+6,.193,-9]);
+  pool.mesh(scene, `memory.pool.${ordinal}.floor`, materials.water).parent = parent;
   addBox(scene, parent, `memory.pool.${ordinal}.rimL`, 0.55, 0.65, 19, x - 6.2, 0.33, 0, materials.cream);
   addBox(scene, parent, `memory.pool.${ordinal}.rimR`, 0.55, 0.65, 19, x + 6.2, 0.33, 0, materials.cream);
   addBox(scene, parent, `memory.pool.${ordinal}.rimF`, 12.9, 0.65, 0.55, x, 0.33, -9.2, materials.cream);
@@ -1346,13 +1218,11 @@ function buildHouses(
     house.position.set(side * (18 + i * 0.7), baseY, -18 + i * 12);
     house.scaling.setAll(i === 3 ? 1.22 : 1);
     house.parent = parent;
-    addBox(scene, house, `memory.house.${ordinal}.${i}.body`, 7.2, 4.5, 6.4, 0, 2.25, 0, i === 3 ? materials.lavender : materials.cream);
-    const roofLeft = addBox(scene, house, `memory.house.${ordinal}.${i}.roofL`, 4.7, 0.3, 7.0, -1.75, 5.1, 0, materials.pink);
-    const roofRight = addBox(scene, house, `memory.house.${ordinal}.${i}.roofR`, 4.7, 0.3, 7.0, 1.75, 5.1, 0, materials.pink);
-    roofLeft.rotation.z = 0.55;
-    roofRight.rotation.z = -0.55;
-    addBox(scene, house, `memory.house.${ordinal}.${i}.door`, 1.35, 2.7, 0.12, 0, 1.35, -3.25, materials.mauve);
-    addBox(scene, house, `memory.house.${ordinal}.${i}.window`, 1.7, 1.25, 0.14, -2.1, 2.65, -3.27, materials.cyan);
+    const home = cottage(scene, materials.scenery, "dream");
+    home.name = house.name + ".siding";
+    home.parent = house;
+    home.scaling.set(1.09, 1.21, 1.219);
+    home.rotation.y = side * Math.PI / 2;
     if (i === 3) {
       motions.push({ node: house, baseY, amplitude: 0.7, speed: 0.3, phase: ordinal * 1.4 });
     }
@@ -1443,7 +1313,7 @@ function animateEncounter(encounter: Encounter, elapsedSeconds: number): void {
   }
 }
 
-function createMaterials(scene: Scene): MemoryMaterials {
+function createMaterials({ scene, daylight }: RenderContext): MemoryMaterials {
   const frame = flatMaterial("memory.mat.frame", scene, palette.cream, 0.55);
   const portal = flatMaterial("memory.mat.portal", scene, palette.pink, 1);
   portal.alpha = 0.09;
@@ -1454,7 +1324,10 @@ function createMaterials(scene: Scene): MemoryMaterials {
   return {
     frame,
     portal,
-    scenery: sceneryMaterial(scene, "memory.mat.scenery"),
+    corridor: corridorMaterial(scene),
+    water: waterSurface(scene, daylight),
+    scenery: exterior(scene, daylight, "memory.mat.scenery"),
+    soil: soilSurface(scene, daylight),
     contact: contactMaterial(scene),
     cream: flatMaterial("memory.mat.cream", scene, palette.cream, 0.3),
     pink: flatMaterial("memory.mat.pink", scene, palette.pink, 0.38),

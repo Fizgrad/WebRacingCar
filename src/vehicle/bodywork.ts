@@ -40,13 +40,13 @@ export function buildBody(car: CarSpec): Coachwork {
   };
   const sidePoint = (s: number, z: number, f: number, offset = 0): Point => {
     const cover = 1 - Math.min(1, 1.7 * fenders(z));
-    const crease = 0.018 * Math.sin(Math.PI * f) - 0.04 * (1 - f) ** 3;
+    const crease = 0.024 * Math.sin(Math.PI * f) - 0.041 * (1 - f) ** 3 - 0.027 * bump((f - 0.274) / 0.185) * Math.sin(Math.PI * f);
     return [s * (half(z) + cover * crease + offset), mix(floor(z), top(1, z)[1], f), sweep(1, z)];
   };
   body.quad(recess, [-0.74, -0.287, -length], [0.74, -0.287, -length], [0.74, -0.287, length], [-0.74, -0.287, length]);
 
   // More samples at the nearly vertical edges of the arch.
-  const stations = [-length, length];
+  const stations = [-length, -0.999 * length, -0.991 * length, 0.991 * length, 0.999 * length, length];
   for (let i = 1; i < 48; i++) stations.push(mix(-length, length, i / 48));
   for (const [z, r] of [[frontZ, car.wheelRadiusFront], [-rearZ, car.wheelRadiusRear]]) {
     const radius = r + 0.067;
@@ -60,7 +60,7 @@ export function buildBody(car: CarSpec): Coachwork {
   // between the hood and the arch on a close three-quarter view.
   body.patch(paint, 36, count, (u, v) => top(2 * u - 1, station(v)));
   for (const s of sides) {
-    body.patch(paint, count, 6, (u, v) => sidePoint(s, station(u), v));
+    body.patch(paint, count, 12, (u, v) => sidePoint(s, station(u), v));
     body.patch(carbon, count, 1, (u, v) => sidePoint(s, station(u), 0, -v * 0.395));
     body.patch(recess, count, 1, (u, v) => {
       const p = sidePoint(s, station(u), 0, -0.395);
@@ -97,14 +97,15 @@ export function buildBody(car: CarSpec): Coachwork {
 
   // Close the nose and tail using exactly the same outline as the upper loft.
   for (const s of sides) {
-    body.patch(paint, 36, 6, (u, v) => {
+    body.patch(paint, 36, 12, (u, v) => {
       const [x, y, z] = top(u * 2 - 1, s * length);
-      const bevel = 0.058 * (1 - v) ** 4;
+      const bevel = 0.056 * (1 - v) ** 4 - 0.012 * Math.sin(v * Math.PI) + 0.019 * bump((v - 0.34) / 0.139);
       const corner = sidePoint(1, s * length, v)[0];
       return [x * corner / half(s * length),
         mix(-0.286, y, v), z - s * bevel * (1 - (2 * u - 1) ** 4)];
     });
   }
+  body.closeShell();
   addCabin(body, car, paint);
   addFascias(body, car, bend, half(length), half(-length), top);
   addWing(body, car, paint);
@@ -135,6 +136,12 @@ function addCabin(body: Coachwork, car: CarSpec, paint: Finish): void {
       ];
     };
     body.patch(glass, 24, 10, (u, v) => windowPoint(2 * u - 1, v));
+    for (const from of [0, 0.977]) {
+      body.patch(recess, 24, 1, (u, v) => {
+        const [x, y, z] = windowPoint(2 * u - 1, from + 0.022 * v);
+        return [x, y + 0.003, z + s * 0.004];
+      });
+    }
     for (const edge of sides) {
       // Bridge the different curvature of the windshield and side glass.
       body.patch(paint, 1, 10, (u, v) => {
@@ -166,6 +173,12 @@ function addCabin(body: Coachwork, car: CarSpec, paint: Finish): void {
       ];
     };
     body.patch(glass, 10, 10, side);
+    for (const from of [0, 0.943]) {
+      body.patch(carbon, 22, 2, (u, v) => {
+        const [x, y, z] = side(u, from + 0.057 * v);
+        return [x + s * 0.004, y + 0.005, z];
+      });
+    }
     for (const [from, to] of [[0, 0.21], [0.344, 0.375], [0.953, 1]]) {
       body.patch(from === 0.344 ? carbon : paint, 3, 10, (u, v) => {
         const p = side(mix(from, to, u), v);
@@ -179,6 +192,11 @@ function addCabin(body: Coachwork, car: CarSpec, paint: Finish): void {
       const b = v * Math.PI;
       return [s * (1.008 + 0.145 * Math.cos(a) * Math.sin(b)),
         0.531 + 0.063 * Math.cos(b), 0.56 + 0.089 * Math.sin(a) * Math.sin(b)];
+    });
+    // Inset rear-facing glass inside the painted mirror cap.
+    body.patch(glass, 20, 4, (u, v) => {
+      const a = u * Math.PI * 2;
+      return [s * (1.016 + 0.118 * v * Math.cos(a)), 0.531 + 0.049 * v * Math.sin(a), 0.467 + 0.039 * v * v];
     });
   }
 }

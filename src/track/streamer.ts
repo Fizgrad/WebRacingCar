@@ -109,7 +109,7 @@ export function buildEndlessTrack(
     yaw,
   };
   const startArea = buildEndlessStartArea(
-    scene,
+    ctx,
     root,
     {
       x: startC.x + t0.x * START_GATE_DISTANCE,

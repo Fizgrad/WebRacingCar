@@ -1,5 +1,7 @@
-import { Color3, Scene, TransformNode } from "../babylon";
-import { SceneryMesh, sceneryMaterial, type Tint } from "../world/sceneryMesh";
+import { ShaderMaterial, TransformNode } from "../babylon";
+import { exterior } from "../render/exterior";
+import type { RenderContext } from "../render/scene";
+import { SceneryMesh, type Tint } from "../world/sceneryMesh";
 import type { SceneryExclusion } from "../world/sceneryExclusion";
 
 export interface EndlessStartArea {
@@ -15,11 +17,12 @@ export interface EndlessStartArea {
  * are created, so the starting area can never trap the vehicle.
  */
 export function buildEndlessStartArea(
-  scene: Scene,
+  ctx: RenderContext,
   parent: TransformNode,
   center: { x: number; z: number },
   yaw: number,
 ): EndlessStartArea {
+  const { scene, daylight } = ctx;
   const root = new TransformNode("endless.start.root", scene);
   root.position.set(center.x, 0, center.z);
   root.rotation.y = yaw;
@@ -66,8 +69,42 @@ export function buildEndlessStartArea(
     }
     frame.beam(steel, [x, 4.9, -0.41], [x, 4.9, 0.41], 0.089);
     frame.box(coral, s * 3.699, 0.099, -4.76, 0.067, 0.004, 7.84);
-    // Project the column and the footing onto the ground.
-    shadow.quad(dark, [x - 0.45, 0.074, 0.3], [x + 0.4, 0.074, 0.3], [x - 1.25, 0.074, -5], [x - 1.84, 0.074, -5]);
+    // Only one face of each girder projects to keep the shadow even.
+    const bar = (u: number, v: number, x2: number, y2: number, width: number) => {
+      const w = width / Math.hypot(x2 - u, y2 - v);
+      const nx = (y2 - v) * w, ny = (u - x2) * w;
+      shadow.quad(dark, [u, v, 0], [x2, y2, 0], [x2 + nx, y2 + ny, 0], [u + nx, v + ny, 0]);
+    };
+    bar(x - 0.36, 0, x - 0.36, 2.39, 0.78);
+    for (const dx of [-0.32, 0.32]) bar(x + dx, 2.39, x + dx, 5.36, 0.122);
+    for (const y of [4.48, 5.35]) bar(0, y, s * 5.46, y, 0.146);
+    for (let i = 0; i < 7; i++) {
+      const y = i % 2 ? 4.49 : 5.35;
+      bar(s * 0.69 * i, y, s * 0.69 * (i + 1), 9.84 - y, 0.091);
+    }
+    for (const dx of [-0.27, 0.27]) {
+      for (const y of [0.512, 2.18]) frame.box(silver, x + dx, y, -0.566, 0.059, 0.059, 0.057);
+    }
+    // Timber posts and two wire runs establish the scale of the paddock.
+    const wood: Tint = [0.483, 0.376, 0.274];
+    const offset = s > 0 ? 7.81 : 10.25;
+    const fenceX = offset * s;
+    const spacing = 3.87;
+    for (let j = 0; j <= 17; j++) {
+      const z = (j - 3) * spacing;
+      const h = 1.26 + 0.051 * Math.cos(4.57 * j + s);
+      frame.box(wood, fenceX, h * 0.5, z, 0.137, h, 0.156);
+      shadow.quad(dark, [fenceX - 0.08, 0, z], [fenceX + 0.08, 0, z], [fenceX + 0.08, h, z], [fenceX - 0.08, h, z]);
+      shadow.quad(dark, [fenceX - 0.18, 0, z - 0.14], [fenceX + 0.18, 0, z - 0.14], [fenceX + 0.18, 0, z + 0.14], [fenceX - 0.18, 0, z + 0.14]);
+      frame.box(silver, fenceX, h - 0.014, z, 0.141, 0.043, 0.161);
+      if (j % 4 === 0) frame.box(ivory, fenceX, 1.07, z, 0.142, 0.146, 0.161);
+      if (j === 17) continue;
+      for (const y of [0.48, 0.976]) {
+        const o = fenceX - 0.079 * s;
+        frame.beam(steel, [o, y, z], [o, y - 0.052, z + spacing * 0.5], 0.021);
+        frame.beam(steel, [o, y - 0.052, z + spacing * 0.5], [o, y, z + spacing], 0.021);
+      }
+    }
   }
   frame.box(dark, 0, 4.914, -0.516, 4.034, 0.876, 0.327);
   frame.box(steel, 0, 5.374, -0.648, 4.114, 0.068, 0.49);
@@ -94,13 +131,10 @@ export function buildEndlessStartArea(
         [x, 0.099, z], [x, 0.099, z + 0.48], [x + 0.47, 0.099, z + 0.48], [x + 0.47, 0.099, z]);
     }
   }
-  const frameMat = sceneryMaterial(scene, "endless.start.steel");
+  const frameMat = exterior(scene, daylight, "endless.start.steel");
   frame.mesh(scene, "endless.start.structure", frameMat).parent = root;
-  const shadowMat = sceneryMaterial(scene, "endless.start.shadow");
-  shadowMat.emissiveColor = Color3.Black();
-  shadowMat.alpha = 0.41;
-  shadowMat.zOffset = -3;
-  shadow.quad(dark, [-7, 0.074, -5], [3.63, 0.074, -5], [3.63, 0.074, -4.33], [-7, 0.074, -4.33]);
+  const shadowMat = trussProjection(ctx);
+  shadow.quad(dark, [-2, 4.48, -0.66], [2, 4.48, -0.66], [2, 5.35, -0.66], [-2, 5.35, -0.66]);
   shadow.mesh(scene, "endless.start.projection", shadowMat).parent = root;
 
   // Shift the clearing slightly forward so the spawn, gantry and first
@@ -121,4 +155,34 @@ export function buildEndlessStartArea(
       shadowMat.dispose();
     },
   };
+}
+
+/** Flatten a small proxy truss along the current sun. Limit the reach on
+ * low-sun chapters so the projection stays in the starting strip. */
+function trussProjection({ scene, daylight }: RenderContext) {
+  const mat = new ShaderMaterial("endless.start.shadow", scene, {
+    vertexSource: `
+      precision highp float;
+      attribute vec3 position;
+      uniform mat4 world, viewProjection;
+      uniform vec3 sunDir, cameraPosition;
+      varying float fade;
+      void main() {
+        vec3 p = (world*vec4(position,1.)).xyz;
+        p.xz -= sunDir.xz * p.y / (.49+sunDir.y);
+        p.y = .074;
+        fade = 1.-smoothstep(55.,175.,length(cameraPosition-p));
+        gl_Position = viewProjection*vec4(p,1.);
+      }`,
+    fragmentSource: `
+      precision highp float;
+      varying float fade;
+      void main() {
+        gl_FragColor = vec4(.029,.026,.046,.28*fade);
+      }`,
+  }, { attributes: ["position"], uniforms: ["world", "viewProjection", "cameraPosition"], needAlphaBlending: true });
+  mat.setVector3("sunDir", daylight.sun);
+  mat.backFaceCulling = false;
+  mat.zOffset = -2;
+  return mat;
 }

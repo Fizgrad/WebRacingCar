@@ -1,256 +1,172 @@
-import {
-  Color3,
-  InstancedMesh,
-  Mesh,
-  MeshBuilder,
-  Scene,
-  StandardMaterial,
-  TransformNode,
-} from "../babylon";
-import type { Vec2 } from "../track/spline";
-import { palette } from "../render/palette";
+import { Scene, ShaderMaterial } from "../babylon";
+import { Daylight, daylightGLSL } from "../render/daylight";
+import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
-const RADIUS = 760;
-const TRACK_CLEARANCE = 10;
-const SPAWN_CLEARANCE = 20;
+/** Shared by the low banks, trees and pond. Vertex colours carry the
+ * canopy tint; full-size stems and soil need no separate texture assets. */
+const vertexSource = `
+precision highp float;
+attribute vec3 position, normal;
+attribute vec4 color;
+#ifdef INSTANCES
+  attribute vec4 world0, world1, world2, world3;
+#else
+  uniform mat4 world;
+#endif
+uniform mat4 viewProjection;
+#ifdef GRASS
+  uniform vec3 wind, cameraPosition;
+#endif
+varying vec3 p, local, n, rgb;
+void main() {
+  #ifdef INSTANCES
+    mat4 model = mat4(world0,world1,world2,world3);
+  #else
+    mat4 model = world;
+  #endif
+  local = position;
+  n = mat3(model)*normal;
+  rgb = color.rgb;
+  vec4 worldPos = model*vec4(position,1.);
+  #ifdef GRASS
+    // Bend only the tips. Sink the blades before the entire 11 m patch
+    // leaves its LOD range, keeping an opaque pass without alpha sorting.
+    float gust = dot(worldPos.xz,vec2(.753,.491)) - 2900.*wind.x;
+    float bend = sin(gust) + .31*sin(gust*2.23+worldPos.x);
+    worldPos.xz += vec2(.123,.057)*bend*max(0.,position.y);
+    float fade = smoothstep(39.,76.,length(cameraPosition-worldPos.xyz));
+    worldPos.y = mix(worldPos.y,-.047,fade);
+  #endif
+  p = worldPos.xyz;
+  gl_Position = viewProjection*worldPos;
+}
+`;
 
-const COUNTS = {
-  meadowPatches: 70,
-  dirtPatches: 34,
-  sandPatches: 20,
-  ponds: 12,
-  hills: 44,
-  rockFields: 26,
-};
+const shared = `
+precision highp float;
+${daylightGLSL}
+uniform vec3 cameraPosition, turf, wind;
+uniform vec4 vFogInfos;
+uniform sampler2D noiseMap;
+varying vec3 p, local, n, rgb;
+vec3 aerial(vec3 color) {
+  float d = length(cameraPosition-p);
+  float fog = clamp((d-vFogInfos.y)/(vFogInfos.z-vFogInfos.y),0.,1.);
+  return mix(color,haze,fog);
+}
+`;
 
-export interface TerrainFeatures {
-  root: TransformNode;
-  updateLOD(carPos: { x: number; z: number }): void;
-  dispose(): void;
+const canopySource = `${shared}
+void main() {
+  vec2 uv = p.xz*vec2(.097,.132)+p.y*vec2(.032,.107);
+  vec4 small = texture2D(noiseMap,uv);
+  vec4 broad = texture2D(noiseMap,uv*.22);
+  vec3 view = normalize(cameraPosition-p);
+  vec3 normal = normalize(n+vec3(.0001));
+  if (dot(normal,view)<0.) normal=-normal;
+  float flecks = .792 + .39*small.g + .35*(small.r-.5) + .61*(broad.b-.5);
+  float wrap = smoothstep(-.34,.79,dot(normal,sunDir));
+  float back = pow(max(0.,dot(-view,sunDir)),3.);
+  float ao = .61 + .39*smoothstep(-.035,.71,p.y);
+  vec3 ambient = skyColor*vec3(.74,.812,.721)*(.874+.17*normal.y);
+  vec3 direct = sunColor*(.14+.54*wrap+.31*back);
+  vec3 c = rgb*(ambient+direct)*flecks*ao;
+  gl_FragColor = vec4(aerial(c),1.);
+}
+`;
+
+const grassSource = `${shared}
+void main() {
+  vec3 view = normalize(cameraPosition-p);
+  float glow = pow(max(0.,dot(-view,sunDir)),4.);
+  float angle = abs(dot(normalize(n+vec3(.0001)),sunDir));
+  float sun = smoothstep(.33,.72,skyColor.g);
+  float tip = smoothstep(.0,.39,local.y);
+  vec3 ambient = skyColor*(.72+.22*tip);
+  vec3 key = sunColor*(.14+.31*angle+.31*glow*tip)*sun;
+  gl_FragColor = vec4(aerial(rgb*(ambient+key)),1.);
+}
+`;
+
+const waterSource = `${shared}
+void main() {
+  vec2 uv = p.xz * vec2(.051,.192);
+  vec4 wave = texture2D(noiseMap,uv+wind.xy*14.);
+  vec4 breeze = texture2D(noiseMap,uv*.29-wind.yx*7.);
+  vec3 view = normalize(cameraPosition-p);
+  vec3 normal = normalize(vec3((wave.g-.5)*.081,1.,(breeze.g-.5)*.165+.034*(wave.r-.5)));
+  vec3 r = reflect(-view,normal);
+  float shore = rgb.r + (wave.b-.5)*.048;
+  float rim = pow(1.-clamp(dot(view,normal),0.,1.),3.);
+  float glint = pow(max(0.,dot(r,sunDir)),158.);
+  vec3 reflection = mix(skyColor*vec3(.276,.365,.411),zenith(r),smoothstep(.005,.12,r.y));
+  vec3 water = mix(turf*vec3(.14,.34,.335),reflection,.33+.56*rim);
+  water += .84*sunColor*glint;
+  if (rgb.b>.5) {
+    vec2 sheet = vec2(local.z*.302,local.y*.031+wind.x*74.);
+    vec4 spray = texture2D(noiseMap,sheet);
+    float mist = smoothstep(-.93,5.23,-local.y);
+    if (spray.r*.472+spray.b < mist*.947) discard;
+    water = mix(skyColor*vec3(.531,.793,.851),haze+sunColor*.233,spray.g+.23*mist);
+  }
+  vec3 beach = turf * vec3(.655,.514,.37) * (.68+.41*breeze.b+.46*(wave.r-.5));
+  vec3 color = mix(water, beach, smoothstep(.844,.924,shore));
+  color *= 1.-.47*smoothstep(.75,.921,shore)*(1.-smoothstep(.92,1.,shore));
+  gl_FragColor = vec4(aerial(color),1.);
+}
+`;
+
+function terrainSurface(scene: Scene, light: Daylight, name: string, fragmentSource: string, defines: string[] = []) {
+  const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
+    defines,
+    attributes: ["position", "normal", "color"],
+    uniforms: ["world", "viewProjection", "cameraPosition"],
+  });
+  light.bind(mat);
+  mat.setColor3("turf", light.ground);
+  mat.backFaceCulling = false;
+  return mat;
 }
 
-export function buildTerrainFeatures(
-  scene: Scene,
-  centerline: ReadonlyArray<Vec2>,
-  spawn: { x: number; z: number },
-): TerrainFeatures {
-  const root = new TransformNode("terrain.root", scene);
-  const rng = mulberry32(0x510e527f);
-  const proto = buildPrototypes(scene);
-  for (const mesh of Object.values(proto)) {
-    if (mesh instanceof Mesh) mesh.parent = root;
-  }
+export function grassSurface(scene: Scene, light: Daylight) {
+  return terrainSurface(scene, light, "grass.blade", grassSource, ["#define GRASS"]);
+}
 
-  const instances: InstancedMesh[] = [];
-  const lodItems: Array<{ mesh: InstancedMesh; maxD2: number }> = [];
-  const density = isLowPowerDevice() ? 0.55 : 1;
-  const count = (v: number): number => Math.max(1, Math.round(v * density));
-  const add = (m: InstancedMesh, maxDistance: number = 560) => {
-    m.parent = root;
-    m.freezeWorldMatrix();
-    instances.push(m);
-    lodItems.push({ mesh: m, maxD2: maxDistance * maxDistance });
-  };
+export function waterSurface(scene: Scene, light: Daylight) {
+  return terrainSurface(scene, light, "verge.water", waterSource);
+}
 
-  scatter(count(COUNTS.meadowPatches), rng, centerline, spawn, 8, (x, z) => {
-    const s = 8 + rng() * 18;
-    const inst = proto.meadow.createInstance(`terrain.meadow.${instances.length}`);
-    inst.position.set(x, 0.012, z);
-    inst.scaling.set(s * (0.7 + rng() * 0.6), 1, s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    add(inst);
-  });
-
-  scatter(count(COUNTS.dirtPatches), rng, centerline, spawn, 14, (x, z) => {
-    const s = 6 + rng() * 18;
-    const inst = proto.dirt.createInstance(`terrain.dirt.${instances.length}`);
-    inst.position.set(x, 0.014, z);
-    inst.scaling.set(s * (0.8 + rng() * 0.7), 1, s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    add(inst);
-  });
-
-  scatter(count(COUNTS.sandPatches), rng, centerline, spawn, 16, (x, z) => {
-    const s = 5 + rng() * 14;
-    const inst = proto.sand.createInstance(`terrain.sand.${instances.length}`);
-    inst.position.set(x, 0.016, z);
-    inst.scaling.set(s * (0.8 + rng() * 0.7), 1, s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    add(inst);
-  });
-
-  scatter(count(COUNTS.ponds), rng, centerline, spawn, 30, (x, z) => {
-    const s = 5 + rng() * 12;
-    const inst = proto.pond.createInstance(`terrain.pond.${instances.length}`);
-    inst.position.set(x, 0.018, z);
-    inst.scaling.set(s * (0.8 + rng() * 0.8), 1, s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    add(inst);
-  });
-
-  scatter(count(COUNTS.hills), rng, centerline, spawn, 24, (x, z) => {
-    const s = 5 + rng() * 18;
-    const inst = proto.hill.createInstance(`terrain.hill.${instances.length}`);
-    inst.position.set(x, 0.25 + s * 0.045, z);
-    inst.scaling.set(s * (0.8 + rng() * 0.5), s * (0.16 + rng() * 0.08), s);
-    inst.rotation.y = rng() * Math.PI * 2;
-    add(inst);
-  });
-
-  scatter(count(COUNTS.rockFields), rng, centerline, spawn, 22, (x, z) => {
-    const cluster = 4 + Math.floor(rng() * 7);
-    for (let i = 0; i < cluster; i++) {
-      const ox = (rng() - 0.5) * 10;
-      const oz = (rng() - 0.5) * 10;
-      const s = 0.5 + rng() * 1.0;
-      const inst = proto.rock.createInstance(`terrain.rock.${instances.length}`);
-      inst.position.set(x + ox, 0.18 * s, z + oz);
-      inst.scaling.set(s, s * (0.5 + rng() * 0.5), s);
-      inst.rotation.y = rng() * Math.PI * 2;
-      add(inst);
-    }
-  });
-
+export function terrainMaterials(scene: Scene, light: Daylight) {
   return {
-    root,
-    updateLOD(carPos): void {
-      for (const item of lodItems) {
-        const dx = item.mesh.position.x - carPos.x;
-        const dz = item.mesh.position.z - carPos.z;
-        item.mesh.isVisible = dx * dx + dz * dz <= item.maxD2;
-      }
-    },
-    dispose(): void {
-      const mats = collectMaterials(Object.values(proto));
-      root.dispose(false, true);
-      for (const mesh of Object.values(proto)) {
-        if (mesh instanceof Mesh) mesh.dispose();
-      }
-      for (const mat of mats) mat.dispose();
-    },
+    leaf: terrainSurface(scene, light, "verge.leaf", canopySource),
+    water: waterSurface(scene, light),
   };
 }
 
-interface Prototypes {
-  meadow: Mesh;
-  dirt: Mesh;
-  sand: Mesh;
-  pond: Mesh;
-  hill: Mesh;
-  rock: Mesh;
-}
-
-function buildPrototypes(scene: Scene): Prototypes {
-  const meadowMat = flatMat("terrain.meadow", scene, new Color3(0.58, 0.72, 0.65));
-  const dirtMat = flatMat("terrain.dirt", scene, new Color3(0.73, 0.58, 0.67));
-  const sandMat = flatMat("terrain.sand", scene, new Color3(0.89, 0.75, 0.66));
-  const pondMat = flatMat("terrain.pond", scene, palette.cyan);
-  const hillMat = flatMat("terrain.hill", scene, new Color3(0.58, 0.67, 0.62));
-  const rockMat = flatMat("terrain.rock", scene, new Color3(0.62, 0.57, 0.70));
-
-  meadowMat.zOffset = -0.2;
-  dirtMat.zOffset = -0.3;
-  sandMat.zOffset = -0.35;
-  pondMat.zOffset = -0.45;
-
-  const meadow = flatPatch("terrain.meadow.proto", scene, meadowMat, 11);
-  const dirt = flatPatch("terrain.dirt.proto", scene, dirtMat, 9);
-  const sand = flatPatch("terrain.sand.proto", scene, sandMat, 8);
-  const pond = flatPatch("terrain.pond.proto", scene, pondMat, 14);
-  const hill = MeshBuilder.CreateSphere("terrain.hill.proto", { diameter: 1, segments: 5 }, scene);
-  hill.material = hillMat;
-  const rock = MeshBuilder.CreatePolyhedron("terrain.rock.proto", { type: 1, size: 1 }, scene);
-  rock.material = rockMat;
-
-  for (const mesh of [meadow, dirt, sand, pond, hill, rock]) {
-    mesh.isPickable = false;
-    mesh.isVisible = false;
-  }
-  return { meadow, dirt, sand, pond, hill, rock };
-}
-
-function flatPatch(name: string, scene: Scene, mat: StandardMaterial, tessellation: number): Mesh {
-  const mesh = MeshBuilder.CreateCylinder(name, {
-    diameter: 1,
-    height: 0.01,
-    tessellation,
-  }, scene);
-  mesh.material = mat;
-  return mesh;
-}
-
-function flatMat(name: string, scene: Scene, color: Color3): StandardMaterial {
-  const m = new StandardMaterial(name, scene);
-  m.diffuseColor = color;
-  m.specularColor = new Color3(0, 0, 0);
-  m.emissiveColor = color.scale(0.16);
-  return m;
-}
-
-function scatter(
-  count: number,
-  rng: () => number,
-  centerline: ReadonlyArray<Vec2>,
-  spawn: { x: number; z: number },
-  clearance: number,
-  place: (x: number, z: number) => void,
-): void {
-  let placed = 0;
-  let attempts = 0;
-  const maxAttempts = count * 10;
-  while (placed < count && attempts < maxAttempts) {
-    attempts += 1;
-    const r = Math.sqrt(rng()) * RADIUS;
-    const a = rng() * Math.PI * 2;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    if (Math.hypot(x - spawn.x, z - spawn.z) < SPAWN_CLEARANCE) continue;
-    if (distToCenterline(x, z, centerline) < Math.max(TRACK_CLEARANCE, clearance)) continue;
-    place(x, z);
-    placed += 1;
-  }
-}
-
-function distToCenterline(x: number, z: number, line: ReadonlyArray<Vec2>): number {
-  let best = Infinity;
-  for (let i = 0; i < line.length - 1; i++) {
-    const a = line[i];
-    const b = line[i + 1];
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const len2 = dx * dx + dz * dz;
-    let t = ((x - a.x) * dx + (z - a.z) * dz) / Math.max(len2, 1e-6);
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-    const px = a.x + dx * t;
-    const pz = a.z + dz * t;
-    const ddx = x - px;
-    const ddz = z - pz;
-    const d2 = ddx * ddx + ddz * ddz;
-    if (d2 < best) best = d2;
-  }
-  return Math.sqrt(best);
-}
-
-function isLowPowerDevice(): boolean {
-  return typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
-}
-
-function collectMaterials(values: ReadonlyArray<unknown>): Set<StandardMaterial> {
-  const mats = new Set<StandardMaterial>();
-  for (const value of values) {
-    if (value instanceof Mesh && value.material instanceof StandardMaterial) mats.add(value.material);
-  }
-  return mats;
-}
-
-function mulberry32(a: number): () => number {
-  let s = a >>> 0;
-  return () => {
-    s = (s + 0x6D2B79F5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+/** One unbroken shoreline curve for water, mud, and the clusters of reeds.
+ * The red channel measures fractional distance from the centre to the bank. */
+export function pond(scene: Scene, materials: ReturnType<typeof terrainMaterials>) {
+  const lake = new SceneryMesh(), verge = new SceneryMesh();
+  const point = (angle: number, d: number): Vertex => {
+    const r = d * (1 + 0.153 * Math.sin(3 * angle) + 0.081 * Math.cos(6 * angle) + 0.033 * Math.sin(11 * angle));
+    return [12.55 * r * Math.cos(angle), 0.034, 7.13 * r * Math.sin(angle)];
   };
+  const count = 72;
+  for (let i = 0; i < count; i++) {
+    const a = i * 2 * Math.PI / count, b = (i + 1) * 2 * Math.PI / count;
+    lake.triangle([1, 0, 0], point(a, 1), point(b, 1), point(0, 0), 1, 0);
+    if (Math.sin(5 * a) + 0.48 * Math.cos(8 * a) < 0.12) continue;
+    for (let k = 0; k < 15; k++) {
+      const [x,, z] = point(a + (b - a) * k / 15, 0.963 + 0.079 * Math.sin(i * 10.6 + k * 7.89));
+      const h = 0.51 + 0.36 * Math.sin(k * 15.4 + a * 21);
+      const leaf: Tint = [0.456, 0.419, 0.213];
+      verge.triangle(leaf, [x - 0.047, 0, z], [x + 0.047, 0, z + 0.072], [x + 0.19, h, z - 0.049], 0.36, 1.51);
+      verge.triangle(leaf, [x, 0, z - 0.067], [x, 0, z + 0.088], [x - 0.151, h * 0.71, z + 0.081], 0.44, 1.13);
+    }
+  }
+  const water = lake.mesh(scene, "pond.proto", materials.water);
+  const reeds = verge.mesh(scene, "reeds.proto", materials.leaf);
+  water.isVisible = reeds.isVisible = false;
+  reeds.addLODLevel(156, null);
+  return { water, reeds };
 }

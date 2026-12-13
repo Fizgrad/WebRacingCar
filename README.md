@@ -4,14 +4,14 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 
 ## Features
 
-- Low-poly dreamcore landscape with layered mountain ridges, drifting clouds and pastel haze
+- Procedural snow ridges, layered drifting clouds and pastel haze across a dreamcore landscape
 - Floating doors, impossible stairways, memory shards, stone circles and giant roadside figures
 - Track-bound memory encounters: portals, empty pools, playgrounds, repeated houses, and bus stops
 - Four slowly shifting atmosphere chapters with event-triggered dream captions
 - Brief landmark signal interruptions on Endless Highway, with the ambient fracture loop disabled
 - Level chase camera with a fixed field of view, smooth yaw and portrait framing
-- Shared car models in the menu and on track, with shaped panels, moving wheels and reactive lights
-- Procedural asphalt, gravel shoulders, instanced grass and adaptive driving resolution
+- Contoured car bodies, model-specific wheels, reactive lights and headlight pools at dusk
+- Weathered asphalt, worn markings, gravel shoulders, fading tire tracks and adaptive driving resolution
 - Raycast-suspension vehicle physics
 - Selectable cars:
   - Apex RS
@@ -29,8 +29,7 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 - Mobile touch controls:
   - screen gas/brake buttons
   - tilt steering via device orientation
-- Low-poly scenery:
-  - trees, flowers, rocks, hills, water patches, buildings, signs, billboards
+- Instanced roadside scenery: trees, wildflowers, reed-lined ponds, farmhouses and water towers
 
 ## Stack
 

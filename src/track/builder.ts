@@ -1,11 +1,11 @@
 import { buildBarrier } from "./barrier";
-import { SceneryMesh, sceneryMaterial } from "../world/sceneryMesh";
+import { exterior } from "../render/exterior";
+import { SceneryMesh } from "../world/sceneryMesh";
 import { buildRibbon } from "./ribbon";
 import {
   MeshBuilder,
   TransformNode,
   Vector3,
-  StandardMaterial,
 } from "../babylon";
 import type { RenderContext } from "../render/scene";
 import type { PhysicsWorld } from "../physics/world";
@@ -121,6 +121,7 @@ export function buildPlayerTrack(
   const half = roadWidth / 2;
   const n = centerline.length;
   const segmentCount = closed ? n : n - 1;
+  const fixtures = exterior(scene, ctx.daylight, "track.fixtures");
   const { roadPos, roadIdx } = buildRibbon(ctx, root, "track.road", centerline, half, closed);
 
   const vertices = new Float32Array(roadPos);
@@ -156,8 +157,7 @@ export function buildPlayerTrack(
         const a = i * 2, b = i * 2 + 1, c2 = ni * 2, d = ni * 2 + 1;
         wIdx.push(a, b, c2, b, d, c2);
       }
-      const wallMat = sceneryMaterial(scene, `track.wall.${side}.mat`);
-      buildBarrier(scene, side, wPos, wallMat).parent = root;
+      buildBarrier(scene, side, wPos, fixtures).parent = root;
 
       const verts = new Float32Array(wPos);
       const indsW = new Uint32Array(wIdx);
@@ -184,7 +184,7 @@ export function buildPlayerTrack(
       markers.box([.968,.855,.669],x,1.519+i*.259,-.056,.373,.093,.024);
     }
   }
-  const startMarkers = markers.mesh(scene,"track.markers",sceneryMaterial(scene,"track.markers.mat"));
+  const startMarkers = markers.mesh(scene, "track.markers", fixtures);
   startMarkers.position.set(startC.x,0,startC.z);
   startMarkers.parent = root;
   startMarkers.rotation.y = Math.atan2(startT.x,startT.z);
@@ -199,7 +199,6 @@ export function buildPlayerTrack(
     colliderHandle: collider.handle,
     closed,
     dispose() {
-      const mats = collectNodeMaterials(root, "track.");
       root.dispose(false, false);
       world.removeCollider(collider, false);
       world.removeRigidBody(body);
@@ -207,19 +206,9 @@ export function buildPlayerTrack(
         world.removeCollider(w.collider, false);
         world.removeRigidBody(w.body);
       }
-      for (const mat of mats) mat.dispose();
+      fixtures.dispose();
     },
   };
-}
-
-function collectNodeMaterials(root: TransformNode, ownedPrefix: string): Set<StandardMaterial> {
-  const mats = new Set<StandardMaterial>();
-  for (const mesh of root.getChildMeshes(false)) {
-    if (mesh.material instanceof StandardMaterial && mesh.material.name.startsWith(ownedPrefix)) {
-      mats.add(mesh.material);
-    }
-  }
-  return mats;
 }
 
 /**

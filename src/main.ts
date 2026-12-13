@@ -16,9 +16,7 @@ import { buildEndlessTrack, type EndlessTrack } from "./track/streamer";
 import { TrackDesigner } from "./track/designer";
 import { createVehicle, type Vehicle } from "./vehicle/vehicle";
 import { CARS, APEX_RS, type CarSpec } from "./vehicle/cars";
-import { buildVegetation, type Vegetation } from "./world/vegetation";
-import { buildEndlessProps, type EndlessProps } from "./world/endlessProps";
-import { buildTerrainFeatures, type TerrainFeatures } from "./world/terrain";
+import { buildRoadside, type Roadside } from "./world/endlessProps";
 import { buildDreamscape } from "./world/dreamscape";
 import { MemoryRoad, memorySeedForPath } from "./world/memoryRoad";
 import { Input } from "./game/input";
@@ -75,7 +73,7 @@ const uiFracture = new UiFracture(appRoot, hud);
 const engineAudio = new EngineAudio();
 const dreamRadio = new DreamRadio(engineAudio.ctx);
 const tireScreech = new TireScreech(engineAudio.ctx);
-const tireEffects = new TireEffects(ctx.scene);
+const tireEffects = new TireEffects(ctx);
 let raceTimer: RaceTimer | null = null;
 
 for (const trackOption of DREAM_TRACKS) {
@@ -171,9 +169,7 @@ let track: BuiltTrack | null = null;
 let endless: EndlessTrack | null = null;
 let endlessSeed: number | null = null;
 let vehicle: Vehicle | null = null;
-let vegetation: Vegetation | null = null;
-let terrainFeatures: TerrainFeatures | null = null;
-let endlessProps: EndlessProps | null = null;
+let roadside: Roadside | null = null;
 let memoryRoad: MemoryRoad | null = null;
 let selectedCar: CarSpec = APEX_RS;
 let carPreviews: CarPreview[] = [];
@@ -341,7 +337,7 @@ function installMemoryRoad(
   closed = false,
 ): void {
   disposeMemoryRoad();
-  memoryRoad = new MemoryRoad(ctx.scene, ctx.landscape.road, { seed, streaming, closed });
+  memoryRoad = new MemoryRoad(ctx, { seed, streaming, closed });
   memoryRoad.setCenterline(points);
 }
 
@@ -440,9 +436,7 @@ function showMenu(): void {
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
   endlessSeed = null;
-  if (vegetation) { vegetation.dispose(); vegetation = null; }
-  if (terrainFeatures) { terrainFeatures.dispose(); terrainFeatures = null; }
-  if (endlessProps) { endlessProps.dispose(); endlessProps = null; }
+  if (roadside) { roadside.dispose(); roadside = null; }
   if (raceTimer) { raceTimer.dispose(); raceTimer = null; }
   engineAudio.stop();
   tireScreech.stop();
@@ -479,9 +473,7 @@ function enterDesignMode(): void {
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
   endlessSeed = null;
-  if (vegetation) { vegetation.dispose(); vegetation = null; }
-  if (terrainFeatures) { terrainFeatures.dispose(); terrainFeatures = null; }
-  if (endlessProps) { endlessProps.dispose(); endlessProps = null; }
+  if (roadside) { roadside.dispose(); roadside = null; }
   if (raceTimer) { raceTimer.dispose(); raceTimer = null; }
   tireEffects.clear();
   designer.clear();
@@ -498,26 +490,24 @@ function enterDesignMode(): void {
 
 // ── drive mode ────────────────────────────────────────────────────────────
 
+function landmarkNearby(x: number, z: number, padding: number): boolean {
+  return memoryRoad?.blocksScenery(x, z, padding) ?? false;
+}
+
 function startDrive(built: BuiltTrack): void {
   endlessSeed = null;
   track = built;
-  installMemoryRoad(
-    built.centerline,
-    memorySeedForPath(built.centerline),
-    false,
-    built.closed,
-  );
+  const seed = memorySeedForPath(built.centerline);
+  installMemoryRoad(built.centerline, seed, false, built.closed);
   vehicle = createVehicle(ctx, phys, built.spawn, selectedCar);
-  vegetation = buildVegetation(
-    ctx.scene,
-    built.centerline,
-    { x: built.spawn.position.x, z: built.spawn.position.z },
-  );
-  terrainFeatures = buildTerrainFeatures(
-    ctx.scene,
-    built.centerline,
-    { x: built.spawn.position.x, z: built.spawn.position.z },
-  );
+  roadside = buildRoadside(ctx, {
+    seed,
+    exclusions: [{ x: built.spawn.position.x, z: built.spawn.position.z, radius: 14 }],
+    closed: built.closed,
+    occupied: landmarkNearby,
+  });
+  roadside.setCenterline(built.centerline);
+  roadside.update(built.spawn.position);
   if (raceTimer) raceTimer.dispose();
   raceTimer = new RaceTimer(ctx.scene, built.centerline, built.closed);
   tireEffects.clear();
@@ -554,9 +544,7 @@ function enterDriveModeEndless(): void {
   if (vehicle) { vehicle.dispose(); vehicle = null; }
   if (track) { track.dispose(); track = null; }
   if (endless) { endless.dispose(); endless = null; }
-  if (vegetation) { vegetation.dispose(); vegetation = null; }
-  if (terrainFeatures) { terrainFeatures.dispose(); terrainFeatures = null; }
-  if (endlessProps) { endlessProps.dispose(); endlessProps = null; }
+  if (roadside) { roadside.dispose(); roadside = null; }
   if (raceTimer) { raceTimer.dispose(); raceTimer = null; }
   tireEffects.clear();
 
@@ -565,8 +553,7 @@ function enterDriveModeEndless(): void {
   endlessSeed = seed;
   const rebuilt = createEndlessWorld(seed);
   endless = rebuilt.stream;
-  endlessProps = rebuilt.props;
-  installMemoryRoad(endless.centerline, seed ^ 0x6d2b79f5, true);
+  roadside = rebuilt.props;
   vehicle = createVehicle(ctx, phys, endless.spawn, selectedCar);
   followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
@@ -584,12 +571,15 @@ function enterDriveModeEndless(): void {
 
 function createEndlessWorld(seed: number): {
   stream: EndlessTrack;
-  props: EndlessProps;
+  props: Roadside;
 } {
   const stream = buildEndlessTrack(ctx, phys, seed);
   const spawn2d = { x: stream.spawn.position.x, z: stream.spawn.position.z };
   stream.update(spawn2d);
-  const props = buildEndlessProps(ctx.scene, seed, stream.sceneryExclusions);
+  installMemoryRoad(stream.centerline, seed ^ 0x6d2b79f5, true);
+  const props = buildRoadside(ctx, {
+    seed, exclusions: stream.sceneryExclusions, streaming: true, occupied: landmarkNearby,
+  });
   props.setCenterline(stream.centerline);
   props.update(spawn2d);
   return { stream, props };
@@ -601,19 +591,17 @@ function resetEndlessToStart(): void {
   // The streamer has already disposed chunks far behind the car. Rebuilding
   // from the same seed restores the origin road and scenery without keeping
   // every visited chunk alive for the lifetime of the endless run.
-  endlessProps?.dispose();
-  endlessProps = null;
+  roadside?.dispose();
+  roadside = null;
   disposeMemoryRoad();
   endless?.dispose();
   endless = null;
 
   const rebuilt = createEndlessWorld(endlessSeed);
   endless = rebuilt.stream;
-  endlessProps = rebuilt.props;
-  installMemoryRoad(endless.centerline, endlessSeed ^ 0x6d2b79f5, true);
+  roadside = rebuilt.props;
 
   vehicle.reset(endless.spawn.position, endless.spawn.yaw);
-  tireEffects.clear();
   followCam.reset();
   ground.follow({ x: endless.spawn.position.x, z: endless.spawn.position.z });
   minimap.setCenterline(endless.centerline);
@@ -719,6 +707,7 @@ ctx.engine.runRenderLoop(() => {
       } else {
         resetEndlessToStart();
       }
+      tireEffects.clear();
       raceTimer?.resetLap();
     }
     const activeVehicle = vehicle;
@@ -742,21 +731,16 @@ ctx.engine.runRenderLoop(() => {
     // Keep the ground tile centred under the car so the world feels infinite.
     ground.follow({ x: pos.x, z: pos.z });
 
-    if (frameCounter % 15 === 0) {
-      vegetation?.updateLOD({ x: pos.x, z: pos.z });
-      terrainFeatures?.updateLOD({ x: pos.x, z: pos.z });
-    }
-
     // Endless mode: stream more chunks ahead, recycle behind.
     if (endless) {
       endless.update({ x: pos.x, z: pos.z });
-      if (frameCounter % 15 === 0) memoryRoad?.setCenterline(endless.centerline);
-      if (frameCounter % 30 === 0) minimap.setCenterline(endless.centerline);
-      if (endlessProps) {
-        if (frameCounter % 15 === 0) endlessProps.setCenterline(endless.centerline);
-        endlessProps.update({ x: pos.x, z: pos.z });
+      if (frameCounter % 15 === 0) {
+        memoryRoad?.setCenterline(endless.centerline);
+        roadside?.setCenterline(endless.centerline);
       }
+      if (frameCounter % 30 === 0) minimap.setCenterline(endless.centerline);
     }
+    roadside?.update(pos);
 
     const textEventsEnabled = driveElapsed >= TEXT_QUIET_SECONDS;
     const roadState = memoryRoad?.update(
@@ -822,9 +806,10 @@ ctx.engine.runRenderLoop(() => {
     }
 
     followCam.update(dt, vehicle.root.position, tmpQ);
+    ctx.landscape.aim(pos.x, pos.z, yaw);
     minimap.draw(pos.x, pos.z, yaw, vehicle.speedKmh() / 3.6, dt);
     raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
-    tireEffects.update({ x: pos.x, z: pos.z }, yaw, vehicle.tireSlip, vehicle.speedKmh() / 3.6, dt);
+    tireEffects.update({ x: pos.x, z: pos.z }, yaw, vehicle.tireSlip, vehicle.speedKmh() / 3.6, dt, selectedCar);
 
     engineAudio.update(vehicle.driveLoad(), vehicle.speedKmh() / 3.6, dt);
     tireScreech.update(vehicle.tireSlip, vehicle.speedKmh() / 3.6);
@@ -950,9 +935,7 @@ if (import.meta.hot) {
     if (vehicle) vehicle.dispose();
     if (track) track.dispose();
     if (endless) endless.dispose();
-    if (vegetation) vegetation.dispose();
-    if (terrainFeatures) terrainFeatures.dispose();
-    if (endlessProps) endlessProps.dispose();
+    if (roadside) roadside.dispose();
     if (memoryRoad) memoryRoad.dispose();
     ground.dispose();
     dreamscape.dispose();

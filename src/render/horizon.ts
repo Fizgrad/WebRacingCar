@@ -22,30 +22,36 @@ uniform vec3 cameraPosition;
 uniform vec3 cloud, blush;
 ${cloudGLSL}
 
+// Two moving layers: a broad bank with sunlit rims and thin, higher
+// streaks. All lighting is evaluated on the sky mesh, never on the frame.
 vec3 clouds(vec3 sky, vec3 dir, float glow) {
   vec2 p = cloudUV(dir);
-  float body = cloudBank(p);
-  float falloff = smoothstep(.012,.16,dir.y);
-  float cover = smoothstep(.498,.642,body) * falloff;
-  float sunSide = clamp(.45 + (body - cloudBank(p + .009 * sunDir.xz)) * 6., .0, 1.);
-  vec3 shadow = mix(skyColor * .9, blush, .41);
-  vec3 lit = mix(shadow, cloud, sunSide);
-  lit += sunColor * .26 * glow;
-  float wisps = texture2D(noiseMap, p * vec2(.61, 2.9)).b;
-  sky = mix(sky, blush, .31 * smoothstep(.46,.79,wisps) * falloff);
-  return mix(sky, lit, .95 * cover);
+  float low = cloudBank(p);
+  vec4 billow = texture2D(noiseMap, p * 8.2 + low * .18);
+  float body = low + .128 * (billow.b - .5) + .041 * (billow.g - .5);
+  float cover = smoothstep(.486,.594,body) * smoothstep(.051,.17,dir.y);
+  float sunward = cloudBank(p + .016 * sunDir.xz) - body;
+  float edge = 1. - smoothstep(.507,.638,body);
+  float lit = clamp(.46 - 3.4 * sunward + .66 * edge - .31 * smoothstep(.59,.75,low), 0., 1.);
+  vec3 floorColor = mix(skyColor * vec3(.58,.615,.68), blush, .28);
+  vec3 cloudColor = mix(floorColor, cloud * .96, lit);
+  cloudColor += sunColor * glow * (.22 + edge*.31);
+  vec4 high = texture2D(noiseMap, p * vec2(1.03, 3.71) - wind.xy * .46);
+  sky = mix(sky, blush, .33 * smoothstep(.39,.76,high.b + .083 * high.a));
+  return mix(sky, cloudColor, .94 * cover);
 }
 
 void main() {
   vec3 d = normalize(worldPos - cameraPosition);
   float sunDist = length(d - sunDir);
-  float glow = exp(-4.3 * sunDist);
-  vec3 tint = zenith(d) + (.145 * glow + .038) * sunColor;
-  tint = mix(tint, blush, .19 * (1.-smoothstep(0.,.18,d.y)));
+  float glow = exp(-3.31 * sunDist);
+  vec3 tint = mix(zenith(d), blush, .21 * (1.-smoothstep(0.,.17,d.y)));
+  tint += .16 * glow * sunColor;
   tint = clouds(tint, d, glow);
-  tint += sunColor * (.17 * glow + .35 * exp(-16. * sunDist));
-  tint = mix(tint, vec3(1.,.992,.89), 1.-smoothstep(.042,.044,sunDist));
-  tint = mix(haze, tint, smoothstep(.0,.05,d.y));
+  tint = mix(tint, sunColor, .57 * glow * glow);
+  tint += sunColor * (.069 * glow + .357 * exp(-17. * sunDist));
+  tint = mix(tint, vec3(1.,.994,.934), 1.-smoothstep(.015,.018,sunDist));
+  tint = mix(haze, tint, smoothstep(.0,.045,d.y));
   gl_FragColor = vec4(tint, 1.);
 }
 `;

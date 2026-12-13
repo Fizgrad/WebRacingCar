@@ -1,9 +1,9 @@
-import { Mesh, Scene, StandardMaterial } from "../babylon";
+import { Mesh, Scene, ShaderMaterial } from "../babylon";
 import { SceneryMesh, type Tint } from "../world/sceneryMesh";
 
 /** Concrete safety barrier with recessed joints, weathering and a painted
  * marker band. Keep the two collider rows untouched for Rapier. */
-export function buildBarrier(scene: Scene, side: number, rows: number[], material: StandardMaterial): Mesh {
+export function buildBarrier(scene: Scene, side: number, rows: number[], material: ShaderMaterial): Mesh {
   const g = new SceneryMesh();
   const concrete: Tint = [0.466, 0.455, 0.489];
   const bands = [
