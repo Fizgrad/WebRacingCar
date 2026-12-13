@@ -3,6 +3,7 @@ import { exterior } from "../render/exterior";
 import { panes } from "../render/panes";
 import type { RenderContext } from "../render/scene";
 import { doorway, fragment, stairway } from "./fragments";
+import { noonDoor, otherSide } from "./noonDoor";
 import { Props, brass, ivory, iron, steel, tau, warm } from "./props";
 import type { Vertex } from "./sceneryMesh";
 
@@ -16,7 +17,7 @@ interface AnimatedLandmark {
 
 export interface Dreamscape {
   root: TransformNode;
-  update(elapsedSeconds: number, focus: { x: number; z: number }): void;
+  update(elapsedSeconds: number, focus: { x: number; z: number }, menu: boolean): void;
   dispose(): void;
 }
 
@@ -29,8 +30,19 @@ export function buildDreamscape({ scene, daylight }: RenderContext): Dreamscape 
   const root = new TransformNode("dreamscape.root", scene);
   const surface = exterior(scene, daylight, "dream.skyline", true);
   const glass = panes(scene, daylight, true);
+  const noon = otherSide(scene, daylight);
   const random = mulberry32(0xd00dcafe);
   const animated: AnimatedLandmark[] = [];
+
+  // Always visible above the valley in the car selection view. Its open
+  // leaf faces the viewer. The identical entrance reappears by the road.
+  const threshold = new TransformNode("dream.noon", scene);
+  threshold.parent = root;
+  threshold.position.set(65, 10.5, 128);
+  threshold.scaling.setAll(2.16);
+  threshold.rotation.y = .233;
+  noonDoor(threshold, surface, noon);
+  animated.push({ node: threshold, baseY: 10.5, phase: .3, amplitude: .82, speed: .084 });
 
   // Doorways suspended above empty fields are the primary dreamcore motif.
   for (let i = 0; i < 8; i++) {
@@ -123,7 +135,8 @@ export function buildDreamscape({ scene, daylight }: RenderContext): Dreamscape 
 
   return {
     root,
-    update(elapsedSeconds, focus): void {
+    update(elapsedSeconds, focus, menu): void {
+      if (threshold.isEnabled(false) !== menu) threshold.setEnabled(menu);
       root.position.x = focus.x;
       root.position.z = focus.z;
       for (const item of animated) {
@@ -134,6 +147,7 @@ export function buildDreamscape({ scene, daylight }: RenderContext): Dreamscape 
       root.dispose(false, false);
       surface.dispose();
       glass.dispose();
+      noon.dispose();
     },
   };
 }

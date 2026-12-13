@@ -90,25 +90,30 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
     };
     for (const g of [near, far]) {
       const n = g === near ? 8 : 5;
+      if (g === near) {
+        // Share normals across the crown. The lower surface stays in
+        // shade, but small sprays can still catch the sky independently.
+        g.surface(leaf, n, 4, (j,k) => {
+          const h = [-.995,-.57,-.11,.59,.995][k];
+          return edge(2 * Math.PI * j / n + a + k*.167, h);
+        }, (j,k) => .57 + k*.176 + .071*Math.sin(a+j*4.82));
+      }
       const top: Vertex = [x, y + 0.75 * r, z];
       const low: Vertex = [x, y - 0.78 * r, z];
       for (let j = 0; j < n; j++) {
         const t = 2 * Math.PI * j / n + a;
         const t2 = 2 * Math.PI * (j + 1) / n + a;
         const b = edge(t, -0.22), c = edge(t2, -0.22);
-        g.triangle(leaf, b, c, low, 0.68, 0.37);
         if (g === far) {
+          g.triangle(leaf, b, c, low, 0.68, 0.37);
           g.triangle(leaf, b, c, top, 0.78, 1.43);
         } else {
-          const p = edge(t, 0.51), q = edge(t2, 0.51);
-          g.quad(leaf, b, c, q, p, 0.92 + 0.24 * rng());
-          g.triangle(leaf, p, q, top, 1.02, 1.43);
           // Short, splayed tufts to break the edge without giant spikes.
           for (let k = 0; k < 4; k++) {
             const bough = t + rng() * 0.72;
             const h = rng() * 1.42 - 0.59;
             const tip = edge(bough, h);
-            const reach = r * (.257 + .118 * Math.cos(bough * 3.0 + h * 13));
+            const reach = r * (.144 + .086 * Math.cos(bough * 3.0 + h * 13));
             tip[0] += reach * Math.cos(bough);
             tip[2] += reach * Math.sin(bough);
             tip[1] += (.112 + .169 * Math.sin(4*bough)) * r;

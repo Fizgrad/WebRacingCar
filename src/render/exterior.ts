@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import { chaseGLSL, type Daylight } from "../render/daylight";
+import { chaseGLSL, groundMistGLSL, type Daylight } from "../render/daylight";
 
 /** Weathering at real-world scale on the existing vertex colours. World
  * coordinates keep the surface continuous across separate concrete panels. */
@@ -44,6 +44,8 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
       uniform vec4 vFogInfos;
       uniform vec3 cameraPosition, sunDir, sunColor, skyColor, haze;
       uniform sampler2D noiseMap;
+      uniform vec3 wind;
+      ${groundMistGLSL}
       varying vec3 worldPos, n, pigment;
       varying float finish;
       #ifdef MEMORY
@@ -115,6 +117,7 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
         color *= ao;
         // Flat road paint remains lit by the sky instead of ground spill.
         if (worldPos.y<.113 && face.y>.94) color = pigment*(.65+.27*fine.r+.092*fine.g);
+        color = mix(color,haze+.054*sunColor,groundMist(worldPos,distanceToEye));
         float fog = clamp((distanceToEye-vFogInfos.y)/(vFogInfos.z-vFogInfos.y),0.,1.);
         gl_FragColor = vec4(mix(color,haze,fog),1.);
       }`,

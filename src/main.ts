@@ -21,13 +21,9 @@ import { MemoryRoad, memorySeedForPath } from "./world/memoryRoad";
 import { Input } from "./game/input";
 import { FollowCamera } from "./game/camera";
 import { Minimap } from "./game/minimap";
-import {
-  DREAM_TRACKS,
-  DreamRadio,
-  EngineAudio,
-  TireScreech,
-  type DreamTrackId,
-} from "./game/audio";
+import { DriveAudio } from "./game/audio";
+import { mixer } from "./game/mixer";
+import { DREAM_TRACKS } from "./game/score";
 import { createMenu } from "./game/menu";
 import { RaceTimer } from "./game/race";
 import { createHud } from "./game/hud";
@@ -70,21 +66,17 @@ const followCam = new FollowCamera(ctx.scene);
 const designer = new TrackDesigner(ctx.scene, ctx.engine, canvas);
 const minimap = new Minimap(appRoot);
 const updateHud = createHud(appRoot);
-const engineAudio = new EngineAudio();
-const dreamRadio = new DreamRadio(engineAudio.ctx);
-const tireScreech = new TireScreech(engineAudio.ctx);
+const sound = new DriveAudio();
+const disposeMixer = mixer(sound);
+const dreamRadio = sound.radio;
 const tireEffects = new TireEffects(ctx);
 let raceTimer: RaceTimer | null = null;
 
 for (const trackOption of DREAM_TRACKS) {
   const option = document.createElement("option");
   option.value = trackOption.id;
-  option.textContent = trackOption.label.split(" · ")[0];
+  option.textContent = trackOption.label;
   musicTrack?.appendChild(option);
-}
-
-function isDreamTrackId(value: string): value is DreamTrackId {
-  return DREAM_TRACKS.some((trackOption) => trackOption.id === value);
 }
 
 function syncRadioUi(): void {
@@ -97,14 +89,14 @@ function syncRadioUi(): void {
     musicToggle.setAttribute("aria-pressed", playing ? "true" : "false");
   }
   if (musicStatus) {
-    musicStatus.textContent = playing ? "ON AIR · 8-BIT" : "DREAM RADIO";
+    musicStatus.textContent = playing ? "ON AIR · TAPE" : "DREAM RADIO";
   }
   document.getElementById("dreamRadio")?.classList.toggle("playing", playing);
 }
 
 const onMusicTrackChange = (): void => {
   const value = musicTrack?.value;
-  if (value && isDreamTrackId(value)) dreamRadio.setTrack(value);
+  if (value) dreamRadio.setTrack(value);
   if (mode === "drive") musicTrack?.blur();
   syncRadioUi();
 };
@@ -215,8 +207,7 @@ function resetDreamJourney(): void {
   appRoot!.style.setProperty("--memory-haze-opacity", "0");
   intrusiveCaption?.classList.remove("visible");
   if (intrusiveCaption) intrusiveCaption.textContent = "";
-  dreamRadio.updateDreamState(0, performance.now() / 1000);
-  engineAudio.setDreamIntensity(0);
+  sound.stop();
 }
 
 function showDreamCaption(message: string, duration = 6.5): void {
@@ -269,8 +260,6 @@ function showMenu(): void {
   endlessSeed = null;
   if (roadside) { roadside.dispose(); roadside = null; }
   if (raceTimer) { raceTimer.dispose(); raceTimer = null; }
-  engineAudio.stop();
-  tireScreech.stop();
   tireEffects.clear();
   designer.deactivate();
   ground.follow({ x: 0, z: 0 });
@@ -485,8 +474,14 @@ clearTrackBtn?.addEventListener("click", onClearTrack);
 startTrackBtn?.addEventListener("click", onStartTrack);
 
 const onGlobalKeyDown = (e: KeyboardEvent): void => {
-  engineAudio.start();
+  sound.start();
   if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.target instanceof HTMLSelectElement) return;
+  if (e.target instanceof HTMLInputElement && e.target.closest("#mixer")) return;
+  if (radioAutoStart && !dreamRadio.isPlaying && !(e.target instanceof Element && e.target.closest("#dreamRadio"))
+      && ["Enter", "ArrowUp", "ArrowDown", "KeyW"].includes(e.code)) {
+    dreamRadio.start();
+    syncRadioUi();
+  }
   if (e.code === "Enter" && !(e.target instanceof HTMLButtonElement)) {
     if (mode === "design" && designer.hasUsableStroke()) enterDriveModeFromDesigner();
   } else if (e.code === "KeyT") {
@@ -508,7 +503,7 @@ const onResize = (): void => {
 window.addEventListener("resize", onResize);
 
 const onFirstPointerDown = (event: PointerEvent): void => {
-  engineAudio.start();
+  sound.start();
   const target = event.target;
   if (target instanceof Element && target.closest("#dreamRadio")) return;
   if (radioAutoStart) dreamRadio.start();
@@ -582,7 +577,7 @@ ctx.engine.runRenderLoop(() => {
       }
       if (frameCounter % 30 === 0) minimap.setCenterline(endless.centerline);
     }
-    roadside?.update(pos);
+    roadside?.update(pos, driveElapsed);
 
     const textEventsEnabled = driveElapsed >= TEXT_QUIET_SECONDS;
     const roadState = memoryRoad?.update(
@@ -596,9 +591,6 @@ ctx.engine.runRenderLoop(() => {
     if (roadState?.caption) showDreamCaption(roadState.caption);
     else if (textEventsEnabled && atmosphere.caption) showDreamCaption(atmosphere.caption, 7.2);
 
-    const audioDream = memoryIntensity * 0.92;
-    dreamRadio.updateDreamState(audioDream, elapsedSeconds);
-    engineAudio.setDreamIntensity(audioDream * 0.78);
     appRoot!.style.setProperty(
       "--memory-haze-opacity",
       (memoryIntensity * 0.28).toFixed(3),
@@ -620,10 +612,9 @@ ctx.engine.runRenderLoop(() => {
     minimap.draw(pos.x, pos.z, yaw, speed, dt);
     raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
     tireEffects.update(pos, yaw, vehicle.tireSlip, speed, dt, selectedCar, vehicle.meadowWheels);
-    const onGrass = vehicle.meadowWheels !== 0;
-
-    engineAudio.update(vehicle.driveLoad(), speed, vehicle.rpm, selectedCar.cylinders);
-    tireScreech.update(vehicle.tireSlip * (onGrass ? .26 : 1), speed);
+    const dusk = .5 - .5 * Math.sin((memoryMood + .5) * Math.PI / 2);
+    const source = roadState?.sound ?? roadside?.nearbySound(pos) ?? null;
+    sound.update(vehicle, selectedCar, speed, yaw, dusk, memoryIntensity, source);
 
     if (dreamCaption && driveElapsed > captionUntil) {
       dreamCaption.classList.remove("visible");
@@ -649,8 +640,8 @@ ctx.engine.runRenderLoop(() => {
   else ctx.daylight.chaseTarget.set(0, 0, 0);
   const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
   ctx.daylight.update(memoryMood, elapsedSeconds);
-  dreamSky.update(elapsedSeconds, ambienceFocus, memoryMood);
-  if (mode !== "design") dreamscape.update(elapsedSeconds, ambienceFocus);
+  dreamSky.update(ambienceFocus);
+  if (mode !== "design") dreamscape.update(elapsedSeconds, ambienceFocus, mode === "menu");
 
   ctx.scene.render();
 
@@ -685,9 +676,8 @@ if (import.meta.hot) {
     input.dispose();
     designer.dispose();
     minimap.dispose();
-    dreamRadio.dispose();
-    tireScreech.dispose();
-    engineAudio.dispose();
+    disposeMixer();
+    sound.dispose();
     tireEffects.dispose();
     if (raceTimer) raceTimer.dispose();
     if (vehicle) vehicle.dispose();

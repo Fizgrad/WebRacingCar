@@ -1,544 +1,177 @@
-/**
- * Procedural engine sound using the Web Audio API.
- *
- * Four-stroke firing harmonics follow the actual gearbox, load and cylinder count.
- */
-export class EngineAudio {
-  readonly ctx: AudioContext;
-  private masterGain: GainNode;
-  private memoryFilter: BiquadFilterNode;
-  private oscs: OscillatorNode[];
-  private gainNodes: GainNode[];
-  private running = false;
+import type { Vehicle } from "../vehicle/vehicle";
+import type { CarSpec } from "../vehicle/cars";
+import type { MemorySound } from "../world/memoryRoad";
+import { filter, gain, glide, noise, oscillator, room } from "./acoustics";
+import { DreamRadio } from "./radio";
+import { Echoes } from "./echoes";
 
-  // Firing order, upper harmonics and a low exhaust note.
-  private static readonly HARMONICS = [
-    { mult: 1.0, amp: 0.55 },  // fundamental
-    { mult: 2.0, amp: 0.35 },  // 2nd harmonic
-    { mult: 3.0, amp: 0.18 },  // 3rd
-    { mult: 4.0, amp: 0.09 },  // 4th
-    { mult: 0.5, amp: 0.52 },  // sub-harmonic (growl)
-  ];
+function layer(ctx: AudioContext, buffer: AudioBuffer, output: AudioNode, hz: number, q: number, offset: number) {
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.loop = true;
+  const band = filter(ctx, "bandpass", hz, q);
+  const level = gain(ctx, 0);
+  src.connect(band).connect(level).connect(output);
+  src.start(0, offset);
+  return { src, band, level };
+}
+
+/** Two crank revolutions per cycle. Alternate firings are unequal, with
+ * a different exhaust resonance for each car. Only one bank plays at a time. */
+function exhaust(ctx: AudioContext, cylinders: number) {
+  const spectrum = Array<number>(cylinders * 4).fill(0);
+  const harmonic = (n: number, value: number) => {
+    spectrum[n - 1] = value;
+  };
+  harmonic(1, 0.14);
+  harmonic(2, 0.39);
+  harmonic(4, cylinders === 8 ? 0.83 : 0.25);
+  harmonic(cylinders / 2, cylinders === 10 ? 0.38 : 0.72);
+  harmonic(cylinders - 1, 0.18);
+  harmonic(cylinders, 0.87);
+  harmonic(cylinders + 2, cylinders === 6 ? 0.44 : 0.26);
+  harmonic(cylinders * 2, 0.56);
+  harmonic(cylinders * 3, 0.28);
+  harmonic(cylinders * 4, 0.15);
+  return oscillator(ctx, 7.5, spectrum);
+}
+
+/** One context for music, the roadside and the car. Stopping the radio
+ * leaves the world audible. Returning to the menu fades the car away. */
+export class DriveAudio {
+  private readonly ctx = new AudioContext();
+  private readonly output = gain(this.ctx, 1);
+  private readonly sample = noise(this.ctx);
+  private readonly hall = room(this.ctx, this.sample);
+  private readonly effects = gain(this.ctx, 0.49);
+  private readonly reflection = gain(this.ctx, 0.49);
+  readonly radio = new DreamRadio(this.ctx, this.output, this.hall);
+  private readonly echoes = new Echoes(this.ctx, this.effects, this.reflection, this.sample);
+
+  private readonly bus = gain(this.ctx, 0);
+  private readonly air = filter(this.ctx, "lowpass", 3150, -0.7);
+  private readonly tunnel = gain(this.ctx, 0);
+  private readonly muffler = filter(this.ctx, "lowpass", 445, -1);
+  private readonly motor = gain(this.ctx, 0);
+  private readonly wobble = oscillator(this.ctx, 10.8, [1, 0.43, 0.21]);
+  private readonly airbox = layer(this.ctx, this.sample, this.bus, 355, 0.95, 0.03);
+  private readonly buffeting = layer(this.ctx, this.sample, this.bus, 519, 0.57, 0.67);
+  private readonly rolling = layer(this.ctx, this.sample, this.bus, 182, 0.81, 1.31);
+  private readonly scrub = layer(this.ctx, this.sample, this.bus, 990, 2.3, 2.41);
+  private engine?: OscillatorNode;
+  private cylinders = 0;
+  private gear = 0;
 
   constructor() {
-    this.ctx = new AudioContext();
-    this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = 0;
-    this.memoryFilter = this.ctx.createBiquadFilter();
-    this.memoryFilter.type = "lowpass";
-    this.memoryFilter.frequency.value = 16000;
-    this.memoryFilter.Q.value = 0.35;
-    this.masterGain.connect(this.memoryFilter);
-    this.memoryFilter.connect(this.ctx.destination);
-
-    this.oscs = [];
-    this.gainNodes = [];
-
-    // Create oscillators per harmonic.
-    for (const h of EngineAudio.HARMONICS) {
-      const osc = this.ctx.createOscillator();
-      osc.type = h.mult === .5 ? "sawtooth" : "triangle";
-      osc.frequency.value = 40 * h.mult;
-
-      const gain = this.ctx.createGain();
-      gain.gain.value = 0;
-      gain.connect(this.masterGain);
-      osc.connect(gain);
-
-      this.oscs.push(osc);
-      this.gainNodes.push(gain);
-    }
+    this.hall.connect(this.output);
+    this.output.connect(this.ctx.destination);
+    this.effects.connect(this.output);
+    this.reflection.connect(this.hall);
+    this.bus.connect(this.air).connect(this.effects);
+    this.air.connect(this.tunnel).connect(this.reflection);
+    this.muffler.connect(this.motor).connect(this.bus);
+    this.wobble.start();
   }
 
-  update(throttle: number, speedMs: number, rpm: number, cylinders: number): void {
-    if (this.ctx.state === "suspended") return;
+  start() {
+    if (this.ctx.state !== "running") void this.ctx.resume();
+  }
+
+  mix(music: number, effects: number) {
     const now = this.ctx.currentTime;
-    const firing = rpm * cylinders / 120;
-    const volume = speedMs > .2 || throttle > .01 ? .012 + throttle * .034 : 0;
-    moveAudioParam(this.masterGain.gain, volume, now, .032);
-
-    for (let i = 0; i < this.oscs.length; i++) {
-      const h = EngineAudio.HARMONICS[i];
-      const tone = h.mult > 1 ? .32 + .68 * throttle : 1;
-      moveAudioParam(this.oscs[i].frequency, firing * h.mult, now, .022);
-      moveAudioParam(this.gainNodes[i].gain, h.amp * tone, now, .03);
-    }
+    this.radio.volume(music);
+    glide(this.effects.gain, effects ** 2, now);
+    glide(this.reflection.gain, effects ** 2, now);
   }
 
-  start(): void {
-    if (!this.running) {
-      for (const oscillator of this.oscs) oscillator.start();
-      void this.ctx.resume();
-      this.running = true;
-    }
-  }
-
-  stop(): void {
+  stop() {
+    this.gear = 0;
     const now = this.ctx.currentTime;
-    const currentGain = this.masterGain.gain.value;
-    this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setValueAtTime(currentGain, now);
-    this.masterGain.gain.linearRampToValueAtTime(0, now + 0.05);
+    glide(this.bus.gain, 0, now, 0.066);
+    this.echoes.listen(null, 0);
+    this.radio.atmosphere(0, 1);
   }
 
-  setDreamIntensity(amount: number): void {
-    const intensity = clamp01(amount);
-    const now = this.ctx.currentTime;
-    moveAudioParam(this.memoryFilter.frequency, 16000 - intensity * 14200, now, 0.12);
-    moveAudioParam(this.memoryFilter.Q, 0.35 + intensity * 0.8, now, 0.16);
-  }
-
-  dispose(): void {
-    if (this.running) {
-      for (const oscillator of this.oscs) oscillator.stop();
-    }
-    this.masterGain.disconnect();
-    this.memoryFilter.disconnect();
-    this.ctx.close();
-  }
-}
-
-export type DreamTrackId = "nop-signal" | "are-you-lost";
-
-interface DreamTrack {
-  id: DreamTrackId;
-  label: string;
-  bpm: number;
-  lead: ReadonlyArray<number | null>;
-  bass: ReadonlyArray<number | null>;
-  chords: ReadonlyArray<ReadonlyArray<number>>;
-}
-
-/**
- * Original chiptune loops written for this game. The labels describe the two
- * requested dreamcore moods; the note patterns do not reproduce either song.
- */
-export const DREAM_TRACKS: ReadonlyArray<DreamTrack> = [
-  {
-    id: "nop-signal",
-    label: "NØP SIGNAL · original 8-bit",
-    bpm: 74,
-    lead: [
-      72, null, 76, null, 79, null, 76, null,
-      74, null, 77, null, 81, null, 77, null,
-      69, null, 72, null, 76, null, 72, null,
-      67, null, 71, null, 74, 76, 71, null,
-    ],
-    bass: [
-      48, null, null, null, 48, null, 55, null,
-      50, null, null, null, 50, null, 57, null,
-      45, null, null, null, 45, null, 52, null,
-      43, null, null, null, 43, null, 50, null,
-    ],
-    chords: [
-      [60, 64, 67, 71],
-      [62, 65, 69, 72],
-      [57, 60, 64, 67],
-      [55, 59, 62, 66],
-    ],
-  },
-  {
-    id: "are-you-lost",
-    label: "ARE YOU LOST? · original 8-bit",
-    bpm: 66,
-    lead: [
-      74, null, null, 77, 81, null, 84, null,
-      72, null, 76, null, 79, null, null, 76,
-      69, null, 72, 74, null, 77, null, 72,
-      67, null, 71, null, 74, 72, null, null,
-    ],
-    bass: [
-      38, null, null, null, 45, null, null, null,
-      36, null, null, null, 43, null, null, null,
-      33, null, null, null, 40, null, null, null,
-      31, null, null, null, 38, null, null, null,
-    ],
-    chords: [
-      [50, 53, 57, 60],
-      [48, 52, 55, 59],
-      [45, 48, 52, 55],
-      [43, 47, 50, 54],
-    ],
-  },
-];
-
-/** Lightweight 8-bit dream radio rendered entirely with the Web Audio API. */
-export class DreamRadio {
-  private readonly ctx: AudioContext;
-  private readonly musicGain: GainNode;
-  private readonly lowPass: BiquadFilterNode;
-  private readonly delay: DelayNode;
-  private readonly feedback: GainNode;
-  private readonly outputGain: GainNode;
-  private readonly noiseSource: AudioBufferSourceNode;
-  private readonly noiseFilter: BiquadFilterNode;
-  private readonly noiseGain: GainNode;
-  private readonly activeVoices = new Set<OscillatorNode>();
-  private timer: number | null = null;
-  private selectedId: DreamTrackId = "nop-signal";
-  private stepIndex = 0;
-  private nextStepTime = 0;
-  private playing = false;
-  private degradation = 0;
-  private scheduleCounter = 0;
-
-  constructor(audioCtx: AudioContext) {
-    this.ctx = audioCtx;
-    this.musicGain = this.ctx.createGain();
-    this.musicGain.gain.value = 0;
-
-    this.lowPass = this.ctx.createBiquadFilter();
-    this.lowPass.type = "lowpass";
-    this.lowPass.frequency.value = 2300;
-    this.lowPass.Q.value = 0.65;
-
-    this.delay = this.ctx.createDelay(1);
-    this.delay.delayTime.value = 0.31;
-    this.feedback = this.ctx.createGain();
-    this.feedback.gain.value = 0.19;
-
-    this.outputGain = this.ctx.createGain();
-    this.outputGain.gain.value = 1;
-
-    this.noiseFilter = this.ctx.createBiquadFilter();
-    this.noiseFilter.type = "bandpass";
-    this.noiseFilter.frequency.value = 920;
-    this.noiseFilter.Q.value = 0.55;
-    this.noiseGain = this.ctx.createGain();
-    this.noiseGain.gain.value = 0;
-    this.noiseSource = this.ctx.createBufferSource();
-    this.noiseSource.buffer = createRadioNoise(this.ctx, 2.4);
-    this.noiseSource.loop = true;
-
-    this.musicGain.connect(this.lowPass);
-    this.musicGain.connect(this.delay);
-    this.delay.connect(this.feedback);
-    this.feedback.connect(this.delay);
-    this.delay.connect(this.lowPass);
-    this.noiseSource.connect(this.noiseFilter);
-    this.noiseFilter.connect(this.noiseGain);
-    this.noiseGain.connect(this.lowPass);
-    this.lowPass.connect(this.outputGain);
-    this.outputGain.connect(this.ctx.destination);
-    this.noiseSource.start();
-  }
-
-  get currentTrack(): DreamTrackId {
-    return this.selectedId;
-  }
-
-  get isPlaying(): boolean {
-    return this.playing;
-  }
-
-  get degradationLevel(): number {
-    return this.degradation;
-  }
-
-  setTrack(id: DreamTrackId): void {
-    if (this.selectedId === id) return;
-    this.stopActiveVoices();
-    this.selectedId = id;
-    this.stepIndex = 0;
-    this.nextStepTime = this.ctx.currentTime + 0.06;
-  }
-
-  start(): void {
-    if (this.playing) return;
-    void this.ctx.resume();
-    this.playing = true;
-    this.stepIndex = 0;
-    this.scheduleCounter = 0;
-    this.nextStepTime = this.ctx.currentTime + 0.06;
-    const now = this.ctx.currentTime;
-    this.musicGain.gain.cancelScheduledValues(now);
-    this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
-    this.musicGain.gain.linearRampToValueAtTime(0.075, now + 1.2);
-    this.timer = window.setInterval(() => this.scheduleAhead(), 40);
-    this.scheduleAhead();
-  }
-
-  stop(): void {
-    if (!this.playing) return;
-    this.playing = false;
-    if (this.timer !== null) window.clearInterval(this.timer);
-    this.timer = null;
-    this.stopActiveVoices();
-    const now = this.ctx.currentTime;
-    this.musicGain.gain.cancelScheduledValues(now);
-    this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
-    this.musicGain.gain.linearRampToValueAtTime(0, now + 0.45);
-    moveAudioParam(this.noiseGain.gain, 0, now, 0.04);
-  }
-
-  toggle(): boolean {
-    if (this.playing) this.stop();
-    else this.start();
-    return this.playing;
-  }
-
-  updateDreamState(amount: number, elapsedSeconds: number): void {
-    this.degradation = clamp01(amount);
-    const now = this.ctx.currentTime;
-    const flutter = Math.sin(elapsedSeconds * 2.3) * this.degradation;
-    const dropoutCell = Math.floor(elapsedSeconds * 2.1);
-    const dropoutActive = hash01(dropoutCell * 97 + 41) < this.degradation * 0.12;
-    const dropout = dropoutActive ? this.degradation * 0.52 : 0;
-    const lowPassTarget = 2450 - this.degradation * 1730 + flutter * 110;
-
-    moveAudioParam(this.lowPass.frequency, Math.max(540, lowPassTarget), now, 0.1);
-    moveAudioParam(this.lowPass.Q, 0.65 + this.degradation * 1.1, now, 0.12);
-    moveAudioParam(this.delay.delayTime, 0.31 + this.degradation * 0.095, now, 0.16);
-    moveAudioParam(this.feedback.gain, 0.19 + this.degradation * 0.17, now, 0.16);
-    moveAudioParam(this.outputGain.gain, Math.max(0.42, 1 - dropout), now, 0.035);
-    moveAudioParam(
-      this.noiseGain.gain,
-      this.playing ? 0.0008 + this.degradation * 0.011 : 0,
-      now,
-      0.08,
-    );
-    moveAudioParam(this.noiseFilter.frequency, 920 + flutter * 210, now, 0.12);
-  }
-
-  dispose(): void {
-    this.stop();
-    try { this.noiseSource.stop(); } catch { /* already stopped */ }
-    this.musicGain.disconnect();
-    this.delay.disconnect();
-    this.feedback.disconnect();
-    this.lowPass.disconnect();
-    this.outputGain.disconnect();
-    this.noiseSource.disconnect();
-    this.noiseFilter.disconnect();
-    this.noiseGain.disconnect();
-  }
-
-  private scheduleAhead(): void {
-    if (!this.playing) return;
-    const track = this.track();
-    const stepDuration = 60 / track.bpm / 2;
-    const horizon = this.ctx.currentTime + 0.18;
-    while (this.nextStepTime < horizon) {
-      this.scheduleStep(track, this.stepIndex, this.nextStepTime, stepDuration);
-      this.stepIndex = (this.stepIndex + 1) % track.lead.length;
-      this.nextStepTime += stepDuration;
-    }
-  }
-
-  private scheduleStep(
-    track: DreamTrack,
-    step: number,
-    when: number,
-    stepDuration: number,
-  ): void {
-    const scheduleId = this.scheduleCounter++;
-    const omitLead =
-      this.degradation > 0.34 &&
-      hash01(scheduleId * 131 + step * 17) < this.degradation * 0.085;
-    const lead = track.lead[step];
-    if (lead !== null && !omitLead) {
-      this.note(lead, when, stepDuration * 0.82, "square", 0.18, step);
-      if (step % 8 === 4) this.note(lead + 12, when, stepDuration * 0.34, "square", 0.055, step + 3);
+  update(
+    car: Vehicle,
+    spec: CarSpec,
+    speed: number,
+    yaw: number,
+    dusk: number,
+    proximity: number,
+    place: MemorySound | null,
+  ) {
+    const ctx = this.ctx;
+    if (ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const { rpm, gear, meadowWheels, tireSlip } = car;
+    const { cylinders } = spec;
+    if (!this.engine || this.cylinders !== cylinders) {
+      this.engine?.stop();
+      this.wobble.disconnect();
+      this.engine = exhaust(ctx, cylinders);
+      this.cylinders = cylinders;
+      this.wobble.connect(gain(ctx, 13)).connect(this.engine.detune);
+      this.engine.connect(this.muffler);
+      this.engine.start();
     }
 
-    const bass = track.bass[step];
-    if (bass !== null) this.note(bass, when, stepDuration * 1.7, "triangle", 0.25, step);
+    const rev = rpm / spec.redline;
+    const load = car.driveLoad();
+    const pace = Math.min(1, speed / 59);
+    const rolling = Math.min(1, speed / 12);
+    const pulse = (rpm * cylinders) / 120;
+    glide(this.bus.gain, 1, now, 0.071);
+    glide(this.air.frequency, 3650 - 1950 * proximity - dusk * 580, now, 0.33);
+    glide(this.tunnel.gain, 0.16 + proximity * 0.85, now, 0.24);
+    glide(this.engine.frequency, rpm / 120, now, 0.024);
+    glide(this.wobble.frequency, 6 + 9 * rev, now, 0.049);
+    glide(this.muffler.frequency, 201 + pulse * (1.06 + 0.45 * load), now);
+    glide(this.motor.gain, 0.015 + 0.011 * rev + 0.054 * load, now, 0.035);
+    glide(this.airbox.band.frequency, 264 + pulse * 1.5, now);
+    glide(this.airbox.level.gain, 0.005 + 0.12 * load + 0.026 * rev, now);
 
-    if (step % 8 === 0) {
-      const chord = track.chords[Math.floor(step / 8) % track.chords.length];
-      for (let i = 0; i < chord.length; i++) {
-        this.note(chord[i], when, stepDuration * 7.25, "triangle", 0.035, step + i);
-      }
+    if (this.gear > 0 && gear > 0 && gear !== this.gear) {
+      // The muted mechanical thunk follows the gearbox and its torque cut.
+      const knock = oscillator(ctx, 109, [1, 0.33, 0.14]);
+      const env = gain(ctx, 0);
+      knock.frequency.exponentialRampToValueAtTime(43, now + 0.148);
+      env.gain.linearRampToValueAtTime(0.041, now + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.185);
+      knock.connect(env).connect(this.bus);
+      knock.start();
+      knock.stop(now + 0.21);
     }
+    this.gear = gear;
 
-    if (step % 4 === 0) this.kick(when);
-  }
+    glide(this.buffeting.band.frequency, 307 + pace * 392, now);
+    glide(this.buffeting.level.gain, 0.119 * pace * pace, now, 0.31);
 
-  private note(
-    midi: number,
-    when: number,
-    duration: number,
-    type: OscillatorType,
-    volume: number,
-    wobbleSeed: number,
-  ): void {
-    const oscillator = this.ctx.createOscillator();
-    const envelope = this.ctx.createGain();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(midiToFrequency(midi), when);
-    const detuneDepth = 5 + this.degradation * 19;
-    oscillator.detune.setValueAtTime(
-      Math.sin((wobbleSeed + this.scheduleCounter * 0.13) * 1.91) * detuneDepth,
-      when,
-    );
-    envelope.gain.setValueAtTime(0.0001, when);
-    envelope.gain.exponentialRampToValueAtTime(volume, when + 0.018);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(0.04, duration));
-    oscillator.connect(envelope);
-    envelope.connect(this.musicGain);
-    this.activeVoices.add(oscillator);
-    oscillator.start(when);
-    oscillator.stop(when + Math.max(0.06, duration) + 0.02);
-    oscillator.addEventListener("ended", () => {
-      this.activeVoices.delete(oscillator);
-      oscillator.disconnect();
-      envelope.disconnect();
-    }, { once: true });
-  }
-
-  private kick(when: number): void {
-    const oscillator = this.ctx.createOscillator();
-    const envelope = this.ctx.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(92, when);
-    oscillator.frequency.exponentialRampToValueAtTime(43, when + 0.12);
-    envelope.gain.setValueAtTime(0.12, when);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, when + 0.14);
-    oscillator.connect(envelope);
-    envelope.connect(this.musicGain);
-    this.activeVoices.add(oscillator);
-    oscillator.start(when);
-    oscillator.stop(when + 0.16);
-    oscillator.addEventListener("ended", () => {
-      this.activeVoices.delete(oscillator);
-      oscillator.disconnect();
-      envelope.disconnect();
-    }, { once: true });
-  }
-
-  private track(): DreamTrack {
-    return DREAM_TRACKS.find((track) => track.id === this.selectedId) ?? DREAM_TRACKS[0];
-  }
-
-  private stopActiveVoices(): void {
-    for (const oscillator of this.activeVoices) {
-      try {
-        oscillator.stop(this.ctx.currentTime + 0.015);
-      } catch {
-        // A voice may already have reached its scheduled stop time.
-      }
+    let grass = 0,
+      contact = 0;
+    for (let i = 0; i < 4; i++) {
+      if (meadowWheels & (1 << i)) grass += 0.25;
+      if (car.groundedWheels & (1 << i)) contact += 0.25;
     }
-    this.activeVoices.clear();
-  }
-}
-
-function midiToFrequency(midi: number): number {
-  return 440 * 2 ** ((midi - 69) / 12);
-}
-
-function createRadioNoise(ctx: AudioContext, durationSeconds: number): AudioBuffer {
-  const length = Math.max(1, Math.floor(ctx.sampleRate * durationSeconds));
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  let state = 0x51f15e;
-  let previous = 0;
-  for (let i = 0; i < data.length; i++) {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    const white = (state / 4294967296) * 2 - 1;
-    previous = previous * 0.82 + white * 0.18;
-    data[i] = previous;
-  }
-  return buffer;
-}
-
-function moveAudioParam(
-  parameter: AudioParam,
-  target: number,
-  now: number,
-  timeConstant: number,
-): void {
-  parameter.cancelScheduledValues(now);
-  parameter.setTargetAtTime(target, now, timeConstant);
-}
-
-function hash01(seed: number): number {
-  const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-  return value - Math.floor(value);
-}
-
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
-/**
- * Tire screech synthesised from band-passed white noise.
- *
- * `slip` — 0–1 measure of lateral tyre scrub (0 = grip, 1 = fully sliding).
- * `speedMs` — vehicle speed in m/s (controls pitch and intensity).
- */
-export class TireScreech {
-  private ctx: AudioContext;
-  private noiseNode: AudioBufferSourceNode | null = null;
-  private bandPass: BiquadFilterNode;
-  private gainNode: GainNode;
-
-  constructor(audioCtx: AudioContext) {
-    this.ctx = audioCtx;
-    this.gainNode = this.ctx.createGain();
-    this.gainNode.gain.value = 0;
-
-    this.bandPass = this.ctx.createBiquadFilter();
-    this.bandPass.type = "bandpass";
-    this.bandPass.frequency.value = 800;
-    this.bandPass.Q.value = 1.2;
-
-    this.bandPass.connect(this.gainNode);
-    this.gainNode.connect(this.ctx.destination);
+    const spin = rolling * contact;
+    const slip = Math.max(0, tireSlip - 0.071) * spin;
+    glide(this.rolling.src.playbackRate, 0.49 + pace * 1.12, now);
+    glide(this.rolling.band.frequency, 159 + pace * 244 - grass * 99, now);
+    glide(this.rolling.level.gain, (0.068 + 0.053 * pace + 0.19 * grass) * spin, now);
+    glide(this.scrub.band.frequency, 737 + 483 * slip + 411 * pace - 461 * grass, now, 0.048);
+    glide(this.scrub.level.gain, 0.197 * slip * (1 - grass * 0.73), now, 0.043);
+    this.radio.atmosphere(proximity, dusk);
+    this.echoes.listen(place, yaw);
   }
 
-  update(slip: number, speedMs: number): void {
-    if (this.ctx.state === "suspended") return;
-
-    const absSpeed = Math.abs(speedMs);
-    const active = slip > 0.1 && absSpeed > 1.0;
-
-    // Keep one looping source through repeated grip/slide transitions;
-    // starting a fresh noise buffer at each threshold jitters the audio.
-    if (!active) {
-      if (this.noiseNode) moveAudioParam(this.gainNode.gain, 0, this.ctx.currentTime, .045);
-      return;
-    }
-    if (!this.noiseNode) this.startNoise();
-
-    // Pitch: higher speed → higher tire squeal.
-    const pitch = 400 + slip * 1400 + absSpeed * 18;
-    moveAudioParam(this.bandPass.frequency, Math.min(pitch, 4000), this.ctx.currentTime, .037);
-
-    // Volume: slip × speed intensity.
-    const vol = .152 * (slip - .1) * Math.min(1, absSpeed / 25);
-    moveAudioParam(this.gainNode.gain, vol, this.ctx.currentTime, .03);
-  }
-
-  stop(): void {
-    if (this.noiseNode) {
-      try { this.noiseNode.stop(); } catch { /* already stopped */ }
-      this.noiseNode = null;
-    }
-    this.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
-    this.gainNode.gain.setValueAtTime(0, this.ctx.currentTime);
-  }
-
-  private startNoise(): void {
-    const sampleRate = this.ctx.sampleRate;
-    const duration = 2.0; // seconds
-    const length = sampleRate * duration;
-    const buffer = this.ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
-    src.connect(this.bandPass);
-    src.start();
-    this.noiseNode = src;
-  }
-
-  dispose(): void {
-    this.stop();
-    this.bandPass.disconnect();
-    this.gainNode.disconnect();
+  dispose() {
+    this.radio.dispose();
+    this.echoes.dispose();
+    this.wobble.stop();
+    this.engine?.stop();
+    for (const bank of [this.airbox, this.buffeting, this.rolling, this.scrub]) bank.src.stop();
+    this.hall.disconnect();
+    this.output.disconnect();
+    void this.ctx.close();
   }
 }

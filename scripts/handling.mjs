@@ -99,6 +99,7 @@ function check(car) {
   vehicle.reset(new Vector3(0, 0.66, 0), 0);
   run(1, { ...gas, steer: 1 });
   assert.ok(vehicle.debug.wheels.every((w) => !w.grounded && w.suspensionForce === 0));
+  assert.equal(vehicle.groundedWheels, 0);
   assert.equal(vehicle.speedKmh(), 0);
   assert.equal(vehicle.gear, 1);
   body.setLinvel({ x: 0, y: 0, z: 22 }, true);
@@ -108,6 +109,7 @@ function check(car) {
   start();
   run(ticks, gas);
   assert.equal(vehicle.meadowWheels, 15);
+  assert.equal(vehicle.groundedWheels, 15);
   assert.ok(vehicle.speedKmh() > 40 && vehicle.speedKmh() < 90);
   floor.userData = undefined;
 

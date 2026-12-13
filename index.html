@@ -32,11 +32,18 @@
       <div id="intrusiveCaption" role="status" aria-live="assertive" aria-atomic="true"></div>
 
       <div id="dreamRadio" role="group" aria-label="梦境电台">
-        <div class="radioSignal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <button class="radioSignal" id="mixerToggle" type="button" aria-label="调整音量"
+          title="调整音量" aria-expanded="false" aria-controls="mixer">
+          <i></i><i></i><i></i><i></i><i></i>
+        </button>
+        <div id="mixer" hidden>
+          <label>配乐<input id="musicLevel" type="range" min="0" max="100" value="82"><output for="musicLevel">82%</output></label>
+          <label>音效<input id="effectsLevel" type="range" min="0" max="100" value="70"><output for="effectsLevel">70%</output></label>
+        </div>
         <div class="radioCopy">
           <span id="musicStatus">DREAM RADIO</span>
           <div class="tuning">
-            <select id="musicTrack" aria-label="选择原创 8-bit 音乐"></select>
+            <select id="musicTrack" aria-label="选择梦境电台配乐"></select>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
           </div>
         </div>

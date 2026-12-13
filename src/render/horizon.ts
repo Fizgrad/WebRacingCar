@@ -1,5 +1,5 @@
 import { MeshBuilder, ShaderMaterial } from "../babylon";
-import { cloudGLSL, daylightGLSL } from "./daylight";
+import { cloudGLSL, daylightGLSL, moonGLSL } from "./daylight";
 import type { RenderContext } from "./scene";
 
 const vertexSource = `
@@ -17,10 +17,35 @@ void main() {
 const fragmentSource = `
 precision highp float;
 ${daylightGLSL}
+${moonGLSL}
 varying vec3 worldPos;
 uniform vec3 cameraPosition;
 uniform vec3 cloud, blush;
 ${cloudGLSL}
+
+// A weathered moon behind both cloud layers, not a billboard. Its light
+// catches the crater lips on the same side as the sun on the hills.
+vec3 moon(vec3 sky, vec3 d) {
+  vec3 mid = lunarDirection();
+  float r = length(d-mid)/.082;
+  float night = 1.-daylightStrength();
+  vec3 pearl = mix(vec3(1.,.965,.817),vec3(1.,.807,.81),night);
+  sky += pearl * (.056+.104*night)*exp(-2.2*abs(1.-r));
+  if (r > 1.04) return sky;
+  vec3 right = normalize(cross(mid,vec3(0.,1.,0.)));
+  vec2 uv = vec2(dot(d,right),dot(d,cross(right,mid)))/.082;
+  vec3 face = vec3(uv,sqrt(max(.0,1.-dot(uv,uv))));
+  vec2 q = face.xy*.345 + face.z*vec2(.097,-.043);
+  vec4 basins = texture2D(noiseMap, q + .227);
+  vec4 grain = texture2D(noiseMap, q*2.43 + basins.g*.049);
+  float sea = smoothstep(.377,.565,.73*basins.b+.27*grain.b);
+  float ore = .677 + .265*sea + .127*(grain.g-.5)+.068*grain.r;
+  // Baked orientation: grazing light on one side; a soft earthlit limb.
+  float lit = smoothstep(-.19,.83,dot(face,vec3(-.59,.32,.742)));
+  float body = 1.-smoothstep(.984,1.012,r);
+  vec3 color = mix(sky*.55+pearl*.11,pearl*ore*1.21,lit);
+  return mix(sky,color,body*(.924+.072*night));
+}
 
 // Two moving layers: a broad bank with sunlit rims and thin, higher
 // streaks. All lighting is evaluated on the sky mesh, never on the frame.
@@ -29,7 +54,8 @@ vec3 clouds(vec3 sky, vec3 dir, float glow) {
   float low = cloudBank(p);
   vec4 billow = texture2D(noiseMap, p * 8.2 + low * .18);
   float body = low + .128 * (billow.b - .5) + .041 * (billow.g - .5);
-  float cover = smoothstep(.477,.566,body) * smoothstep(.033,.165,dir.y);
+  float window = 1. - smoothstep(.085,.214,length(dir-lunarDirection()));
+  float cover = smoothstep(.477,.566,body-.172*window) * smoothstep(.033,.165,dir.y);
   // Sample towards the sun twice. The first offset rims the small lobes;
   // the second shadows their bases beneath the thicker banks.
   vec2 stepUV = (sunDir.xz - dir.xz * sunDir.y) * .017;
@@ -52,7 +78,7 @@ void main() {
   float glow = exp(-3.71 * sunDist);
   vec3 tint = mix(zenith(d), blush, .43 * (1.-smoothstep(.01,.235,d.y)));
   tint += .16 * glow * sunColor;
-  tint = clouds(tint, d, glow);
+  tint = clouds(moon(tint, d), d, glow);
   tint = mix(tint, sunColor, .51 * glow * glow);
   tint += sunColor * (.117 * glow + .44 * exp(-16. * sunDist));
   tint = softHighlights(tint);

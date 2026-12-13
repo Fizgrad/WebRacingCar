@@ -5,7 +5,8 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 ## Features
 
 - Procedural snow ridges, layered drifting clouds and pastel haze across a dreamcore landscape
-- Floating doors, impossible stairways, memory shards, stone circles and giant roadside figures
+- A moon low behind the clouds, drifting ground fog and a door into a different time of day
+- Floating tenements, railway platforms with backwards clocks, stone circles and giant roadside figures
 - Track-bound memory encounters: portals, empty pools, playgrounds, repeated houses, and bus stops
 - Four slowly shifting atmosphere chapters with event-triggered dream captions
 - Clear driving instruments and readable story captions, without timed glitches or full-screen corruption
@@ -28,8 +29,9 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 - Custom track keypoint editor
 - Procedural endless track streaming
 - Car-centered speed-scaling minimap
-- Procedural engine and tire-slip audio
-- Two selectable original 8-bit dream-radio loops, synthesized at runtime
+- Crank-synchronous engine sound, gear changes, wind, tyre scrub and per-wheel surface sound
+- Three original dream-radio scores with stereo room echoes and light tape drift
+- Positional sound from fluorescent corridors, pools, ancient sites and empty stations
 - Mobile touch controls:
   - screen gas/brake buttons
   - tilt steering via device orientation
@@ -80,6 +82,7 @@ npm run typecheck && npm run lint && npm run build
 - `R`: reset to start
 - `T`: back to menu
 - `M`: play / pause the dream radio
+- Use the waveform button to adjust music and effects separately. The levels are kept in your browser.
 - `Enter`: start driving from custom track editor
 - `Esc`: leave track editor
 
@@ -132,6 +135,6 @@ src/
 - Babylon scene uses `scene.useRightHandedSystem = true` to match Rapier.
 - Rapier forces are persistent; vehicle update resets forces/torques before applying new ones each frame.
 - Visual style intentionally avoids heavy assets, PBR materials, HDR, skyboxes, and postprocessing.
-- The `NØP SIGNAL` and `ARE YOU LOST?` radio presets are original in-game chiptune compositions. They evoke the requested moods without embedding or reproducing third-party recordings or melodies.
+- The radio plays three original scores: 午后失物 (felt piano), 泳池潮汐 (glass in 5/4) and 昨日末班 (music box in 3/4). Choose a title on the radio to change the score. Passing a landmark changes the sound of the room, not the tempo of the piece.
 - All music is made with the Web Audio API, so there are no audio files to host and playback begins only after a browser-approved user gesture.
 - Do not commit `dist/`, `node_modules/`, or Vite cache output.

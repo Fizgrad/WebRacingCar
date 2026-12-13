@@ -50,7 +50,8 @@ export interface Vehicle {
   readonly rpm: number;
   /** Tyre scrub 0–1 for smoke, tracks and sound. */
   tireSlip: number;
-  /** Bit mask in wheel order (front left, front right, rear left, rear right). */
+  /** Bit masks in wheel order (front left, front right, rear left, rear right). */
+  groundedWheels: number;
   meadowWheels: number;
   reset(position: Vector3, yaw: number): void;
   update(dt: number, input: InputState): void;
@@ -158,7 +159,7 @@ export function createVehicle(
     setYaw(body, yaw);
     controls.reset();
     transmission.reset();
-    v.tireSlip = v.meadowWheels = 0;
+    v.tireSlip = v.groundedWheels = v.meadowWheels = 0;
     model.setLights(false, false);
     for (const wheel of wheels) {
       wheel.spinAngle = wheel.lastSteerAngle = 0;
@@ -196,7 +197,7 @@ export function createVehicle(
     const steerAngle = controls.angle;
     let grip = 0;
     let scrub = 0;
-    v.meadowWheels = 0;
+    v.groundedWheels = v.meadowWheels = 0;
 
     for (let wheelIndex = 0; wheelIndex < wheels.length; wheelIndex++) {
       const wheel = wheels[wheelIndex];
@@ -248,6 +249,7 @@ export function createVehicle(
       dbg.attachY = attach.y;
 
       if (!wheel.grounded || !hit) continue;
+      v.groundedWheels |= 1 << wheelIndex;
       const meadow = hit.collider.parent()?.userData === "meadow";
       if (meadow) v.meadowWheels |= 1 << wheelIndex;
 
@@ -354,6 +356,7 @@ export function createVehicle(
     dispose,
     debug,
     tireSlip: 0,
+    groundedWheels: 0,
     meadowWheels: 0,
   };
   return v;

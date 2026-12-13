@@ -13,8 +13,6 @@ export interface MemoryChapterStyle {
   ground: Rgb;
   road: Rgb;
   roadEdge: Rgb;
-  shardA: Rgb;
-  shardB: Rgb;
 }
 
 export interface MemoryAtmosphereState {
@@ -36,8 +34,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     ground: [0.63, 0.73, 0.61],
     road: [0.31, 0.28, 0.39],
     roadEdge: [0.96, 0.77, 0.83],
-    shardA: [0.94, 0.52, 0.68],
-    shardB: [0.55, 0.49, 0.76],
   },
   {
     name: "BLEACHED NOON",
@@ -50,8 +46,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     ground: [0.74, 0.78, 0.61],
     road: [0.39, 0.35, 0.44],
     roadEdge: [1.0, 0.92, 0.77],
-    shardA: [0.98, 0.70, 0.69],
-    shardB: [0.66, 0.75, 0.66],
   },
   {
     name: "LILAC DUSK",
@@ -64,8 +58,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     ground: [0.48, 0.60, 0.56],
     road: [0.22, 0.18, 0.32],
     roadEdge: [0.90, 0.60, 0.76],
-    shardA: [0.94, 0.52, 0.68],
-    shardB: [0.67, 0.56, 0.84],
   },
   {
     name: "BLUE HOUR",
@@ -78,8 +70,6 @@ export const MEMORY_CHAPTERS: ReadonlyArray<MemoryChapterStyle> = [
     ground: [0.36, 0.48, 0.48],
     road: [0.15, 0.14, 0.24],
     roadEdge: [0.72, 0.67, 0.88],
-    shardA: [0.88, 0.48, 0.73],
-    shardB: [0.47, 0.55, 0.82],
   },
 ] as const;
 

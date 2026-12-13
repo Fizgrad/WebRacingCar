@@ -77,6 +77,33 @@ float cloudBank(vec2 p) {
 }
 `;
 
+/** One impossible near moon. The wet road and windows see the same limb
+ * as the sky without drawing a second copy of the scene. */
+export const moonGLSL = `
+vec3 lunarDirection() {
+  return normalize(vec3(-.251, .241-.055*sunDir.y, 1.));
+}
+float moonReflection(vec3 dir) {
+  return (1.-smoothstep(.057,.105,length(dir-lunarDirection())))
+       * (.89 - .47*daylightStrength());
+}
+`;
+
+/** Patchy ground fog sampled at the surfaces instead of translucent
+ * sheets facing the camera.
+ * Keep the stopping distance clear and let distant ridges take over. */
+export const groundMistGLSL = `
+float groundMist(vec3 p, float d) {
+  vec2 uv = p.xz * vec2(.0021,.0041) + wind.xy*1.67;
+  vec4 air = texture2D(noiseMap,uv);
+  float density = smoothstep(.34,.681,.72*air.b+.28*air.g);
+  float height = 1.-smoothstep(.0,1.33+3.9*density,p.y);
+  float band = smoothstep(24.,119.,d) * (1.-smoothstep(162.,331.,d));
+  float hour = 1.-smoothstep(.37,.765,skyColor.g);
+  return height * band * (.031+density*(.188+.23*hour));
+}
+`;
+
 /** Only non-colliding objects crossing the line of sight to the car. Clip in
  * the opaque material instead of moving the camera or sorting transparency. */
 export const chaseGLSL = `

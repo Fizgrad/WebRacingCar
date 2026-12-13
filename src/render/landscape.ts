@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import { cloudGLSL, Daylight, daylightGLSL } from "./daylight";
+import { cloudGLSL, Daylight, daylightGLSL, moonGLSL, groundMistGLSL } from "./daylight";
 
 const vertexSource = `
 precision highp float;
@@ -18,8 +18,10 @@ void main() {
 const shared = `
 precision highp float;
 ${daylightGLSL}
+${moonGLSL}
 uniform vec3 cameraPosition;
 ${cloudGLSL}
+${groundMistGLSL}
 uniform vec3 turf, asphalt, lineColor;
 uniform vec4 carPose;
 uniform vec4 vFogInfos;
@@ -36,18 +38,28 @@ vec3 field(vec2 p) {
   vec4 patches = texture2D(noiseMap, uv * .0023);
   vec4 tufts = texture2D(noiseMap, p * .021 + .013 * patches.a);
   vec4 detail = texture2D(noiseMap, uv * .162);
-  vec3 green = turf * vec3(.148,.272,.244);
-  vec3 straw = turf * vec3(.936,.766,.451);
+  vec3 green = turf * vec3(.133,.304,.251);
+  vec3 straw = turf * vec3(.929,.856,.482);
   float density = .45 * patches.b + .32 * tufts.b + .23 * detail.g;
   vec3 grass = mix(green, straw, smoothstep(.27,.837,density));
+  // Bent seed-heads above the darker roots. The same wind direction is
+  // used by the geometry at the verge and the field beyond it.
+  vec4 stems = texture2D(noiseMap,uv*vec2(.103,.665)+.047*tufts.bg);
+  float thatch = smoothstep(.356,.702,stems.g+.12*(stems.r-.5));
+  float direct = sunlight(p);
+  float windrow = .5+.5*sin(uv.x*.779+patches.g*6.49+tufts.g*.517);
+  grass *= .706+.514*thatch+.108*windrow;
+  grass += straw*.169*smoothstep(.613,.728,patches.g)*direct;
   grass *= .88 + .24*tufts.a + .24*(detail.g-.5) + .33*(detail.r-.5);
   float glints = smoothstep(.3,.81,tufts.g) * smoothstep(.62,.96,detail.r);
   grass += sunColor * (.13*glints + .063*(tufts.g-.5));
-  return grass * mix(vec3(.611,.748,.921),vec3(1.106,1.014,.943),sunlight(p));
+  return grass * mix(vec3(.611,.748,.921),vec3(1.106,1.014,.943),direct);
 }
 vec3 aerial(vec3 color, float dist) {
   float fog = smoothstep(6., vFogInfos.z, dist);
-  return mix(color, haze, clamp(fog + .24 * smoothstep(3., .28 * vFogInfos.z, dist), 0., 1.));
+  float mist = groundMist(worldPos,dist);
+  vec3 light = mix(color,haze+.054*sunColor,mist);
+  return mix(light, haze, clamp(fog + .24 * smoothstep(3., .28 * vFogInfos.z, dist), 0., 1.));
 }
 // Project the low beams onto the same asphalt and verge as the daylight.
 // The soft far cutoff and weak spill keep the centre line legible at dusk.
@@ -154,6 +166,7 @@ void main() {
   vec3 skyLight = zenith(reflected);
   float cloud = smoothstep(.464,.63,cloudBank(cloudUV(reflected)));
   skyLight = mix(skyLight,haze+.105*sunColor,.76*cloud);
+  skyLight += vec3(.73,.681,.582) * moonReflection(reflected) * (1.-.63*cloud);
   float skyline = smoothstep(.033,.164,reflected.y+.056*(slab.g-.5));
   skyLight = mix(haze*vec3(.41,.475,.56),skyLight,skyline);
   tar += skyLight * graze * (.202 + .315*wet + .077*worn);

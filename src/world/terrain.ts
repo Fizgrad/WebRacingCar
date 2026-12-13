@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import { chaseGLSL, Daylight, daylightGLSL } from "../render/daylight";
+import { chaseGLSL, Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
@@ -49,10 +49,12 @@ uniform vec3 cameraPosition, turf, wind;
 uniform vec4 vFogInfos;
 uniform sampler2D noiseMap;
 varying vec3 p, local, n, rgb;
+${groundMistGLSL}
 vec3 aerial(vec3 color) {
   float d = length(cameraPosition-p);
   float fog = clamp((d-vFogInfos.y)/(vFogInfos.z-vFogInfos.y),0.,1.);
-  return mix(color,haze,fog);
+  vec3 light = mix(color,haze+.054*sunColor,groundMist(p,d));
+  return mix(light,haze,fog);
 }
 `;
 
@@ -63,8 +65,13 @@ void main() {
   vec2 uv = p.xz*vec2(.097,.132)+p.y*vec2(.032,.107);
   vec4 small = texture2D(noiseMap,uv);
   vec4 broad = texture2D(noiseMap,uv*.22);
+  float near = 1.-smoothstep(19.,47.,distance(p,cameraPosition));
+  float leaves = smoothstep(-.025,.013,rgb.g-rgb.r) * near;
+  vec4 sprays = texture2D(noiseMap,uv*3.67+.029*small.gb);
+  float holes = .31*small.b + .32*sprays.g + .21*sprays.b + .16*sprays.r;
+  if (holes < .397*leaves) discard;
   vec3 view = normalize(cameraPosition-p);
-  vec3 normal = normalize(n+vec3(.0001));
+  vec3 normal = normalize(n+vec3(.0001)+(sprays.gba-.44)*leaves*.57);
   if (dot(normal,view)<0.) normal=-normal;
   float flecks = .681 + .54*small.g + .43*(small.r-.5) + .753*(broad.b-.5);
   float dapple = texture2D(noiseMap,p.xz*.00128+wind.xy+vec2(.18,.6)).b;
@@ -72,6 +79,7 @@ void main() {
   float wrap = smoothstep(-.34,.79,dot(normal,sunDir));
   float back = pow(max(0.,dot(-view,sunDir)),3.);
   float ao = .61 + .39*smoothstep(-.035,.71,p.y);
+  flecks *= 1.+leaves*(.94*(holes-.45)+.15*(sprays.r-.5));
   vec3 ambient = skyColor*vec3(.673,.734,.714)*(.847+.26*normal.y);
   vec3 direct = sunColor*(.105+.69*wrap+.41*back)*smoothstep(.17,.642,dapple);
   vec3 transmitted = sunColor*corona*back*smoothstep(.2,3.55,p.y)*.295;

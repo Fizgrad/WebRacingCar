@@ -1,5 +1,5 @@
 import { MeshBuilder, Scene, ShaderMaterial } from "../babylon";
-import { cloudGLSL, Daylight, daylightGLSL } from "../render/daylight";
+import { cloudGLSL, Daylight, daylightGLSL, moonGLSL } from "../render/daylight";
 import type { CarSpec } from "./cars";
 
 const vertexSource = `
@@ -21,6 +21,7 @@ void main() {
 const fragmentSource = `
 precision highp float;
 ${daylightGLSL}
+${moonGLSL}
 #ifdef MOVING_CLOUDS
 ${cloudGLSL}
 #endif
@@ -47,6 +48,7 @@ vec3 reflection(vec3 r) {
   vec3 env = mix(land, zenith(r), smoothstep(-.015,.02,ridge));
   #ifdef MOVING_CLOUDS
     float cover = smoothstep(.451,.646,cloudBank(cloudUV(r)));
+    env += vec3(.822,.733,.656) * moonReflection(r);
     env = mix(env,haze + .135*sunColor,.82 * cover * smoothstep(.093,.205,r.y));
   #endif
   float light = max(0.,dot(sunDir,r));

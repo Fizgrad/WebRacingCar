@@ -1,5 +1,6 @@
 import { Props, brass, blush, oak, tau } from "./props";
 import { doorway, hangingLights, roomFragment, stairway } from "./fragments";
+import { noonDoor, otherSide } from "./noonDoor";
 import { furnish } from "./vignettes";
 import { panes } from "../render/panes";
 import { busStop, pool, playground, type MotionPart } from "./parks";
@@ -48,6 +49,7 @@ interface Encounter {
   root: TransformNode;
   visual: TransformNode;
   position: { x: number; z: number };
+  soundOrigin: Vector3;
   vignette: Vector3;
   distanceAlong: number;
   message: string;
@@ -58,6 +60,7 @@ interface Encounter {
 }
 
 interface MemoryMaterials {
+  noon: ShaderMaterial;
   contact: ShaderMaterial;
   soil: ShaderMaterial;
   scenery: ShaderMaterial;
@@ -71,6 +74,23 @@ export interface MemoryRoadState {
   intensity: number;
   caption: string | null;
   intrusion: string | null;
+  sound: MemorySound | null;
+}
+
+export interface MemorySound {
+  site: number;
+  voice: "lamp" | "water" | "bell" | "stone";
+  dx: number;
+  dz: number;
+}
+
+function voiceAt(kind: EncounterKind): MemorySound["voice"] {
+  switch (kind) {
+    case "backrooms": case "houses": return "lamp";
+    case "sky-garden": case "pool": case "giant-umbrella": return "water";
+    case "playground": case "bus-stop": case "portal": case "first-pair": return "bell";
+    default: return "stone";
+  }
 }
 
 export interface MemoryRoadOptions {
@@ -192,6 +212,8 @@ export class MemoryRoad {
     let intensity = 0;
     let caption: string | null = null;
     let intrusion: string | null = null;
+    let sound: MemorySound | null = null;
+    let nearest = 104;
 
     for (let i = this.encounters.length - 1; i >= 0; i--) {
       const encounter = this.encounters[i];
@@ -202,6 +224,15 @@ export class MemoryRoad {
       const proximity = clamp01(1 - distance / reach);
       const weight = encounter.kind === "portal" ? 1 : 0.78;
       intensity = Math.max(intensity, proximity * proximity * weight);
+      if (distance < 139) {
+        const dx = encounter.soundOrigin.x - carPosition.x;
+        const dz = encounter.soundOrigin.z - carPosition.z;
+        const range = Math.hypot(dx, dz);
+        if (range < nearest) {
+          nearest = range;
+          sound = { site: encounter.ordinal, voice: voiceAt(encounter.kind), dx, dz };
+        }
+      }
 
       if (allowTextEvents && !encounter.triggered && distance < 62) {
         encounter.triggered = true;
@@ -224,7 +255,7 @@ export class MemoryRoad {
       }
     }
 
-    return { intensity: clamp01(intensity), caption, intrusion };
+    return { intensity: clamp01(intensity), caption, intrusion, sound };
   }
 
   /** Keep roadside vegetation clear of both the landmark and its vignette
@@ -286,6 +317,9 @@ export class MemoryRoad {
       root,
       visual,
       position: { x: sample.x, z: sample.z },
+      soundOrigin: Vector3.TransformCoordinates(
+        new Vector3(kind === "portal" ? 0 : side * 19, 0, 0), root.computeWorldMatrix(true),
+      ),
       vignette: Vector3.TransformCoordinates(vignettePosition(ordinal, side), root.computeWorldMatrix(true)),
       distanceAlong,
       message: ENCOUNTER_MESSAGES[kind],
@@ -499,7 +533,8 @@ function buildSceneryErrors(
       echo.rotation.z = (i - 1) * 0.12;
       echo.scaling.setAll(0.72 + i * 0.18);
       echo.parent = parent;
-      doorway(echo, materials.scenery, 3.15, 5.6, i === 1);
+      if (i === 1) noonDoor(echo, materials.scenery, materials.noon);
+      else doorway(echo, materials.scenery, 3.15, 5.6);
       motions.push({ node: echo, baseY, amplitude: 0.18 + i * 0.06, speed: 0.14, phase: ordinal + i });
     }
   } else if (ordinal % 4 === 1) {
@@ -939,6 +974,7 @@ function createMaterials({ scene, daylight }: RenderContext): MemoryMaterials {
   const glass = panes(scene, daylight);
   return {
     portal,
+    noon: otherSide(scene, daylight),
     corridor: corridorMaterial(scene, daylight),
     water: waterSurface(scene, daylight),
     scenery: exterior(scene, daylight, "memory.mat.scenery", true),
