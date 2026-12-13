@@ -20,14 +20,21 @@ export class FollowCamera {
     this.camera.rotation.z = 0;
   }
 
-  update(dt: number, position: Vector3, q: Quaternion): void {
+  update(dt: number, position: Vector3, q: Quaternion, velocity: { x: number; z: number }): void {
     // Heading of the chassis' +Z axis projected onto the horizontal plane.
     const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    // See the exit instead of the inside verge in a slide. Only blend
+    // toward the velocity while driving forward; never flip in reverse.
+    const along = velocity.x * Math.sin(yaw) + velocity.z * Math.cos(yaw);
+    const lateral = velocity.x * Math.cos(yaw) - velocity.z * Math.sin(yaw);
+    const slip = Math.atan2(lateral, Math.max(8, along));
+    const blend = Math.max(0, Math.min(1, (along - 5) / 10));
+    const heading = yaw + blend * Math.max(-.31, Math.min(.31, slip * .51));
     if (this.initialized) {
-      const delta = yaw - this.yaw;
+      const delta = heading - this.yaw;
       this.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-8 * dt));
     } else {
-      this.yaw = yaw;
+      this.yaw = heading;
       this.initialized = true;
     }
 

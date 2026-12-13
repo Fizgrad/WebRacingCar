@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import { Daylight, daylightGLSL } from "../render/daylight";
+import { chaseGLSL, Daylight, daylightGLSL } from "../render/daylight";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
@@ -57,20 +57,25 @@ vec3 aerial(vec3 color) {
 `;
 
 const canopySource = `${shared}
+${chaseGLSL}
 void main() {
+  if (blocksCar(p,cameraPosition)) discard;
   vec2 uv = p.xz*vec2(.097,.132)+p.y*vec2(.032,.107);
   vec4 small = texture2D(noiseMap,uv);
   vec4 broad = texture2D(noiseMap,uv*.22);
   vec3 view = normalize(cameraPosition-p);
   vec3 normal = normalize(n+vec3(.0001));
   if (dot(normal,view)<0.) normal=-normal;
-  float flecks = .792 + .39*small.g + .35*(small.r-.5) + .61*(broad.b-.5);
+  float flecks = .681 + .54*small.g + .43*(small.r-.5) + .753*(broad.b-.5);
+  float dapple = texture2D(noiseMap,p.xz*.00128+wind.xy+vec2(.18,.6)).b;
+  float corona = smoothstep(.43,.724,broad.g+.42*(small.g-.5));
   float wrap = smoothstep(-.34,.79,dot(normal,sunDir));
   float back = pow(max(0.,dot(-view,sunDir)),3.);
   float ao = .61 + .39*smoothstep(-.035,.71,p.y);
-  vec3 ambient = skyColor*vec3(.74,.812,.721)*(.874+.17*normal.y);
-  vec3 direct = sunColor*(.14+.54*wrap+.31*back);
-  vec3 c = rgb*(ambient+direct)*flecks*ao;
+  vec3 ambient = skyColor*vec3(.673,.734,.714)*(.847+.26*normal.y);
+  vec3 direct = sunColor*(.105+.69*wrap+.41*back)*smoothstep(.17,.642,dapple);
+  vec3 transmitted = sunColor*corona*back*smoothstep(.2,3.55,p.y)*.295;
+  vec3 c = rgb*(ambient+direct+transmitted)*flecks*ao;
   gl_FragColor = vec4(aerial(c),1.);
 }
 `;
@@ -83,7 +88,7 @@ void main() {
   float sun = smoothstep(.33,.72,skyColor.g);
   float tip = smoothstep(.0,.39,local.y);
   vec3 ambient = skyColor*(.72+.22*tip);
-  vec3 key = sunColor*(.14+.31*angle+.31*glow*tip)*sun;
+  vec3 key = sunColor*(.12+.293*angle+.35*glow*tip)*sun;
   gl_FragColor = vec4(aerial(rgb*(ambient+key)),1.);
 }
 `;

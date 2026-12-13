@@ -1,8 +1,7 @@
 /**
  * Procedural engine sound using the Web Audio API.
  *
- * Simulates a high-revving flat-six-style engine: fundamental + harmonics modulated
- * by speed (RPM) and throttle. No external audio files.
+ * Four-stroke firing harmonics follow the actual gearbox, load and cylinder count.
  */
 export class EngineAudio {
   readonly ctx: AudioContext;
@@ -11,19 +10,15 @@ export class EngineAudio {
   private oscs: OscillatorNode[];
   private gainNodes: GainNode[];
   private running = false;
-  private enabled = false;
 
-  // Harmonics relative amplitudes for a flat-six timbre.
+  // Firing order, upper harmonics and a low exhaust note.
   private static readonly HARMONICS = [
     { mult: 1.0, amp: 0.55 },  // fundamental
     { mult: 2.0, amp: 0.35 },  // 2nd harmonic
     { mult: 3.0, amp: 0.18 },  // 3rd
     { mult: 4.0, amp: 0.09 },  // 4th
-    { mult: 0.5, amp: 0.22 },  // sub-harmonic (growl)
+    { mult: 0.5, amp: 0.52 },  // sub-harmonic (growl)
   ];
-
-  /** Speed → RPM mapping. 0 m/s = 900 RPM idle, 85 m/s ≈ 7400 RPM redline. */
-  private static readonly SPEED_TO_RPM = 76.5;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -42,7 +37,7 @@ export class EngineAudio {
     // Create oscillators per harmonic.
     for (const h of EngineAudio.HARMONICS) {
       const osc = this.ctx.createOscillator();
-      osc.type = "sawtooth";
+      osc.type = h.mult === .5 ? "sawtooth" : "triangle";
       osc.frequency.value = 40 * h.mult;
 
       const gain = this.ctx.createGain();
@@ -55,33 +50,18 @@ export class EngineAudio {
     }
   }
 
-  /** Call every frame. `throttle` 0–1, `speedMs` in m/s (world velocity). */
-  update(throttle: number, speedMs: number, _dt: number): void {
-    // Browser audio must be unlocked by EngineAudio.start() from a real user
-    // gesture. Silently wait instead of spamming resume() every render frame.
+  update(throttle: number, speedMs: number, rpm: number, cylinders: number): void {
     if (this.ctx.state === "suspended") return;
-
-    const absSpeed = Math.max(0, Math.abs(speedMs));
-    const rpm = 900 + absSpeed * EngineAudio.SPEED_TO_RPM; // idle ~900, redline ~7400
-    const rpmClamped = Math.min(rpm, 7800);
-    const baseFreq = (rpmClamped * 3) / 60; // 6-cyl 4-stroke → 3 pulses / rev
-
-    const volume = 0.07 + throttle * 0.13; // 0.07 idle, 0.20 full throttle
-
-    this.enabled = absSpeed > 0.2 || throttle > 0.01;
-
-    // Smooth target on the master gain.
-    const targetGain = this.enabled ? volume : 0;
-    const currentGain = this.masterGain.gain.value;
-    this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
-    this.masterGain.gain.setValueAtTime(currentGain, this.ctx.currentTime);
-    this.masterGain.gain.linearRampToValueAtTime(targetGain, this.ctx.currentTime + 0.05);
+    const now = this.ctx.currentTime;
+    const firing = rpm * cylinders / 120;
+    const volume = speedMs > .2 || throttle > .01 ? .012 + throttle * .034 : 0;
+    moveAudioParam(this.masterGain.gain, volume, now, .032);
 
     for (let i = 0; i < this.oscs.length; i++) {
       const h = EngineAudio.HARMONICS[i];
-      const freq = baseFreq * h.mult;
-      this.oscs[i].frequency.setValueAtTime(freq, this.ctx.currentTime);
-      this.gainNodes[i].gain.setValueAtTime(h.amp * volume, this.ctx.currentTime);
+      const tone = h.mult > 1 ? .32 + .68 * throttle : 1;
+      moveAudioParam(this.oscs[i].frequency, firing * h.mult, now, .022);
+      moveAudioParam(this.gainNodes[i].gain, h.amp * tone, now, .03);
     }
   }
 
@@ -94,7 +74,6 @@ export class EngineAudio {
   }
 
   stop(): void {
-    this.enabled = false;
     const now = this.ctx.currentTime;
     const currentGain = this.masterGain.gain.value;
     this.masterGain.gain.cancelScheduledValues(now);
@@ -513,27 +492,21 @@ export class TireScreech {
     const absSpeed = Math.abs(speedMs);
     const active = slip > 0.1 && absSpeed > 1.0;
 
+    // Keep one looping source through repeated grip/slide transitions;
+    // starting a fresh noise buffer at each threshold jitters the audio.
     if (!active) {
-      if (this.noiseNode) {
-        try { this.noiseNode.stop(); } catch { /* already stopped */ }
-        this.noiseNode = null;
-      }
-      this.gainNode.gain.setValueAtTime(0, this.ctx.currentTime);
+      if (this.noiseNode) moveAudioParam(this.gainNode.gain, 0, this.ctx.currentTime, .045);
       return;
     }
-
-    // Re-create noise buffer periodically (AudioBufferSourceNode is one-shot).
-    if (!this.noiseNode) {
-      this.startNoise();
-    }
+    if (!this.noiseNode) this.startNoise();
 
     // Pitch: higher speed → higher tire squeal.
     const pitch = 400 + slip * 1400 + absSpeed * 18;
-    this.bandPass.frequency.setValueAtTime(Math.min(pitch, 4000), this.ctx.currentTime);
+    moveAudioParam(this.bandPass.frequency, Math.min(pitch, 4000), this.ctx.currentTime, .037);
 
     // Volume: slip × speed intensity.
-    const vol = Math.min(0.22, slip * 0.25 * Math.min(1, absSpeed / 25));
-    this.gainNode.gain.setValueAtTime(vol, this.ctx.currentTime);
+    const vol = .152 * (slip - .1) * Math.min(1, absSpeed / 25);
+    moveAudioParam(this.gainNode.gain, vol, this.ctx.currentTime, .03);
   }
 
   stop(): void {
@@ -547,7 +520,7 @@ export class TireScreech {
 
   private startNoise(): void {
     const sampleRate = this.ctx.sampleRate;
-    const duration = 2.0; // seconds — longer than a frame, we recreate on expiry
+    const duration = 2.0; // seconds
     const length = sampleRate * duration;
     const buffer = this.ctx.createBuffer(1, length, sampleRate);
     const data = buffer.getChannelData(0);

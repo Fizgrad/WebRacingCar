@@ -18,6 +18,7 @@ export { Plane } from "@babylonjs/core/Maths/math.plane";
 export { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 export { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 export { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
+export { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 export { Mesh } from "@babylonjs/core/Meshes/mesh";
 export { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 export { TransformNode } from "@babylonjs/core/Meshes/transformNode";

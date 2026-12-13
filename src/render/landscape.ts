@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import { Daylight, daylightGLSL } from "./daylight";
+import { cloudGLSL, Daylight, daylightGLSL } from "./daylight";
 
 const vertexSource = `
 precision highp float;
@@ -19,8 +19,8 @@ const shared = `
 precision highp float;
 ${daylightGLSL}
 uniform vec3 cameraPosition;
-uniform sampler2D noiseMap;
-uniform vec3 turf, asphalt, lineColor, wind;
+${cloudGLSL}
+uniform vec3 turf, asphalt, lineColor;
 uniform vec4 carPose;
 uniform vec4 vFogInfos;
 varying vec3 worldPos;
@@ -28,20 +28,22 @@ varying vec3 worldPos;
 // The same broad dapple crosses the gravel and the asphalt. Sample in
 // metres, so the material stays put when the ground snaps to a new tile.
 float sunlight(vec2 p) {
-  float shade = texture2D(noiseMap, p * .00175 + wind.xy + vec2(.18,.6)).b;
-  return smoothstep(.34,.66,shade);
+  float shade = texture2D(noiseMap, p * .00128 + wind.xy + vec2(.18,.6)).b;
+  return smoothstep(.343,.648,shade);
 }
 vec3 field(vec2 p) {
   vec2 uv = mat2(.87,.49,-.49,.87) * p;
   vec4 patches = texture2D(noiseMap, uv * .0023);
   vec4 tufts = texture2D(noiseMap, p * .021 + .013 * patches.a);
   vec4 detail = texture2D(noiseMap, uv * .162);
-  vec3 green = turf * vec3(.27,.397,.299);
-  vec3 straw = turf * vec3(1.021,.792,.477);
-  float density = .51 * patches.b + .35 * tufts.b + .14 * detail.g;
+  vec3 green = turf * vec3(.148,.272,.244);
+  vec3 straw = turf * vec3(.936,.766,.451);
+  float density = .45 * patches.b + .32 * tufts.b + .23 * detail.g;
   vec3 grass = mix(green, straw, smoothstep(.27,.837,density));
   grass *= .88 + .24*tufts.a + .24*(detail.g-.5) + .33*(detail.r-.5);
-  return grass * mix(vec3(.74,.81,.925),vec3(1.06,1.,.92),sunlight(p));
+  float glints = smoothstep(.3,.81,tufts.g) * smoothstep(.62,.96,detail.r);
+  grass += sunColor * (.13*glints + .063*(tufts.g-.5));
+  return grass * mix(vec3(.611,.748,.921),vec3(1.106,1.014,.943),sunlight(p));
 }
 vec3 aerial(vec3 color, float dist) {
   float fog = smoothstep(6., vFogInfos.z, dist);
@@ -60,7 +62,7 @@ vec3 lowBeams(vec3 surface) {
   float wash = smoothstep(.17,3.4,z)*(1.-smoothstep(6.,42.,z));
   float reach = wash*(1.-smoothstep(.18,1.22,u));
   float core = exp(-2.14*u*u) * wash;
-  return surface + (vec3(.068,.072,.079)+surface*.44) * dusk*(.67*reach+.62*core);
+  return surface + (vec3(.082,.085,.089)+surface*.47) * dusk*(.78*reach+.69*core);
 }
 `;
 
@@ -115,33 +117,50 @@ void main() {
   float x = abs(road.x);
   float edge = x - halfWidth;
   vec2 p = worldPos.xz;
-  vec4 fine = texture2D(noiseMap, p * .293);
-  vec4 slab = texture2D(noiseMap, p * .0119);
-  vec4 dust = texture2D(noiseMap, p * .671);
-  vec4 seams = texture2D(noiseMap, p * .033 + .012 * slab.gb);
-  float grit = fine.r-.5 + .63 * (dust.r-.5);
-  vec4 grooves = texture2D(noiseMap, road * vec2(.174, .0019));
-  float track = abs(abs(x - halfWidth * .5) - .84 + .104 * (slab.b-.5));
-  float worn = (1.-smoothstep(.06,.62,track)) * (.67+.53*grooves.g);
-  float scuff = (fine.g-.5)*.044 + grit*.147 + (slab.b-.5)*.119 + (grooves.b-.5)*.095;
-  vec3 tar = mix(asphalt, vec3(asphalt.g), .71) * vec3(.59,.692,.707);
-  tar += scuff - .032 * worn;
-  // Occasional bitumen seams and spalling, band-limited with distance.
-  float cut = abs(seams.g-.5 + (fine.b-.5)*.112);
-  float crack = (1.-smoothstep(.003,.026,cut)) * smoothstep(.43,.73,slab.g);
-  tar *= 1. - .56 * crack * (1.-smoothstep(8.,38.,dist));
-  float wet = smoothstep(.492,.654,.58*slab.b + .28*seams.b + .14*fine.b + .059*worn);
-  float graze = pow(1.-view.y,3.);
-  vec3 n = normalize(vec3((fine.g-.5)*.063,1.,(fine.b-.5)*.126));
+  // Grain is world-locked. Wheel tracks, tar repairs and the paving join
+  // instead follow the arclength of the road, even around a hairpin.
+  vec4 fine = texture2D(noiseMap, p * .327);
+  vec4 slab = texture2D(noiseMap, p * .0123);
+  vec4 dust = texture2D(noiseMap, p * .79);
+  vec4 seams = texture2D(noiseMap, p * .034 + .012 * slab.gb);
+  float grit = fine.r-.5 + .72 * (dust.r-.5);
+  vec4 grooves = texture2D(noiseMap, road * vec2(.257, .004));
+  vec4 grain = texture2D(noiseMap, road * vec2(.618,.029));
+  float track = abs(abs(x - halfWidth * .49) - .84 + .133 * (slab.b-.5));
+  float worn = (1.-smoothstep(.073,.564,track)) * (.715+.447*grooves.g);
+  float stripe = (grain.g-.5) * .71 + .63*(grooves.b-.5);
+  float closeUp = 1.-smoothstep(6.,36.,dist);
+  float joint = (1.-smoothstep(.012,.053,abs(x-.297+.053*(seams.g-.5))))*closeUp;
+  float scuff = (fine.g-.5)*.039 + grit*.123 + (slab.b-.5)*.086 + stripe*.101;
+  vec3 tar = mix(asphalt, vec3(asphalt.g), .78) * vec3(.575,.678,.739);
+  tar += scuff - .029*worn - .062*joint;
+  float cut = abs(seams.g-.5 + (fine.b-.5)*.128);
+  float crack = (1.-smoothstep(.003,.023,cut)) * smoothstep(.451,.744,slab.g);
+  tar *= 1. - .61 * crack * closeUp;
+  float puddles = smoothstep(.534,.673,.49*slab.b+.27*seams.b+.11*fine.b+.13*grooves.b+.034*worn);
+  float wet = clamp(.14 + .23*worn + .19*stripe + puddles*.79,0.,1.);
+  float graze = pow(1.-view.y,3.6);
+  // Low-frequency ripples and the exposed aggregate disturb a broad sky
+  // reflection. The wettest patches settle flat and pick up a tighter glint.
+  vec2 slope = (fine.gb-.5)*.096+(dust.rg-.5)*.061;
+  slope += (slab.gb-.5)*.023;
+  vec3 n = normalize(vec3(slope.x*(1.-.81*wet),1.,slope.y*(1.-.81*wet)));
   vec3 reflected = reflect(-view, n);
   float facing = max(0., dot(reflected,sunDir));
   float dapple = sunlight(p);
-  float sheen = pow(facing, 16.)*(.22+.49*wet+.18*worn);
-  float sparkle = pow(facing, 137.)*(.41+.62*wet);
-  tar *= (.84+.21*dapple) * (1.-.23*wet);
-  vec3 skyLight = mix(haze, zenith(reflected), .69);
-  tar += skyLight * graze * (.197 + .316*wet + .068*worn);
-  tar += sunColor * (sheen + sparkle) * (.319+.475*dapple) * (1.+.4*grit);
+  float sheen = pow(facing, 23.)*(.192+.322*wet+.129*worn);
+  float sparkle = pow(facing, 193.)*(.16+.68*wet);
+  tar *= mix(vec3(.72,.794,.892),vec3(1.077,1.,.947),dapple) * (1.-.28*wet);
+  vec3 skyLight = zenith(reflected);
+  float cloud = smoothstep(.464,.63,cloudBank(cloudUV(reflected)));
+  skyLight = mix(skyLight,haze+.105*sunColor,.76*cloud);
+  float skyline = smoothstep(.033,.164,reflected.y+.056*(slab.g-.5));
+  skyLight = mix(haze*vec3(.41,.475,.56),skyLight,skyline);
+  tar += skyLight * graze * (.202 + .315*wet + .077*worn);
+  tar += sunColor * (sheen + sparkle) * (.338+.454*dapple) * (1.+.61*grit);
+  float afterglow = (1.-daylightStrength()) * smoothstep(.072,.169,sunDir.y);
+  tar += sunColor * (.111*graze + .32*sheen) * afterglow;
+  tar = softHighlights(tar);
 
   // Broken paint with soft subpixel edges in the distance. Dash lengths are
   // in metres, independent of the spline density and chunk boundaries.
@@ -150,7 +169,8 @@ void main() {
     (1. - smoothstep(1.58 - aa, 1.58 + aa, abs(mod(road.y, 9.) - 4.5)));
   float border = 1. - smoothstep(.084-aa, .084+aa, abs(edge + .22));
   float flecks = .74 + .46*grit + .27*(fine.g-.5) - .47*smoothstep(.52,.893,fine.a);
-  vec3 paint = mix(vec3(.946,.714,.363), mix(vec3(.88,.878,.825),lineColor,.35), .064 + .92 * border);
+  vec3 paint = mix(vec3(.955,.731,.322), mix(vec3(.854,.854,.821),lineColor,.35), .064 + .92 * border);
+  paint *= mix(vec3(.841,.91,.98),vec3(1.04,.99,.947),dapple);
   tar = mix(tar, paint, max(centre, border) * clamp(flecks+.074*dapple,0.,1.) * (1.-smoothstep(72.,181.,dist)));
 
   if (edge > -.13) {

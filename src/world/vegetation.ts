@@ -1,5 +1,5 @@
 import type { Scene, ShaderMaterial } from "../babylon";
-import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
+import { Finish, SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 const steel: Tint = [0.226, 0.228, 0.256];
 const cream: Tint = [0.893, 0.829, 0.641];
@@ -9,6 +9,16 @@ const rust: Tint = [0.591, 0.213, 0.092];
 /** Small streamable groups. Each group has one ground-level pivot, so
  * turning a billboard also turns its legs and braces. */
 export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderMaterial) {
+  const guide = new SceneryMesh();
+  // A weathered, double-sided delineator with a recessed amber cat's-eye.
+  const rubber: Tint = [.081,.084,.096];
+  guide.box([.82,.81,.754], 0,.568,0, .159,1.136,.103);
+  guide.box(rubber, 0,.088,0, .176,.176,.119);
+  guide.box(rubber, 0,.909,0, .163,.277,.109);
+  for (const face of [-1,1]) {
+    guide.box([.385,.361,.305],0,.906,.057*face,.097,.195,.009);
+    guide.box([1,.485,.122,Finish.lamp],0,.906,.064*face,.073,.165,.009);
+  }
   const tower = new SceneryMesh();
   const sign = new SceneryMesh();
   const drums = new SceneryMesh();
@@ -77,6 +87,7 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
     return mesh;
   }
   return {
+    guide: proto(guide, "guide", 217),
     tower: proto(tower, "tower", 485), billboard: proto(sign, "billboard", 287),
     drums: proto(drums, "drums", 139), bales: proto(straw, "hay", 189),
     flowers: proto(flowers, "wildflowers", 97, foliage),

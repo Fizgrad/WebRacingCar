@@ -10,6 +10,8 @@ export const alloy: Finish = [0.42, 0.44, 0.46, 3];
 export const glass: Finish = [0.026, 0.047, 0.072, 2];
 export const tail: Finish = [0.97, 0.02, 0.025, 4];
 export const running: Finish = [0.88, 0.96, 1, 5];
+export const grille: Finish = [0.084, 0.094, 0.104, 8];
+export const lens: Finish = [0.246, 0.019, 0.024, 9];
 export const reverse: Finish = [0.36, 0.39, 0.41, 6];
 
 export function mix(a: number, b: number, f: number): number {

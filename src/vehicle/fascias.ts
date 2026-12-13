@@ -1,5 +1,5 @@
 import type { CarSpec } from "./cars";
-import { alloy, carbon, Coachwork, glass, mix, recess, reverse, running, tail, type Finish, type Point } from "./coachwork";
+import { alloy, carbon, Coachwork, glass, grille, lens, mix, recess, reverse, running, tail, type Finish, type Point } from "./coachwork";
 
 export function addFascias(
   body: Coachwork, car: CarSpec, bend: number,
@@ -29,26 +29,29 @@ export function addFascias(
   }
 
   // Recessed intakes and engine grille.
-  strip(recess, 1, -0.38, 0.38, -0.243, -0.243, 0.218, 0.018);
+  strip(grille, 1, -0.38, 0.38, -0.243, -0.243, 0.218, 0.018);
   for (let i = 0; i < 5; i++) {
     const y = -0.225 + i * 0.041;
     strip(carbon, 1, -0.374, 0.374, y, y, 0.011, 0.029);
   }
   strip(carbon, -1, -0.805, 0.805, -0.278, -0.278, 0.127, 0.026);
-  strip(recess, -1, -0.63, 0.63, -0.25, -0.25, 0.088, 0.043);
-  if (retro) strip(recess, -1, -0.824, 0.824, 0.103, 0.103, 0.244, 0.012);
+  strip(grille, -1, -0.63, 0.63, -0.25, -0.25, 0.088, 0.043);
+  if (retro) strip(grille, -1, -0.824, 0.824, 0.103, 0.103, 0.244, 0.012);
   if (apex) {
     strip([0.149, 0.131, 0.154, 3], -1, -0.838, 0.838, 0.204, 0.204, 0.111, 0.014);
-    strip(glass, -1, -0.83, 0.83, 0.212, 0.212, 0.096, 0.015);
+    strip(lens, -1, -0.83, 0.83, 0.212, 0.212, 0.096, 0.015);
+    strip([.34,.335,.328,3], -1, -.819, .819, .296,.296,.007,.02);
     strip(tail, -1, -0.793, 0.793, 0.255, 0.255, 0.026, 0.028);
   }
   for (const s of [-1, 1]) {
-    strip(recess, 1, s * 0.427, s * 0.775, -0.246, -0.23, 0.242, 0.036, s * 0.052);
+    strip(grille, 1, s * 0.427, s * 0.775, -0.246, -0.23, 0.242, 0.036, s * 0.052);
     strip([0.126, 0.134, 0.148, 3], -1, s * 0.449, s * 0.754, -0.131, -0.106, 0.175, 0.018, s * 0.05);
-    strip(recess, -1, s * 0.46, s * 0.746, -0.124, -0.099, 0.159, 0.022, s * 0.05);
+    strip(grille, -1, s * 0.46, s * 0.746, -0.124, -0.099, 0.159, 0.022, s * 0.05);
     for (let i = 0; i < 4; i++) {
       strip(carbon, 1, s * 0.476, s * 0.759, -0.216 + i * 0.053, -0.205 + i * 0.053, 0.014, 0.051);
-      strip(carbon, -1, s * 0.49, s * 0.75, -0.1 + i * 0.031, -0.077 + i * 0.031, 0.012, 0.038);
+      const y = -0.1 + i * 0.031;
+      strip(carbon, -1, s * 0.49, s * 0.75, y, y + .023, .012, .038);
+      strip([.235,.249,.261,3], -1, s*.49, s*.75, y+.009, y+.032, .004, .039);
     }
     // Headlamp housings and daytime running lights wrap onto the hood.
     const headlamp = (u: number, v: number, lift: number): Point => {
@@ -80,14 +83,15 @@ export function addFascias(
       for (const x of [0.49, 0.706]) {
         const z = -length + bend * (x / rearWidth) ** 4 - 0.05;
         body.ring(carbon, s * x, 0.226, z, 0.105, 0.104, 0.052);
-        body.ring(glass, s * x, 0.226, z, 0, 0.105);
+        body.ring([.253,.235,.239,3], s*x,.226,z-.004,.098,.105,.004);
+        body.ring(lens, s * x, 0.226, z, 0, 0.105);
         body.ring([0.42, 0.015, 0.022, 4], s * x, 0.226, z - 0.005, 0.035, 0.095, 0.003);
         body.ring(tail, s * x, 0.226, z - 0.011, 0.073, 0.087, 0.005);
         body.ring(tail, s * x, 0.226, z - 0.01, 0.044, 0.059, -0.004);
         body.ring(reverse, s * x, 0.226, z - 0.008, 0, 0.031);
       }
     } else if (apex) {
-      strip(glass, -1, s * 0.406, s * 0.829, 0.177, 0.21, 0.108, 0.031);
+      strip(lens, -1, s * 0.406, s * 0.829, 0.177, 0.21, 0.108, 0.031);
       strip(tail, -1, s * 0.389, s * 0.802, 0.253, 0.273, 0.026, 0.04);
       for (let i = 0; i < 7; i++) {
         const x = 0.487 + i * 0.04;
@@ -96,7 +100,7 @@ export function addFascias(
       }
       strip(reverse, -1, s * 0.38, s * 0.462, 0.211, 0.211, 0.023, 0.045);
     } else {
-      strip(glass, -1, s * 0.135, s * 0.835, 0.139, 0.2, 0.133, 0.018);
+      strip(lens, -1, s * 0.135, s * 0.835, 0.139, 0.2, 0.133, 0.018);
       for (let i = 0; i < 3; i++) {
         const x = 0.218 + i * 0.183;
         const y = 0.194 + i * 0.016;
@@ -120,6 +124,9 @@ export function addFascias(
       body.fin(carbon, s * x, 0.026, [[-0.349, -length - 0.122], [-0.16, -length - 0.043], [-0.306, -length + 0.369]]);
     }
     strip(carbon, -1, s * 0.28, s * 0.365, -0.037, 0.084, 0.036, 0.019);
+    // Painted shoulders sweep down into a second, recessed reflector.
+    strip(carbon, -1, s*.565, s*.743, -.202, -.19, .041, .038);
+    strip(lens, -1, s*.578, s*.733, -.196, -.184, .028, .043);
     // Panel shut lines along the hood and rear deck.
     for (const face of [-1, 1]) {
       body.patch(carbon, 1, 22, (u, v) => {
@@ -179,6 +186,13 @@ export function addWing(body: Coachwork, car: CarSpec, paint: Finish): void {
     if (retro) {
       body.fin(foil, s * 0.835, 0.097, [[0.231, z - 0.027], [h + 0.119, z - 0.139], [h + 0.066, z + 0.273], [0.361, z + 0.633]]);
     } else {
+      // Foot plates, exposed stays and a folded trailing cap keep the wing
+      // attached to the deck in the low chase view.
+      body.fin(carbon, s*.393, .081, [[.472,z+.086],[.511,z+.086],[.528,z+.346],[.469,z+.346]]);
+      body.fin([.217,.224,.246,3], s*.393, .019, [
+        [.528,z+.116],[h-.017,z+.026],[h-.014,z+.053],[.528,z+.15],
+      ]);
+      body.ring(alloy,s*.393,h-.01,z-.196,.004,.012,.006);
       body.fin(foil, s * 0.393, 0.046, [[0.417, z + 0.316], [h + 0.053, z + 0.116], [h + 0.042, z + 0.013], [0.456, z + 0.155]]);
       body.fin(foil, s * w, 0.027, [[h - 0.091, z - 0.131], [h + 0.15, z - 0.181], [h + 0.128, z + 0.221], [h + 0.035, z + 0.251]]);
     }

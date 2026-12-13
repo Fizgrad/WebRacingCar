@@ -29,22 +29,28 @@ uniform float brake, reversing;
 varying vec3 vNormal, vWorld, vLocal;
 varying vec4 vSurface;
 
-// Sky, the tree line and the darker road below it form a continuous
-// environment on curved panels. Moving highlights use the sky's wind.
+// A darker, broken line of trees between the road and the bright sky.
+// Near silhouettes shift with the body, distant clouds follow the sky's wind.
 vec3 reflection(vec3 r) {
-  float tree = .014 * sin(r.x * 46. + r.z * 33.) + .009 * sin(r.z * 97. + r.x * 114.);
-  float ridge = r.y - .104 - .038 * sin(r.x * 17. - r.z * 7.) - tree;
-  vec3 land = mix(vec3(.105,.112,.131), vec3(.323,.284,.186), smoothstep(-.44,-.21,r.y));
-  land *= .56 + .47 * smoothstep(-.134,-.051,ridge);
-  vec3 env = mix(land, zenith(r), smoothstep(-.037,.044,ridge));
+  vec2 q = r.xz * .19 + .0041*vWorld.xz;
+  float terrain = .5, foliage = .5;
   #ifdef MOVING_CLOUDS
-    float cover = smoothstep(.42,.66,cloudBank(cloudUV(r)));
-    env = mix(env,haze + .115*sunColor,.86 * cover * smoothstep(.085,.23,r.y));
-  #else
-    env += skyColor * .26 * smoothstep(.045,.23,ridge) * (1.-smoothstep(.25,.36,ridge));
+    vec4 trees = texture2D(noiseMap,q);
+    terrain = trees.b;
+    foliage = trees.g;
+  #endif
+  float ridge = r.y - .109 - .091*(terrain-.5) - .072*(foliage-.5);
+  float lit = .34+.66*daylightStrength();
+  vec3 verge = mix(vec3(.126,.145,.155), vec3(.324,.278,.198), smoothstep(-.53,-.16,r.y));
+  vec3 land = mix(verge,vec3(.049,.069,.076),smoothstep(-.163,-.087,ridge));
+  land *= lit + .167*foliage;
+  vec3 env = mix(land, zenith(r), smoothstep(-.015,.02,ridge));
+  #ifdef MOVING_CLOUDS
+    float cover = smoothstep(.451,.646,cloudBank(cloudUV(r)));
+    env = mix(env,haze + .135*sunColor,.82 * cover * smoothstep(.093,.205,r.y));
   #endif
   float light = max(0.,dot(sunDir,r));
-  return env + sunColor * (.33 * pow(light, 15.) + 1.44 * pow(light, 244.));
+  return env + sunColor * (.43 * pow(light, 12.) + 1.31 * pow(light, 219.));
 }
 
 void main() {
@@ -70,53 +76,99 @@ void main() {
       // Satin reflections and a subtle alternating weave on the aerofoil.
       vec2 uv = vec2(vLocal.x,vLocal.z+vLocal.y);
       float weave = sin((uv.x+uv.y)*386.) * sin((uv.x-uv.y)*231.);
-      c += .138*env + vec3(.021+.013*weave);
+      c += .155*env + vec3(.024+.011*weave);
     }
   } else if (finish < 1.5) {
-    // Two broad lobes on the base colour and a narrow clear coat.
-    float occlusion = mix(.36,1.,smoothstep(-.329,.241,vLocal.y));
-    float waist = 1.-smoothstep(.031,.148,abs(vLocal.y-.164));
-    float edge = pow(1.-abs(n.y),6.);
-    float coat = .217 + .55*grazing + .081*edge;
-    vec3 lacquer = pow(base,vec3(1.21)) * (illumination * 1.29 + .022);
-    lacquer *= 1. - .13*waist*edge;
-    c = (lacquer + coat*env) * occlusion;
-    c += base*sunColor*.29*pow(spec,5.) + sunColor * (.37 * pow(spec, 51.) + .89 * pow(spec, 351.));
+    // A coloured, fine-grained base coat under a clear specular layer.
+    // Curved panels reflect light primarily at grazing angles. Overspray
+    // and the metal flakes are locked to the shell rather than the road.
+    float side = abs(vLocal.x);
+    float occlusion = mix(.31,1.,smoothstep(-.331,.28,vLocal.y));
+    float waist = 1.-smoothstep(.017,.15,abs(vLocal.y-.188));
+    float edge = pow(1.-abs(n.y),5.);
+    float coat = .156 + .655*grazing + .108*edge;
+    float facing = clamp(dot(n,view),.0,1.);
+    vec3 pigment = pow(base,vec3(1.34));
+    float grain = 0.;
+    #ifdef MOVING_CLOUDS
+      vec2 uv = vLocal.xy + vLocal.z * vec2(.79,.47);
+      grain = texture2D(noiseMap,uv*.968).r-.5;
+    #endif
+    vec3 lacquer = pigment * (illumination * 1.10 + .047);
+    lacquer *= (.973 + .19*facing - .173*waist*edge);
+    lacquer += base * (.183+.49*grain) * pow(spec,5.);
+    c = (lacquer * (1.-.38*coat) + coat*env) * occlusion;
+    c += sunColor * (.28 * pow(spec, 34.) + 1.11 * pow(spec, 323.));
+    // The curved top of the bumper and lip under the lamps catch the
+    // horizon. Under the engine lid the same lacquer falls into shade.
+    float deck = smoothstep(1.49,1.93,-vLocal.z)*(1.-smoothstep(.495,.616,vLocal.y));
+    float shade = (1.-smoothstep(.484,.805,side)) * smoothstep(.18,.89,n.y);
+    c *= 1.-.27*shade*deck;
+    float bumper = smoothstep(1.63,2.07,-vLocal.z);
+    float line = abs(vLocal.y - .118 - .04*side*side);
+    c += bumper * smoothstep(.218,.617,side) * exp(-line*47.) * skyColor*.146;
+    c *= 1.-.29*bumper*(1.-smoothstep(.0,.082,abs(vLocal.y-.182)));
     // Light trapped between the body, fins and the inset number plate.
     float rear = smoothstep(1.84,2.12,-vLocal.z);
-    float side = abs(vLocal.x);
     float plate = length(max(abs(vLocal.xy)-vec2(.267,.089),vec2(.0)));
     float pocket = 1.-smoothstep(.0,.034,plate);
     c *= 1.-rear*(.48*pocket+.27*(1.-smoothstep(.087,.133,vLocal.y))*(1.-smoothstep(.38,.66,side)));
     float led = (1.-smoothstep(.023,.099,abs(vLocal.y-.233))) * smoothstep(.16,.51,side);
     c += rear * led * (.078+.35*brake) * vec3(1.,.032,.008);
   } else if (finish < 2.5) {
-    c = base * .61 + env * (.398 + .51 * grazing);
-    if (vLocal.y > .319) {
-      float edge = smoothstep(.573,.844,abs(vLocal.x));
-      c *= 1.-.195*edge;
-      c += vec3(.024,.039,.052)*height;
+    // Dark cabin behind coated glass. A ceramic frit at the edge, headrests
+    // and fine heater traces read through the reflection at shallow angles.
+    float pane = smoothstep(.284,.414,vLocal.y);
+    float edge = smoothstep(.466,.699,abs(vLocal.x));
+    float window = smoothstep(.314,.49,vLocal.y) * (1.-smoothstep(.714,.871,abs(vLocal.x)));
+    float headrest = length(vec2((abs(vLocal.x)-.329)*6.4,(vLocal.y-.514)*5.4));
+    float shade = 1. - .73 * (1.-smoothstep(.81,1.12,headrest))*window;
+    vec3 interior = mix(vec3(.035,.047,.061), vec3(.119,.157,.174), height) * shade;
+    float transmission = pane * (1.-.63*edge) * (1.-grazing);
+    c = mix(base*.57,interior,transmission) + env*(.215+.61*grazing);
+    c *= 1.-.31*edge*pane;
+    if (vLocal.z < -.57 && vLocal.y > .474) {
+      float heater = 1.-smoothstep(.04,.25,abs(sin(vLocal.z*38. + .91*vLocal.x*vLocal.x)));
+      c += vec3(.076,.051,.024)*heater*(1.-edge);
     }
-    c += .25 * pow(spec, 190.);
+    c += .281 * pow(spec, 190.);
   } else if (finish < 3.5) {
-    c = base * (.29 * illumination + 1.6 * env);
+    vec3 metal = mix(env,skyColor,.132) * 1.62 + illumination * .31;
+    c = base * metal;
+    // Bluing on the steel lip, darkening inside the heat shield.
+    if (vLocal.z < -2.08 && vLocal.y < -.10) {
+      c *= mix(vec3(.76,.83,.93),vec3(1.,.914,.79),smoothstep(-2.34,-2.26,vLocal.z));
+    }
     c += .57 * pow(spec, 81.);
   } else if (finish < 4.5) {
     float flutes = .059*cos(294.*vLocal.x) + .039*sin(307.*vLocal.y);
-    float core = .54 + .52*smoothstep(.29,.89,base.r);
-    float led = core * (.83 + .19*cos(138.*vLocal.y) + flutes + .494*brake);
-    c = base * led + env*.14 + led*led*vec3(.117,.106,.059) + vec3(.217,.201,.036)*brake;
+    float core = .46 + .53*smoothstep(.25,.91,base.r);
+    float led = core * (.81 + .156*cos(138.*vLocal.y) + flutes + .593*brake);
+    c = base*led + env*.152 + led*led*vec3(.291,.087,.048) + vec3(.25,.163,.041)*brake;
   } else if (finish < 5.5) {
     c = base + env*.052;
   } else if (finish < 6.5) {
     c = mix(c+env*.18, vec3(1.,.97,.88), reversing);
+  } else if (finish < 7.5) {
+    float lamp = .37 + .18*smoothstep(-.08,.07,vLocal.y);
+    c = base * (.79*illumination + lamp) + env*.095;
+  } else if (finish < 8.5) {
+    // Staggered perforations in the engine screen. Fade the holes out
+    // before their spacing falls below a pixel to avoid a moving moire.
+    vec2 grid = vLocal.xy * vec2(37.,45.);
+    grid.x += mod(floor(grid.y),2.)*.5;
+    vec2 hole = fract(grid)-.5;
+    float fade = 1.-smoothstep(8.,15.,length(cameraPosition-vWorld));
+    float web = mix(.4,smoothstep(.309,.45,length(hole)),fade);
+    c = vec3(.014,.018,.024) + web * (base + env*.095) * (.83+.43*hole.y);
   } else {
-    float lamp = .27 + .13*smoothstep(-.08,.07,vLocal.y);
-    c = base * (.74*illumination + lamp) + env*.085;
+    float ribs = .068*cos(vLocal.x*183.) + .046*cos(vLocal.y*269.);
+    float band = exp(-abs(vLocal.y-.267)*26.);
+    float glow = vLocal.y > .1 ? .24 + .49*brake : .0;
+    c = base * (.532 + ribs + .36*band + glow) + env*.226 + .12*grazing;
+    c += vec3(.34,.013,.009)*band*glow;
   }
-  // Round over the brightest glints before they clip to paper white.
-  vec3 highlights = max(c - .805, vec3(0.));
-  gl_FragColor = vec4(min(vec3(.805),c) + highlights/(1.+5.17*highlights),1.);
+  gl_FragColor = vec4(softHighlights(c),1.);
 }
 `;
 

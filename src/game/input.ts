@@ -64,6 +64,8 @@ function getLegacyOrientationAngle(): number {
 
 export class Input implements MobileBindings {
   private keys = new Set<string>();
+  private padBlocked = false;
+  private padResetHeld = false;
   state: InputState = {
     throttle: 0,
     brake: 0,
@@ -71,8 +73,6 @@ export class Input implements MobileBindings {
     handbrake: false,
     reset: false,
   };
-
-  private steerSmoothed = 0;
 
   // Touch button hold states.
   private touchThrottle = 0;
@@ -108,7 +108,6 @@ export class Input implements MobileBindings {
   private clear = () => {
     this.keys.clear();
     this.releaseTouchControls();
-    this.steerSmoothed = 0;
     this.state.steer = 0;
   };
 
@@ -215,34 +214,54 @@ export class Input implements MobileBindings {
 
   // ── per-frame update ────────────────────────────────────────────────────
 
-  update(dt: number) {
+  /** Some embedded browsers deny Gamepad access. Leave keyboard, touch
+   * and tilt unaffected there, and don't keep throwing on every frame. */
+  private controller(): Gamepad | undefined {
+    if (this.padBlocked || !navigator.getGamepads || !document.hasFocus()) return;
+    try {
+      for (const pad of navigator.getGamepads()) {
+        if (pad?.connected && pad.mapping === "standard") return pad;
+      }
+    } catch {
+      this.padBlocked = true;
+    }
+  }
+
+  update() {
+    const pad = this.controller();
+    const trigger = (index: number) => Math.max(0, ((pad?.buttons[index]?.value ?? 0) - .035) / .965);
+    const stick = pad?.axes[0] ?? 0;
+    const steering = Math.sign(stick) * Math.max(0, (Math.abs(stick) - .102) / .898);
     const up = this.keys.has("KeyW") || this.keys.has("ArrowUp");
     const down = this.keys.has("KeyS") || this.keys.has("ArrowDown");
     const left = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
     const right = this.keys.has("KeyD") || this.keys.has("ArrowRight");
 
     // Throttle/brake: whichever source is pressing harder wins.
-    this.state.throttle = Math.max(up ? 1 : 0, this.touchThrottle);
-    this.state.brake = Math.max(down ? 1 : 0, this.touchBrake);
+    this.state.throttle = Math.max(up ? 1 : 0, this.touchThrottle, trigger(7));
+    this.state.brake = Math.max(down ? 1 : 0, this.touchBrake, trigger(6));
 
-    // Steering target: keyboard, then touch buttons, then optional tilt.
+    // Explicit direction buttons override analog steering.
     let target: number;
     if (left || right) {
       target = (left ? -1 : 0) + (right ? 1 : 0);
     } else if (this.touchSteerLeft || this.touchSteerRight) {
       target = -this.touchSteerLeft + this.touchSteerRight;
+    } else if (steering !== 0) {
+      target = steering;
     } else if (this.tiltActive) {
       target = this.tiltSteer;
     } else {
       target = 0;
     }
 
-    // Smooth steering toward target; faster return-to-center.
-    const rate = target === 0 ? 6 : 4;
-    this.steerSmoothed += (target - this.steerSmoothed) * Math.min(1, rate * dt);
-    this.state.steer = this.steerSmoothed;
+    // Vehicle response is integrated on physics ticks, independent of the display rate.
+    this.state.steer = target;
 
-    this.state.handbrake = this.keys.has("Space") || this.touchHandbrake > 0;
+    this.state.handbrake = this.keys.has("Space") || this.touchHandbrake > 0 || !!pad?.buttons[0]?.pressed;
+    const reset = !!pad?.buttons[3]?.pressed;
+    if (reset && !this.padResetHeld) this.triggerReset();
+    this.padResetHeld = reset;
   }
 
   consumeReset(): boolean {

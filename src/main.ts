@@ -534,7 +534,7 @@ ctx.engine.runRenderLoop(() => {
   const elapsedSeconds = now / 1000;
   last = now;
 
-  input.update(dt);
+  input.update();
   frameCounter += 1;
 
   if (mode === "drive" && vehicle && (track || endless)) {
@@ -614,14 +614,16 @@ ctx.engine.runRenderLoop(() => {
       nextIntrusionAt = driveElapsed + 22 + ((intrusionIndex * 11) % 13);
     }
 
-    followCam.update(dt, vehicle.root.position, tmpQ);
+    const speed = vehicle.speedKmh() / 3.6;
+    followCam.update(dt, vehicle.root.position, tmpQ, vehicle.body.linvel());
     ctx.landscape.aim(pos.x, pos.z, yaw);
-    minimap.draw(pos.x, pos.z, yaw, vehicle.speedKmh() / 3.6, dt);
+    minimap.draw(pos.x, pos.z, yaw, speed, dt);
     raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
-    tireEffects.update({ x: pos.x, z: pos.z }, yaw, vehicle.tireSlip, vehicle.speedKmh() / 3.6, dt, selectedCar);
+    tireEffects.update(pos, yaw, vehicle.tireSlip, speed, dt, selectedCar, vehicle.meadowWheels);
+    const onGrass = vehicle.meadowWheels !== 0;
 
-    engineAudio.update(vehicle.driveLoad(), vehicle.speedKmh() / 3.6, dt);
-    tireScreech.update(vehicle.tireSlip, vehicle.speedKmh() / 3.6);
+    engineAudio.update(vehicle.driveLoad(), speed, vehicle.rpm, selectedCar.cylinders);
+    tireScreech.update(vehicle.tireSlip * (onGrass ? .26 : 1), speed);
 
     if (dreamCaption && driveElapsed > captionUntil) {
       dreamCaption.classList.remove("visible");
@@ -643,6 +645,8 @@ ctx.engine.runRenderLoop(() => {
     memoryMood = mode === "menu" ? 2 : 0;
   }
 
+  if (vehicle) ctx.daylight.chaseTarget.copyFrom(vehicle.root.position);
+  else ctx.daylight.chaseTarget.set(0, 0, 0);
   const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
   ctx.daylight.update(memoryMood, elapsedSeconds);
   dreamSky.update(elapsedSeconds, ambienceFocus, memoryMood);
@@ -651,7 +655,10 @@ ctx.engine.runRenderLoop(() => {
   ctx.scene.render();
 
   if (mode === "drive" && vehicle) {
-    updateHud(vehicle.speedKmh(), journeyDistance, raceTimer?.snapshot(), !isTouchDevice && driveElapsed < 8);
+    updateHud(
+      vehicle.speedKmh(), vehicle.gear, vehicle.rpm / selectedCar.redline,
+      journeyDistance, raceTimer?.snapshot(), !isTouchDevice && driveElapsed < 8,
+    );
   }
 });
 

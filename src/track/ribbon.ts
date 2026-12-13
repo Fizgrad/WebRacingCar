@@ -36,12 +36,12 @@ export function buildRibbon(
   mesh.parent = parent;
   let nextPatch = 4;
   // Open tracks spawn two metres BEFORE the timed centreline. Cover the
-  // existing flat ground collider with a visual apron under the starting grid.
+  // start grid with asphalt for both the tyres and the visual apron.
   if (!closed && !span) {
     const t = tangentAt(points, 0);
     for (const sign of [1, -1]) {
       const w = (half + 1.12) * sign;
-      positions.push(points[0].x + t.z * w - t.x * 16, 0.008, points[0].z - t.x * w - t.z * 16);
+      positions.push(points[0].x + t.z * w - t.x * 16, 0.06, points[0].z - t.x * w - t.z * 16);
       uvs.push(w, -16);
     }
     indices.push(0, 2, 1, 1, 2, 3);
@@ -61,13 +61,15 @@ export function buildRibbon(
       for (const sign of [1, -1]) {
         const tuft = ctx.grass.createInstance("verge.grass");
         tuft.parent = mesh;
-        const w = sign * (half + 0.58 + 0.12 * Math.cos(s));
+        const patch = .5 + .5 * Math.sin(s * .17 + sign * 2.37);
+        const w = sign * (half + .474 + .217 * patch);
         tuft.position.set(p.x + nx * w, 0.021, p.z + nz * w);
         tuft.rotation.y = Math.atan2(t.x, t.z) + (sign < 0 ? Math.PI : 0);
-        tuft.scaling.set((half > 5 ? 0.49 : 0.92) + 0.076 * Math.sin(s), 1.02 + 0.32 * Math.cos(s * sign + 1), 0.97);
+        const extent = half > 5 ? .46 : .84;
+        tuft.scaling.set(extent * (.66 + .83 * patch), .63 + .58 * patch, .91 + .186 * Math.sin(s * sign));
         tuft.freezeWorldMatrix();
       }
-      nextPatch += 9;
+      nextPatch += 8.87 + 1.51 * Math.sin(s * .41);
     }
     for (const sign of [1, -1]) {
       const w = (half + 1.12) * sign;
@@ -81,6 +83,14 @@ export function buildRibbon(
       const next = (i + 1) % n * 2;
       roadIdx.push(i * 2, next, i * 2 + 1, i * 2 + 1, next, next + 1);
     }
+  }
+  if (!closed && !span) {
+    const t = tangentAt(points, 0);
+    const k = roadPos.length / 3;
+    for (const sign of [1, -1]) {
+      roadPos.push(points[0].x + t.z * half * sign - t.x * 16, .06, points[0].z - t.x * half * sign - t.z * 16);
+    }
+    roadIdx.push(k, 0, k + 1, k + 1, 0, 1);
   }
   const data = new VertexData();
   data.positions = positions;

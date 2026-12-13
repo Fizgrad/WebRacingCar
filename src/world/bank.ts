@@ -7,6 +7,7 @@ import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
  * Local radius 24 m; callers keep this clear of turns and the start. */
 export function woodedBank(scene: Scene, material: ShaderMaterial) {
   const g = new SceneryMesh();
+  const far = new SceneryMesh();
   let seed = 9177;
   const rnd = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -27,7 +28,7 @@ export function woodedBank(scene: Scene, material: ShaderMaterial) {
       const a = vertex(i, j), b = vertex(i + 1, j);
       const c = vertex(i + 1, j + 1), d = vertex(i, j + 1);
       const tint: Tint = [0.344, 0.397, 0.248];
-      g.quad(tint, a, b, c, d, 0.75 + 0.34 * noise2(a[0] / 2, a[2] / 2));
+      for (const mesh of [g, far]) mesh.quad(tint, a, b, c, d, .75 + .34 * noise2(a[0] / 2, a[2] / 2));
     }
   }
   for (let i = 0; i < 103; i++) {
@@ -36,6 +37,12 @@ export function woodedBank(scene: Scene, material: ShaderMaterial) {
     const y = height(x, z) - 0.51, h = 2.1 + 5.24 * rnd();
     const tone = rnd();
     const tint: Tint = [0.123 + 0.1 * tone, 0.204 + 0.115 * tone, 0.178 + 0.068 * tone];
+    // The same crown heights and placement, reduced to two crossed
+    // silhouettes once a whole tree is only a few pixels wide.
+    const w = h * .274;
+    const peak: Vertex = [x,y+h,z];
+    far.triangle(tint, [x-w,y,z], [x+w,y,z], peak, .62, 1.49);
+    far.triangle(tint, [x,y,z-w], [x,y,z+w], peak, .67, 1.49);
     for (let k = 0; k < 5; k++) {
       const f = k / 5;
       const width = (0.189 + 0.115 * rnd()) * (1 - 0.81 * f) * h;
@@ -51,6 +58,9 @@ export function woodedBank(scene: Scene, material: ShaderMaterial) {
     }
   }
   const mesh = g.mesh(scene, "copse.proto", material);
-  mesh.isVisible = false;
+  const small = far.mesh(scene, "copse.proto.far", material);
+  small.parent = mesh;
+  small.isVisible = mesh.isVisible = false;
+  mesh.addLODLevel(227, small);
   return mesh;
 }

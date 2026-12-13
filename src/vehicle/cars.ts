@@ -9,7 +9,7 @@ export interface CarSpec {
   id: "apex-rs" | "retro-wedge" | "v10-strada";
   label: string;
   description: string;
-  /** Quoted engine output for the selector only, in metric horsepower. */
+  /** Peak engine output in metric horsepower. */
   powerPS: number;
 
   // ── geometry ──
@@ -37,7 +37,11 @@ export interface CarSpec {
 
   // ── powertrain & controls ──
   maxSteer: number;        // radians
-  engineForce: number;     // N peak axle force
+  /** Road speed at each upshift, in km/h; last entry is the top gear redline. */
+  gears: readonly number[];
+  redline: number;         // RPM
+  cylinders: number;
+  drag: number;            // aerodynamic resistance in N / (m/s)²
   brakeForce: number;
   handbrakeForce: number;
   rollingResistance: number;
@@ -48,7 +52,7 @@ export interface CarSpec {
   tireLatMaxMuRear: number;
   tireLongMaxMuRear: number;
   handbrakeRearGrip: number;       // 0–1 multiplier on rear lateral grip
-  powerOverRearScale: number;
+  powerOverRearScale: number;     // remaining cornering grip under full power
 
   // ── body damping (rapier rigid body) ──
   linearDamping: number;
@@ -78,21 +82,24 @@ export const APEX_RS: CarSpec = {
 
   // 525 PS, 470 Nm. Strong brakes (PCCB ceramic).
   maxSteer: 0.58,
-  engineForce: 28000,
-  brakeForce: 36000,
+  gears: [78, 121, 166, 213, 264, 318],
+  redline: 8400,
+  cylinders: 6,
+  drag: 0.5,
+  brakeForce: 19700,
   handbrakeForce: 18000,
   rollingResistance: 0.011,
 
   // Massive downforce → high lateral grip everywhere; nose is the sharper
   // end thanks to DRS-tuned splitter + canards.
-  tireLatStiffness: 62,
+  tireLatStiffness: 24,
   tireLatMaxMuFront: 1.72,
   tireLatMaxMuRear: 1.62,
   tireLongMaxMuRear: 1.70,
   handbrakeRearGrip: 0.20,
   powerOverRearScale: 0.92,
 
-  linearDamping: 0.09,
+  linearDamping: 0.006,
   angularDamping: 0.78,        // less yaw damping → more agile
 
   // Bright green track-special color.
@@ -119,20 +126,23 @@ export const RETRO_WEDGE: CarSpec = {
 
   // 478 PS in 1100 kg → strong power-to-weight. Raw and quick.
   maxSteer: 0.52,
-  engineForce: 26000,
-  brakeForce: 24000,
+  gears: [85, 134, 187, 246, 312],
+  redline: 7400,
+  cylinders: 8,
+  drag: 0.48,
+  brakeForce: 13400,
   handbrakeForce: 14000,
   rollingResistance: 0.008,
 
   // The retro wedge is twitchy — sharper turn-in, less rear grip.
-  tireLatStiffness: 44,
-  tireLatMaxMuFront: 1.20,    // more nose bite
-  tireLatMaxMuRear: 0.98,     // tail lets go earlier
-  tireLongMaxMuRear: 1.42,
+  tireLatStiffness: 18,
+  tireLatMaxMuFront: 1.42,    // more nose bite
+  tireLatMaxMuRear: 1.30,     // tail lets go earlier
+  tireLongMaxMuRear: 1.56,
   handbrakeRearGrip: 0.16,
   powerOverRearScale: 0.78,    // dramatic but not instant
 
-  linearDamping: 0.07,
+  linearDamping: 0.006,
   angularDamping: 0.40,        // less yaw damping → snappier
 
   bodyColor: new Color3(0.92, 0.13, 0.07), // Rosso Corsa
@@ -159,21 +169,24 @@ export const V10_STRADA: CarSpec = {
   // 640 PS / 1340 kg — the strongest power-to-weight of the lineup.
   // Steering is the sharpest of the three, with the strongest brakes.
   maxSteer: 0.60,
-  engineForce: 30000,
-  brakeForce: 38000,
+  gears: [82, 126, 167, 204, 246, 292, 354],
+  redline: 8650,
+  cylinders: 10,
+  drag: 0.44,
+  brakeForce: 18800,
   handbrakeForce: 18000,
   rollingResistance: 0.011,
 
   // Front-biased aero: nose really bites, tail is willing to step out under
   // throttle. Front mu is the highest; rear stays lively.
-  tireLatStiffness: 64,
+  tireLatStiffness: 25,
   tireLatMaxMuFront: 1.78,
-  tireLatMaxMuRear: 1.58,
-  tireLongMaxMuRear: 1.65,
+  tireLatMaxMuRear: 1.68,
+  tireLongMaxMuRear: 1.84,
   handbrakeRearGrip: 0.18,
   powerOverRearScale: 0.88,
 
-  linearDamping: 0.09,
+  linearDamping: 0.006,
   angularDamping: 0.72,        // even less yaw damping → very agile
 
   bodyColor: new Color3(0.96, 0.43, 0.07), // Arancio Borealis

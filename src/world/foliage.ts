@@ -85,7 +85,7 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
     const tone = rng() * 0.63 + 0.37 * f;
     const leaf: Tint = [0.141 + 0.203 * tone, 0.226 + 0.232 * tone, 0.113 + 0.103 * tone];
     const edge = (t: number, h: number): Vertex => {
-      const d = r * (1 + 0.103 * Math.cos(4 * t + a)) * Math.sqrt(1 - h * h);
+      const d = r * (1 + 0.184 * Math.cos(4 * t + a)) * Math.sqrt(1 - h * h);
       return [x + d * Math.cos(t), y + 0.89 * r * h + 0.12 * r * Math.sin(3 * t), z + d * Math.sin(t)];
     };
     for (const g of [near, far]) {
@@ -108,10 +108,14 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
             const bough = t + rng() * 0.72;
             const h = rng() * 1.42 - 0.59;
             const tip = edge(bough, h);
-            tip[0] += 0.22 * r * Math.cos(bough);
-            tip[2] += 0.22 * r * Math.sin(bough);
-            tip[1] += 0.10 * r;
-            g.triangle(leaf, edge(bough - 0.204, h - 0.16), edge(bough + 0.186, h - 0.135), tip, 0.68, 1.16 + 0.45 * rng());
+            const reach = r * (.257 + .118 * Math.cos(bough * 3.0 + h * 13));
+            tip[0] += reach * Math.cos(bough);
+            tip[2] += reach * Math.sin(bough);
+            tip[1] += (.112 + .169 * Math.sin(4*bough)) * r;
+            const end = edge(bough + .186, h - .135);
+            g.triangle(leaf, edge(bough - .204, h - .16), end, tip, .68, 1.16 + .45 * rng());
+            const fork: Vertex = [tip[0]+r*.14*Math.sin(bough), tip[1]+r*.085, tip[2]-r*.14*Math.cos(bough)];
+            g.triangle(leaf, end, edge(bough+.103,h+.145), fork, .84, 1.31);
           }
         }
       }
@@ -143,12 +147,13 @@ export function grassPatch(scene: Scene, mat: ShaderMaterial) {
     const z = 10.8 * (rng() - 0.5);
     const sway = 0.065 * Math.sin(z * 1.5 + x);
     const color = colors[Math.floor(rng() * colors.length)];
-    const h = (0.11 + 0.34 * rng()) * Math.min(1.21, 0.57 + x);
+    const cluster = .812 + .175*Math.cos(2.18*z+x) + .18*Math.cos(3.18*x-z);
+    const h = (.114 + .318*rng()) * Math.min(1.19,.64+x) * cluster;
     const stalks = 6;
     for (let j = 0; j < stalks; j++) {
       const px = x + rng() * 0.38, pz = z + rng() * 0.46;
       const a = rng() * Math.PI;
-      const w = Math.min(0.036, 0.011 + 0.007 * x + rng() * 0.009);
+      const w = Math.min(0.026, 0.008 + 0.004 * x + rng() * 0.007);
       const dx = w * Math.cos(a), dz = w * Math.sin(a);
       const tip: Vertex = [px + sway + 0.23 * (rng() - 0.35), h * (0.53 + 0.81 * rng()), pz + 0.26 * (rng() - 0.5)];
       g.triangle(color, [px - dx, -0.032, pz - dz], [px + dx, -0.032, pz + dz], tip, 0.43, 1.39);

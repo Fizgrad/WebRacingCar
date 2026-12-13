@@ -10,10 +10,9 @@ import type { PhysicsWorld } from "../physics/world";
 import type { InputState } from "../game/input";
 import { createCarModel } from "./model";
 import type { CarSpec } from "./cars";
-import {
-  resolveLongitudinalCommands,
-  steeringAngleForInput,
-} from "./controlLogic";
+import { DriverControls, resolveLongitudinalCommands } from "./controlLogic";
+import { Powertrain } from "./powertrain";
+import { TyrePatch } from "./tyres";
 
 /**
  * Generic vehicle: chassis rigid body + 4 raycast wheels with a Pacejka-lite
@@ -28,7 +27,6 @@ interface WheelConfig {
   localPos: Vector3;
   steers: boolean;
   drives: boolean;
-  brakes: boolean;
   radius: number;
 }
 
@@ -37,7 +35,6 @@ interface Wheel {
   mesh: Mesh;
   grounded: boolean;
   compression: number;
-  lastSuspensionForce: number;
   lastSpringLen: number;
   lastSteerAngle: number;
   spinAngle: number;
@@ -49,8 +46,12 @@ export interface Vehicle {
   speedKmh(): number;
   /** Current forward/reverse engine command, used by procedural audio. */
   driveLoad(): number;
-  /** Average lateral tyre slip 0–1 across all 4 wheels (for audio cues). */
+  readonly gear: number;
+  readonly rpm: number;
+  /** Tyre scrub 0–1 for smoke, tracks and sound. */
   tireSlip: number;
+  /** Bit mask in wheel order (front left, front right, rear left, rear right). */
+  meadowWheels: number;
   reset(position: Vector3, yaw: number): void;
   update(dt: number, input: InputState): void;
   syncRender(): void;
@@ -110,17 +111,17 @@ export function createVehicle(
   // ── wheels ──
   const w = spec.wheelLocalPos;
   const wheelConfigs: WheelConfig[] = [
-    { localPos: new Vector3(+w.frontX, w.y, +w.frontZ), steers: true,  drives: false, brakes: true, radius: spec.wheelRadiusFront },
-    { localPos: new Vector3(-w.frontX, w.y, +w.frontZ), steers: true,  drives: false, brakes: true, radius: spec.wheelRadiusFront },
-    { localPos: new Vector3(+w.rearX,  w.y, -w.rearZ),  steers: false, drives: true,  brakes: true, radius: spec.wheelRadiusRear },
-    { localPos: new Vector3(-w.rearX,  w.y, -w.rearZ),  steers: false, drives: true,  brakes: true, radius: spec.wheelRadiusRear },
+    { localPos: new Vector3(+w.frontX, w.y, +w.frontZ), steers: true,  drives: false, radius: spec.wheelRadiusFront },
+    { localPos: new Vector3(-w.frontX, w.y, +w.frontZ), steers: true,  drives: false, radius: spec.wheelRadiusFront },
+    { localPos: new Vector3(+w.rearX,  w.y, -w.rearZ),  steers: false, drives: true,  radius: spec.wheelRadiusRear },
+    { localPos: new Vector3(-w.rearX,  w.y, -w.rearZ),  steers: false, drives: true,  radius: spec.wheelRadiusRear },
   ];
 
   const wheels: Wheel[] = wheelConfigs.map((cfg, i) => {
     const mesh = model.wheels[i];
     return {
       cfg, mesh,
-      grounded: false, compression: 0, lastSuspensionForce: 0,
+      grounded: false, compression: 0,
       lastSpringLen: spec.suspensionRest, lastSteerAngle: 0, spinAngle: 0,
     };
   });
@@ -135,10 +136,13 @@ export function createVehicle(
   const tmpSpinQ = new Quaternion();
   const tmpWheelQ = new Quaternion();
 
-  // Smoothed throttle/brake so taps don't jolt the body.
-  let throttleSmoothed = 0;
-  let brakeSmoothed = 0;
-  let currentDriveLoad = 0;
+  const controls = new DriverControls();
+  const transmission = new Powertrain(spec);
+  const tyre = new TyrePatch(spec);
+  const tmpHeading = new Vector3();
+  const nominalLoad = spec.mass * 9.81 / 4;
+  const yawInertia = spec.mass * (half.x ** 2 + half.z ** 2) / 3;
+  const ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   function speedKmh(): number {
     const v = body.linvel();
@@ -152,10 +156,14 @@ export function createVehicle(
     body.resetForces(true);
     body.resetTorques(true);
     setYaw(body, yaw);
-    throttleSmoothed = 0;
-    brakeSmoothed = 0;
-    currentDriveLoad = 0;
-    for (const wheel of wheels) wheel.spinAngle = 0;
+    controls.reset();
+    transmission.reset();
+    v.tireSlip = v.meadowWheels = 0;
+    model.setLights(false, false);
+    for (const wheel of wheels) {
+      wheel.spinAngle = wheel.lastSteerAngle = 0;
+      wheel.lastSpringLen = spec.suspensionRest;
+    }
   }
 
   // ── per-frame force update ──
@@ -168,39 +176,27 @@ export function createVehicle(
     const t = body.translation();
     const r = body.rotation();
     tmpQ.set(r.x, r.y, r.z, r.w);
-    const forward = getBasisToRef(tmpQ, "z", new Vector3());
+    const forward = tmpHeading.set(2 * (r.x * r.z + r.w * r.y), 0, 1 - 2 * (r.x * r.x + r.y * r.y)).normalize();
     const linvel = body.linvel();
     const angvel = body.angvel();
     const speed = Math.hypot(linvel.x, linvel.z); // m/s, planar
     const signedForwardSpeed = linvel.x * forward.x + linvel.z * forward.z;
 
-    // ── input smoothing ──
-    // Throttle ramps in over ~150ms, brake over ~80ms. Releasing returns
-    // faster than pressing so the car feels responsive.
-    const thRate = input.throttle > throttleSmoothed ? 20 : 14;
-    throttleSmoothed += (input.throttle - throttleSmoothed) * Math.min(1, thRate * dt);
-    const brRate = input.brake > brakeSmoothed ? 22 : 22;
-    brakeSmoothed += (input.brake - brakeSmoothed) * Math.min(1, brRate * dt);
+    controls.step(dt, input, speed, signedForwardSpeed, spec);
     const longitudinal = resolveLongitudinalCommands(
-      throttleSmoothed,
-      brakeSmoothed,
-      signedForwardSpeed,
+      controls.throttle, controls.brake, signedForwardSpeed,
     );
-    model.setLights(input.handbrake || longitudinal.serviceBrake > .05, longitudinal.reverseDrive > .05);
-    currentDriveLoad = Math.max(longitudinal.forwardDrive, longitudinal.reverseDrive);
+    const drive = transmission.step(
+      dt, signedForwardSpeed, longitudinal.forwardDrive, longitudinal.reverseDrive,
+    );
+    model.setLights(input.handbrake || longitudinal.serviceBrake > .05, transmission.gear < 0);
 
-    // ── speed-sensitive steering ──
-    // At 0 km/h the driver gets full lock. At 200 km/h they get ~35% of it.
-    // This is the single biggest "feels driveable" change — without it the
-    // car snaps into a spin the instant you nudge the wheel above 80 km/h.
-    const speedKmH = speed * 3.6;
-    const steerScale = 1 / (1 + speedKmH / 110); // 1 @0, 0.5 @110, 0.35 @205
-    const steerAngle = steeringAngleForInput(input.steer, spec.maxSteer, steerScale);
-
-    const nominalLoad = (spec.mass * 9.81) / 4;
-
-    let slipSum = 0;
-    let slipCount = 0;
+    const coast = transmission.overrun * (1 - longitudinal.serviceBrake);
+    const axleForce = drive - Math.sign(signedForwardSpeed) * coast;
+    const steerAngle = controls.angle;
+    let grip = 0;
+    let scrub = 0;
+    v.meadowWheels = 0;
 
     for (let wheelIndex = 0; wheelIndex < wheels.length; wheelIndex++) {
       const wheel = wheels[wheelIndex];
@@ -208,10 +204,9 @@ export function createVehicle(
 
       // ── raycast suspension ──
       const attach = localToWorld(t, tmpQ, cfg.localPos, tmpV);
-      const ray = new rapier.Ray(
-        { x: attach.x, y: attach.y, z: attach.z },
-        { x: 0, y: -1, z: 0 },
-      );
+      ray.origin.x = attach.x;
+      ray.origin.y = attach.y;
+      ray.origin.z = attach.z;
       const hit = world.castRay(ray, RAY_LENGTH, true, undefined, undefined, undefined, body);
 
       let suspensionForce = 0;
@@ -220,12 +215,11 @@ export function createVehicle(
       let compressionRate = 0;
 
       if (hit) {
-        wheel.grounded = true;
         springLen = clamp(hit.timeOfImpact - cfg.radius, 0.02, spec.suspensionRest + spec.suspensionTravel);
         compression = clamp(spec.suspensionRest - springLen, 0, spec.suspensionTravel);
         wheel.compression = compression / spec.suspensionTravel;
 
-        pointVelocityToRef(body, attach, linvel, angvel, tmpWv);
+        pointVelocityToRef(t, attach, linvel, angvel, tmpWv);
         compressionRate = -tmpWv.y;
 
         const springForce = spec.suspensionStiffness * compression;
@@ -237,13 +231,12 @@ export function createVehicle(
 
         applyForceAt(body, { x: 0, y: suspensionForce, z: 0 }, attach);
       } else {
-        wheel.grounded = false;
         wheel.compression = 0;
       }
 
+      wheel.grounded = suspensionForce > 0;
       wheel.lastSpringLen = springLen;
       wheel.lastSteerAngle = steerAngle;
-      wheel.lastSuspensionForce = suspensionForce;
 
       const dbg = debug.wheels[wheelIndex];
       dbg.grounded = wheel.grounded;
@@ -254,111 +247,54 @@ export function createVehicle(
       dbg.suspensionForce = suspensionForce;
       dbg.attachY = attach.y;
 
-      if (!wheel.grounded) continue;
+      if (!wheel.grounded || !hit) continue;
+      const meadow = hit.collider.parent()?.userData === "meadow";
+      if (meadow) v.meadowWheels |= 1 << wheelIndex;
 
       // ── tire forces ──
-      const isRear = cfg.localPos.z < 0;
-      pointVelocityToRef(body, attach, linvel, angvel, tmpWv);
       const wheelForward = cfg.steers ? rotateAroundYToRef(forward, steerAngle, tmpFwd) : forward;
-      const wheelRight = rotateAroundYToRef(wheelForward, -Math.PI / 2, tmpRight);
+      const wheelRight = tmpRight.set(-wheelForward.z, 0, wheelForward.x);
       const vFwd = dot(tmpWv, wheelForward);
       const vLat = dot(tmpWv, wheelRight);
-      wheel.spinAngle = wrapAngle(wheel.spinAngle + (vFwd / cfg.radius) * dt);
+      wheel.spinAngle = wrapAngle(wheel.spinAngle + (vFwd / cfg.radius) * dt * (cfg.drives ? 1 - controls.slide : 1));
 
-      // ── dynamic load transfer ──
-      // Under throttle the rear axle squats and gains grip; under braking the
-      // front loads up. We bias the per-wheel load accordingly so an RWD car
-      // can actually put its power down at launch.
-      const throttleBias =
-        longitudinal.forwardDrive -
-        Math.max(longitudinal.reverseDrive, longitudinal.serviceBrake);
-      const transfer = clamp(throttleBias, -0.5, 0.6);
-      const loadScale = isRear ? (1 + 0.45 * transfer) : (1 - 0.45 * transfer);
-      const load = nominalLoad * Math.max(0.45, loadScale);
+      const measured = Math.min(suspensionForce / nominalLoad, 1.85);
+      const contact = Math.min(1, measured * 2);
+      const load = nominalLoad * contact * (.38 + .62 * measured);
+      grip += contact * .25;
+      tyre.solve(cfg.drives, load, vFwd, vLat, axleForce, longitudinal, controls.slide, meadow);
+      scrub = Math.max(scrub, tyre.scrub * (cfg.drives ? 1 : .45));
 
-      const muFront = spec.tireLatMaxMuFront;
-      const muRear = spec.tireLatMaxMuRear;
-      const hbScale = input.handbrake && isRear ? spec.handbrakeRearGrip : 1;
-      const lateralMu = (isRear ? muRear : muFront) * hbScale;
-
-      // ── lateral force: linear in slip ratio, smooth saturation ──
-      // slipDenom of 3 m/s avoids divide-by-zero and gives stable lateral
-      // force at parking speeds (no wobble when stationary).
-      const slipDenom = Math.max(3.0, Math.abs(vFwd));
-      const slip = -vLat / slipDenom;
-      const wheelSlipAbs = Math.abs(vLat) / slipDenom;
-      slipSum += wheelSlipAbs;
-      slipCount += 1;
-
-      const latLinear = spec.tireLatStiffness * load * slip;
-      const latMax = lateralMu * load;
-      // Soft clip: instead of a hard clamp at latMax, use tanh(latLinear/latMax)*latMax
-      // so the tire saturates smoothly. Hard clip causes the "rubber-band" feel
-      // where the car suddenly snaps when slip exceeds the limit.
-      const latForce = latMax * Math.tanh(latLinear / Math.max(1, latMax));
-
-      // ── longitudinal force ──
-      let longForce = 0;
-      if (cfg.drives) {
-        longForce +=
-          (longitudinal.forwardDrive - longitudinal.reverseDrive) *
-          (spec.engineForce / 2);
-      }
-      if (cfg.brakes && longitudinal.serviceBrake > 0) {
-        // Service braking opposes wheel motion. The command selector switches
-        // to reverse drive only after chassis forward speed is nearly zero.
-        const brakeTarget = longitudinal.serviceBrake * (spec.brakeForce / 4);
-        longForce -= clamp(vFwd * 200, -brakeTarget, brakeTarget);
-      }
-      if (input.handbrake && isRear) {
-        const hbTarget = spec.handbrakeForce / 2;
-        longForce -= clamp(vFwd * 200, -hbTarget, hbTarget);
-      }
-      longForce -= Math.sign(vFwd) * spec.rollingResistance * load * Math.min(1, Math.abs(vFwd));
-
-      const longMu = (isRear ? spec.tireLongMaxMuRear : muFront) *
-        (input.handbrake && isRear ? 0.25 : 1);
-      const longMax = longMu * load;
-
-      // ── friction circle: ensure |F| ≤ μ·load combined ──
-      // This single change kills almost all of the "snap-spin under throttle
-      // in a corner" misery. If the tire is already saturated laterally,
-      // longitudinal force is capped to whatever budget remains.
-      const latUsage = Math.abs(latForce) / Math.max(1, latMax);
-      const longBudget = longMax * Math.sqrt(Math.max(0, 1 - latUsage * latUsage));
-      longForce = clamp(longForce, -longBudget, longBudget);
-
+      // Apply below the centre of mass: real pitch/roll load the outside
+      // springs, but the lever is shorter than full ride height for stability.
+      attach.y = t.y - .30;
       applyForceAt(body, {
-        x: wheelForward.x * longForce + wheelRight.x * latForce,
+        x: wheelForward.x * tyre.longitudinal + wheelRight.x * tyre.lateral,
         y: 0,
-        z: wheelForward.z * longForce + wheelRight.z * latForce,
+        z: wheelForward.z * tyre.longitudinal + wheelRight.z * tyre.lateral,
       }, attach);
     }
 
-    // ── stability assist: very light yaw-rate damping ──
-    // Real cars have ESC; we add a small corrective torque only when the
-    // driver is *not* actively counter-steering and the chassis is yawing
-    // faster than the steering wheel asks for. The moment the driver flicks
-    // the wheel against the spin, we get out of the way — otherwise we'd
-    // cancel their counter-steer and make drifts uncontrollable.
-    if (speed > 6) {
-      const wheelbase = Math.abs(spec.wheelLocalPos.frontZ) + Math.abs(spec.wheelLocalPos.rearZ);
-      const desiredYaw = (signedForwardSpeed * Math.tan(steerAngle)) / wheelbase;
-      const yawErr = angvel.y - desiredYaw;
-      // Compare the requested yaw itself rather than the raw input sign. This
-      // remains correct in reverse, where steering produces the opposite yaw.
-      const counterSteering =
-        Math.abs(angvel.y) > 0.4 &&
-        Math.abs(desiredYaw) > 0.05 &&
-        Math.sign(desiredYaw) !== Math.sign(angvel.y);
-      if (!counterSteering) {
-        const stabK = spec.mass * 0.06;
-        const stabTorque = -yawErr * stabK;
-        body.addTorque({ x: 0, y: stabTorque, z: 0 }, true);
-      }
+    const drag = -spec.drag * speed;
+    body.addForce({ x: drag * linvel.x, y: 0, z: drag * linvel.z }, true);
+
+    // A bounded yaw moment, never a velocity or orientation rewrite. Allow
+    // intentional slip under handbrake; progressively catch the tail on exit.
+    const assist = grip * clamp((speed - 3) / 8, 0, 1);
+    if (assist > 0) {
+      const across = linvel.x * forward.z - linvel.z * forward.x;
+      const beta = Math.atan2(across, Math.abs(signedForwardSpeed) + 1);
+      // Staying on the gas and turning into an established slide floats the
+      // rear; lifting, straightening or countersteering takes the slack out.
+      const sustained = clamp((beta * controls.steer - .086) * 8, 0, 1) * longitudinal.forwardDrive;
+      const allowance = .05 + controls.slide * .12 + sustained * (.105 - .085 * controls.slide);
+      const correction = (beta - clamp(beta, -allowance, allowance)) * Math.sign(signedForwardSpeed);
+      const target = controls.targetYaw + correction * (2.6 + controls.slide * 2);
+      const acceleration = (target - angvel.y) * (9 - controls.slide * 3);
+      body.addTorque({ x: 0, y: yawInertia * assist * clamp(acceleration, -7, 7), z: 0 }, true);
     }
 
-    v.tireSlip = slipCount > 0 ? slipSum / slipCount : 0;
+    v.tireSlip = scrub * clamp(speed / 10, 0, 1);
   }
 
   // ── post-step visual sync ──
@@ -409,13 +345,16 @@ export function createVehicle(
     body,
     root,
     speedKmh,
-    driveLoad: () => currentDriveLoad,
+    driveLoad: () => transmission.load,
+    get gear() { return transmission.gear; },
+    get rpm() { return transmission.rpm; },
     reset,
     update,
     syncRender,
     dispose,
     debug,
     tireSlip: 0,
+    meadowWheels: 0,
   };
   return v;
 }
@@ -455,22 +394,13 @@ function localToWorld(
   return out;
 }
 
-function getBasisToRef(q: Quaternion, axis: "x" | "y" | "z", out: Vector3): Vector3 {
-  const x = q.x, y = q.y, z = q.z, w = q.w;
-  if (axis === "x") { out.set(1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)); return out; }
-  if (axis === "y") { out.set(2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)); return out; }
-  out.set(2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y));
-  return out;
-}
-
 function pointVelocityToRef(
-  body: RAPIER.RigidBody,
+  com: RAPIER.Vector,
   pointWorld: Vector3,
   linvel: { x: number; y: number; z: number },
   angvel: { x: number; y: number; z: number },
   out: Vector3,
 ): Vector3 {
-  const com = body.translation();
   const rx = pointWorld.x - com.x;
   const ry = pointWorld.y - com.y;
   const rz = pointWorld.z - com.z;

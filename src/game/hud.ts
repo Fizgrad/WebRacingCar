@@ -2,7 +2,9 @@ import { formatLap, type RaceSnapshot } from "./race";
 
 /** Instruments are fixed nodes; only rewrite values that actually changed. */
 export function createHud(root: HTMLElement) {
-  let lastSpeed = -1;
+  let lastRevs = -1;
+  const gear = root.querySelector<HTMLElement>("#gear")!;
+  const meter = root.querySelector<HTMLElement>(".meter")!;
   const speed = root.querySelector<HTMLElement>("#speed")!;
   const bar = root.querySelector<HTMLElement>(".speedTrack i")!;
   const trip = root.querySelector<HTMLElement>("#odometer")!;
@@ -17,12 +19,14 @@ export function createHud(root: HTMLElement) {
     if (value !== node.textContent) node.textContent = value;
   }
 
-  return (kmh: number, meters: number, race: RaceSnapshot | undefined, showHints: boolean) => {
-    const k = Math.round(kmh);
-    if (lastSpeed !== k) {
-      lastSpeed = k;
-      put(speed, String(k).padStart(3, "0"));
-      bar.style.transform = "scaleX(" + Math.min(1, k / 300) + ")";
+  return (kmh: number, ratio: number, revs: number, meters: number, race: RaceSnapshot | undefined, showHints: boolean) => {
+    put(speed, String(Math.round(kmh)).padStart(3, "0"));
+    put(gear, ratio < 0 ? "R" : String(ratio));
+    const percent = Math.round(revs * 100);
+    if (lastRevs !== percent) {
+      lastRevs = percent;
+      bar.style.transform = "scaleX(" + percent / 100 + ")";
+      meter.classList.toggle("redline", percent >= 91);
     }
     put(trip, (meters / 1000).toFixed(2) + " km");
     if (hints.hidden === showHints) hints.hidden = !showHints;

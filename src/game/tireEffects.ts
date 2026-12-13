@@ -14,7 +14,7 @@ export class TireEffects {
   private material: ShaderMaterial;
   private positions = new Float32Array(QUADS * 12);
   private params = new Float32Array(QUADS * 16);
-  private last: Vec2[] = [];
+  private last: (Vec2 | undefined)[] = [];
   private mark = 0;
   private puff = 0;
   private clock = 0;
@@ -40,24 +40,28 @@ export class TireEffects {
     this.mesh.isVisible = false;
   }
 
-  update(pos: Vec2, yaw: number, slip: number, speedMs: number, dt: number, car: CarSpec): void {
+  update(pos: Vec2, yaw: number, slip: number, speedMs: number, dt: number, car: CarSpec, meadowWheels: number): void {
     this.clock += dt;
     this.material.setFloat("now", this.clock);
     if (this.clock > this.next + 12) this.mesh.isVisible = false;
-    if (slip <= 0.32 || speedMs <= 7) {
+    if ((slip <= .32 && !(meadowWheels & 12)) || speedMs <= 7) {
       this.last.length = 0;
       return;
     }
     if (this.clock < this.next) return;
     const { rearX, rearZ } = car.wheelLocalPos;
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
-    const strength = Math.min(slip, 1);
+    const dust = Math.min(.87, speedMs / 52 + .23 * slip);
+    let emitting = false;
     for (const side of [-1, 1]) {
       const k = side > 0 ? 1 : 0;
       const x = pos.x - dx * rearZ + side * dz * rearX;
       const z = pos.z - dz * rearZ - side * dx * rearX;
       const previous = this.last[k];
-      if (previous) {
+      const grass = (meadowWheels & (1 << (2 + k))) !== 0;
+      const strength = grass ? dust : slip;
+      const marking = !grass && slip > .32;
+      if (previous && marking) {
         const vx = x - previous.x, vz = z - previous.z;
         const d = Math.hypot(vx, vz);
         if (d > 0.015 && d < 9) {
@@ -71,18 +75,19 @@ export class TireEffects {
           this.stamp(idx, strength, 0);
         }
       }
-      if (slip > 0.55) {
+      if (grass || slip > .55) {
+        emitting = true;
         const idx = (TRAIL_PAIRS + this.puff) * 2 + k;
         for (let i = 0; i < 4; i++) this.positions.set([x, 0.306, z], idx * 12 + i * 3);
-        this.stamp(idx, strength, side);
+        this.stamp(idx, strength, side * (grass ? 2 : 1));
       }
-      this.last[k] = { x, z };
+      this.last[k] = marking ? { x, z } : undefined;
     }
     this.mesh.updateVerticesData("position", this.positions, true);
     this.mesh.updateVerticesData("color", this.params);
     this.mesh.isVisible = true;
     this.mark = (this.mark + 1) % TRAIL_PAIRS;
-    if (slip > 0.55) this.puff = (this.puff + 1) % PUFF_PAIRS;
+    if (emitting) this.puff = (this.puff + 1) % PUFF_PAIRS;
     if (navigator.vibrate && slip > 0.6) navigator.vibrate(25);
     this.next = this.clock + 0.045;
   }
@@ -145,7 +150,9 @@ function tireMaterial(scene: RenderContext["scene"]) {
         if (abs(params.z)>.5) {
           float plume = 1.-smoothstep(.06,.99,length(local)+.49*(tex.b-.5));
           float alpha = plume*(1.-smoothstep(.01,1.235,t))*(.14+.232*tex.g);
-          gl_FragColor=vec4(mix(haze,vec3(.802,.807,.793),.611),alpha*params.y);
+          bool dust = abs(params.z) > 1.5;
+          vec3 tint = dust ? vec3(.632,.467,.288) : vec3(.802,.807,.793);
+          gl_FragColor=vec4(mix(haze,tint,dust ? .79 : .611),alpha*params.y);
         } else {
           float u=abs(local.x);
           float tread = 1.-.48*smoothstep(.883,1.,cos(23.*u));

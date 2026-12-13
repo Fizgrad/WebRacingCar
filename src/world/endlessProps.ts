@@ -151,6 +151,42 @@ export function buildRoadside(ctx: RenderContext, options: RoadsideOptions): Roa
     function add(...placement: Placement) {
       placements.push(placement);
     }
+    // Outside the starting paddock only: an irregular windbreak behind
+    // each fence. Use the same instanced foliage and retirement as the rest.
+    if (streaming && idx <= 7) {
+      for (const side of [-1, 1]) {
+        const field = mulberry32(9931 + idx * 372 + side);
+        for (let j = 0; j < (sparse ? 2 : 4); j++) {
+          const big = j === 0;
+          if (big && idx === (side > 0 ? 3 : 4)) continue;
+          const radius = big ? 2.4 : .88;
+          const [x, z] = offset(side * (big ? 16 + field() * 8 : 11.6 + field() * 3.7), field() * 9 - 4.5);
+          if (occupied?.(x, z, radius) || isInsideAnySceneryExclusion(x, z, footprints, radius)) continue;
+          const size = (big ? 1.18 : .88) * (.66 + field() * .75);
+          const kind = big ? (side > 0 ? proto.pine : proto.tree) : proto.shrub;
+          const h = big ? size * 1.19 : size;
+          add(kind, x, z, size, h, size, field() * 6.28);
+          add(proto.shadow, x, z, radius * size, 1, (big ? 4.32 : 1.41) * h, 0);
+          footprints.push({ x, z, radius });
+        }
+      }
+    }
+    if (streaming) {
+      // A denser run on the outside leads the eye into the next bend.
+      // The 8 m endless ribbon is monotone; no posts on hand-drawn paths.
+      const ahead = pointAtArc(idx * STAMP_SPACING + 23);
+      const turn = ahead ? pt.tz * ahead.tx - pt.tx * ahead.tz : 0;
+      const bend = Math.abs(turn) > .057;
+      if (bend || idx % 4 === 0) {
+        for (const side of [-1, 1]) {
+          if (bend && side * turn > 0) continue;
+          const [x, z] = offset(side * 4.79);
+          if (occupied?.(x, z, .6) || isInsideAnySceneryExclusion(x, z, exclusions, .6)) continue;
+          add(proto.guide, x, z, 1, 1, 1, heading);
+          add(proto.shadow, x, z, .116, 1, 1.12, 0);
+        }
+      }
+    }
     for (const side of [-1, 1]) {
       const cluster = 0.5 + 0.5 * Math.sin(idx * 0.197 + side * 3.72 + seed % 13);
       const n = Math.floor((sparse ? 1.8 : 3.3) * cluster + rng() * 1.71);

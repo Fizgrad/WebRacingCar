@@ -14,7 +14,9 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 - Level chase camera with a fixed field of view, smooth yaw and portrait framing
 - Contoured car bodies, model-specific wheels, reactive lights and headlight pools at dusk
 - Weathered asphalt, worn markings, gravel shoulders, fading tire tracks and adaptive driving resolution
-- Raycast-suspension vehicle physics
+- Four load-sensitive raycast tyres, progressive brakes and speed-sensitive steering
+- Automatic gearboxes with a live gear / rev display, different engine notes and ratios per car
+- Surface-specific handling: less grip, higher resistance and dust on the grass
 - Selectable cars:
   - Apex RS
   - Retro Wedge
@@ -55,6 +57,7 @@ Open the dev server URL shown by Vite.
 npm run dev        # start Vite dev server
 npm run typecheck  # TypeScript check only
 npm run lint       # ESLint over src/**/*.ts
+npm run test:handling # deterministic Rapier tests for all three cars, without a browser
 npm run build      # typecheck + production build
 npm run preview    # serve production build
 ```
@@ -79,6 +82,16 @@ npm run typecheck && npm run lint && npm run build
 - `M`: play / pause the dream radio
 - `Enter`: start driving from custom track editor
 - `Esc`: leave track editor
+
+### Standard gamepad (during a drive)
+
+- Left stick: steer; right / left trigger: throttle and brake / reverse
+- Bottom face button (A / Cross): handbrake; top face button (Y / Triangle): reset
+- Press a button after focusing the game so the browser can detect the controller.
+
+**Cornering:** Brake before the bend. For a slide, turn in and tap the handbrake for
+about half a second, then keep some throttle on. Ease off the steering or briefly
+countersteer to straighten up. The chase camera looks toward the exit without rolling.
 
 ### Mobile
 

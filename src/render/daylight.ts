@@ -5,6 +5,7 @@ import { sampleMemoryChapter, setColor3 } from "./memoryAtmosphere";
  * colors so a change of chapter is reflected in the windows on that frame. */
 export class Daylight {
   readonly sun = new Vector3();
+  readonly chaseTarget = new Vector3();
   readonly light = new Color3();
   readonly sky = new Color3();
   readonly haze = new Color3();
@@ -29,10 +30,11 @@ export class Daylight {
     setColor3(this.haze, current.fog, next.fog, mix);
     setColor3(this.blush, current.cloudBlush, next.cloudBlush, mix);
     const angle = mood * Math.PI / 2;
-    this.sun.set(0.427 - 0.164 * Math.sin(angle), 0.188 + 0.11 * Math.sin(angle + 0.27), 1).normalize();
+    this.sun.set(0.397 - 0.112 * Math.sin(angle), 0.159 + 0.116 * Math.sin(angle + 0.30), 1).normalize();
   }
 
   bind(material: ShaderMaterial): void {
+    material.setVector3("chaseTarget", this.chaseTarget);
     material.setVector3("sunDir", this.sun);
     material.setColor3("sunColor", this.light);
     material.setColor3("skyColor", this.sky);
@@ -48,8 +50,17 @@ export const daylightGLSL = `
 uniform vec3 sunDir, sunColor, skyColor, haze;
 vec3 zenith(vec3 dir) {
   float altitude = clamp(dir.y, 0., 1.);
-  vec3 upper = skyColor * vec3(.30, .54, .79);
-  return mix(haze, upper, 1. - exp(-5.7 * altitude));
+  vec3 upper = skyColor * vec3(.238, .508, .755);
+  return mix(haze, upper, 1. - exp(-7.3 * altitude));
+}
+// Retain variations in bright clouds, paint and specular streaks instead
+// of clipping the whole red channel at sunset.
+vec3 softHighlights(vec3 c) {
+  vec3 excess = max(vec3(.0), c - .76);
+  return min(c,vec3(.76)) + excess / (1. + 4.17 * excess);
+}
+float daylightStrength() {
+  return smoothstep(.31,.713,skyColor.g);
 }
 `;
 
@@ -63,5 +74,20 @@ float cloudBank(vec2 p) {
   vec3 weather = texture2D(noiseMap, p).gba;
   vec3 turbulence = texture2D(noiseMap, p * 3.4 + weather.y * .027).gba;
   return weather.y * .58 + turbulence.y * .28 + .11 * weather.x + .078 * turbulence.z;
+}
+`;
+
+/** Only non-colliding objects crossing the line of sight to the car. Clip in
+ * the opaque material instead of moving the camera or sorting transparency. */
+export const chaseGLSL = `
+uniform vec3 chaseTarget;
+bool blocksCar(vec3 pos, vec3 eye) {
+  if (chaseTarget.y <= 0. || pos.y < .20) return false;
+  vec3 boom = chaseTarget - eye;
+  float t = dot(pos.xz-eye.xz,boom.xz)/max(.01,dot(boom.xz,boom.xz));
+  if (t < 0. || t > 1.17) return false;
+  vec3 offset = pos-eye-t*boom;
+  vec2 gap = abs(vec2(length(offset.xz),offset.y));
+  return gap.x < 1.66 + .62*t && gap.y < 2.;
 }
 `;

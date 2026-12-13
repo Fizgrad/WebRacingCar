@@ -232,7 +232,7 @@ export function buildGround(ctx: RenderContext, phys: PhysicsWorld): Ground {
   ground.material = landscape.ground;
   ground.position.y = 0;
 
-  const groundBody = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+  const groundBody = world.createRigidBody(rapier.RigidBodyDesc.fixed().setUserData("meadow"));
   const groundCollider = rapier.ColliderDesc.cuboid(1000, 0.5, 1000)
     .setTranslation(0, -0.5, 0)
     .setFriction(1.0);

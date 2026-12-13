@@ -1,5 +1,5 @@
 import { Scene, ShaderMaterial } from "../babylon";
-import type { Daylight } from "../render/daylight";
+import { chaseGLSL, type Daylight } from "../render/daylight";
 
 /** Weathering at real-world scale on the existing vertex colours. World
  * coordinates keep the surface continuous across separate concrete panels. */
@@ -16,8 +16,8 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
       #endif
       uniform mat4 viewProjection;
       varying vec3 worldPos, n, pigment;
+      varying float finish;
       #ifdef MEMORY
-        varying float finish;
         varying vec3 local;
       #endif
       void main() {
@@ -27,9 +27,9 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
           mat4 model = world;
         #endif
         worldPos = (model*vec4(position,1.)).xyz;
+        finish = color.a;
         #ifdef MEMORY
           local = position;
-          finish = color.a;
           mat3 m = mat3(model);
           n = mat3(cross(m[1],m[2]),cross(m[2],m[0]),cross(m[0],m[1])) * normal;
         #else
@@ -40,15 +40,17 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
       }`,
     fragmentSource: `
       precision highp float;
+      ${chaseGLSL}
       uniform vec4 vFogInfos;
       uniform vec3 cameraPosition, sunDir, sunColor, skyColor, haze;
       uniform sampler2D noiseMap;
       varying vec3 worldPos, n, pigment;
+      varying float finish;
       #ifdef MEMORY
-        varying float finish;
         varying vec3 local;
       #endif
       void main() {
+        if (blocksCar(worldPos,cameraPosition)) discard;
         vec3 view = cameraPosition - worldPos;
         float distanceToEye = length(view);
         view = normalize(view);
@@ -101,6 +103,13 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
           } else {
             float pits = smoothstep(.53,.84,porous.b+.25*(fine.g-.5));
             color *= 1.-.23*pits;
+          }
+        #endif
+        #ifndef MEMORY
+          // Reflectors respond to headlights near the driver's line of sight.
+          if (finish > 5.5 && finish < 6.5) {
+            float returnLight = pow(max(dot(face,view),0.),8.);
+            color = pigment*(.55+.84*returnLight) + .14*returnLight;
           }
         #endif
         color *= ao;

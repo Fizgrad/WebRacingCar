@@ -1,4 +1,4 @@
-import type { Daylight } from "../render/daylight";
+import { chaseGLSL, type Daylight } from "../render/daylight";
 import { Scene, ShaderMaterial } from "../babylon";
 
 /** Local-space lighting for the open hallway. Repeat the two rows of
@@ -10,24 +10,27 @@ export function corridorMaterial(scene: Scene, light: Daylight) {
       attribute vec3 position, normal;
       attribute vec4 color;
       uniform mat4 worldViewProjection, world;
-      uniform vec3 cameraPosition;
       varying vec3 p, rgb, up;
-      varying float depth;
+      varying vec3 worldPos;
       void main() {
         p = vec3(abs(position.x)-15.5,position.yz);
         up = abs(normal);
         rgb = color.rgb;
-        depth = length(cameraPosition-(world*vec4(position,1.)).xyz);
+        worldPos = (world*vec4(position,1.)).xyz;
         gl_Position = worldViewProjection * vec4(position,1.);
       }`,
     fragmentSource: `
       precision highp float;
+      ${chaseGLSL}
+      uniform vec3 cameraPosition;
       uniform vec4 vFogInfos;
       uniform vec3 vFogColor, skyColor, sunColor;
       uniform sampler2D noiseMap;
       varying vec3 p, rgb, up;
-      varying float depth;
+      varying vec3 worldPos;
       void main() {
+        if (blocksCar(worldPos,cameraPosition)) discard;
+        float depth = distance(cameraPosition,worldPos);
         float x = min(abs(p.x+4.64),abs(p.x-1.57));
         float z = abs(mod(p.z+2.49,4.98)-2.49);
         vec3 delta = vec3(max(0.,x-1.),3.23-p.y,z);
