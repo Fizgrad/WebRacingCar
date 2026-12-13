@@ -4,6 +4,7 @@ Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vi
 
 ## Features
 
+- Two live environments for every car and route: **山野** (the original valley) and **旧县城** (the old county town)
 - Procedural snow ridges, layered drifting clouds and pastel haze across a dreamcore landscape
 - A moon low behind the clouds, drifting ground fog and a door into a different time of day
 - Floating tenements, railway platforms with backwards clocks, stone circles and giant roadside figures
@@ -56,6 +57,12 @@ npm run dev
 
 Open the dev server URL shown by Vite.
 
+## Choose a setting
+
+Click **山野** or **旧县城** on either menu screen, or use `←` / `→`. The preview changes immediately without resetting your car or route selection. The game starts in the valley on first use and remembers the latest setting locally when storage is available. Press `T` during a drive to return to the menu.
+
+**旧县城** takes place in fictional Huichuan, 1997. Pass shuttered shops, the cinema and bus station, a textile mill, tiled houses, a partly demolished block and an empty morning market. Watch the shop signs and lamps change with the light. The buildings, lettering and road wear are generated locally. Streets follow the straight, oval, endless highway or your own drawing; the editor itself stays clear.
+
 ## Scripts
 
 ```bash
@@ -63,7 +70,7 @@ npm run dev        # start Vite dev server
 npm run typecheck  # TypeScript check only
 npm run lint       # ESLint over src/**/*.ts
 npm run test:handling # deterministic Rapier tests for all three cars, without a browser
-npm run test:scenery # catalogue, impacts, camera, road clearance, streaming and cleanup
+npm run test:scenery # both settings: impacts, clearance, streaming, reset and cleanup
 npm run build      # typecheck + production build
 npm run preview    # serve production build
 ```
@@ -78,7 +85,7 @@ npm run typecheck && npm run lint && npm run build
 
 ### Desktop
 
-- In the menu use arrow keys to browse, `Enter` to select, and `Esc` to change car. You can also click any option.
+- In the menu use `↑` / `↓` to browse, `←` / `→` to change settings, `Enter` to select, and `Esc` to change car. You can also click any option.
 - `W` / `ArrowUp`: throttle
 - `S` / `ArrowDown`: brake, then reverse once stopped
 - `A/D` / `ArrowLeft/ArrowRight`: steer

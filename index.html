@@ -94,6 +94,14 @@
         <section class="selection">
           <div class="step"></div>
           <h1 id="menuTitle"></h1>
+          <div class="setting" role="group" aria-label="选择场景">
+            <button type="button" data-setting="valley" aria-pressed="true">
+              <svg aria-hidden="true" viewBox="0 0 32 24"><path d="M2 20 13 5l6 9 4-6 7 12H2ZM9 11l4 2 3-3"/><circle cx="24" cy="4" r="2"/></svg>山野
+            </button>
+            <button type="button" data-setting="county" aria-pressed="false">
+              <svg aria-hidden="true" viewBox="0 0 32 24"><path d="M2 21h28M5 21V8h10v13M4 8h12M10 8V2M7 3h6M19 21V5h8v16M17 5h12M8 12h4m-4 4h4m10-7h2m-2 4h2m-2 4h2"/></svg>旧县城
+            </button>
+          </div>
           <div class="choices"></div>
           <button class="backOpt" type="button" hidden>←　重新选车</button>
         </section>
@@ -103,7 +111,7 @@
           <div class="modelSpec"></div>
         </aside>
         <footer>
-          <div class="menuHints"><span><kbd>↑</kbd><kbd>↓</kbd> 切换</span><span><kbd>Enter</kbd> 确认</span><span><kbd>M</kbd> 电台</span></div>
+          <div class="menuHints"><span><kbd>←</kbd><kbd>→</kbd> 场景</span><span><kbd>↑</kbd><kbd>↓</kbd> 切换</span><span><kbd>Enter</kbd> 确认</span><span><kbd>M</kbd> 电台</span></div>
           <span class="signalTag">SIGNAL 07 <i></i> LILAC DUSK</span>
         </footer>
       </main>

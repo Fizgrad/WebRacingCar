@@ -20,10 +20,11 @@ const [
   { grassSurface },
   { elevation },
   { buildGround },
-  { buildPlayerTrack },
+  { buildPlayerTrack, buildPresetTrack },
   { planCourse },
   { buildEndlessTrack },
   { buildRoadside },
+  { buildCounty, previewTown },
   { MemoryRoad },
   { RoadClearance },
   { makeRelic, shuffled },
@@ -47,6 +48,7 @@ const [
     "track/course",
     "track/streamer",
     "world/endlessProps",
+    "world/county/town",
     "world/memoryRoad",
     "track/clearance",
     "world/relics/deck",
@@ -66,6 +68,7 @@ const daylight = new Daylight();
 const phys = await createPhysicsWorld(),
   { world, rapier } = phys;
 const ctx = {
+  setting: "valley",
   scene,
   engine,
   daylight,
@@ -220,6 +223,21 @@ function checkLane(track, start = 0, end = track.centerline.length) {
 }
 
 function furnish(track, streaming, seed = 39213) {
+  if (ctx.setting === "county") {
+    const town = buildCounty(ctx, phys, track.clearance, seed, streaming);
+    return {
+      update(p) {
+        if (streaming) track.update(p);
+        town.setCenterline(track.centerline);
+        town.update(p);
+        world.step();
+      },
+      dispose() {
+        town.dispose();
+        track.dispose();
+      },
+    };
+  }
   const options = { seed, streaming, clearance: track.clearance };
   const memories = new MemoryRoad(ctx, phys, options);
   const props = buildRoadside(ctx, phys, {
@@ -322,6 +340,113 @@ function customRoads() {
     }
   console.log("6 drawn routes: closed/open crossings, hairpins, short roads and spawn aprons clear");
 }
+function countyStreets() {
+  ctx.setting = "county";
+  const fingerprint = () =>
+    scene.meshes
+      .filter((m) => m.name.startsWith("county.") && m.name.endsWith(".0"))
+      .map((m) => [m.name, ...m.position.asArray()])
+      .sort();
+  const nodes = scene.transformNodes.length;
+  const textures = scene.textures.length;
+  const preview = new TransformNode("preview", scene);
+  const previewScene = previewTown(ctx, preview);
+  assert.ok(fingerprint().length > 0);
+  assert.equal(world.colliders.len(), 0);
+  previewScene.dispose();
+  preview.dispose();
+  assert.equal(scene.textures.length, textures);
+  assert.deepEqual(counts(), baseline);
+  const seed = 27182;
+  const track = buildEndlessTrack(ctx, phys, seed);
+  const town = buildCounty(ctx, phys, track.clearance, seed, true);
+  let peak = 0,
+    first;
+  const seen = new Set();
+  for (let i = 0; i < 70; i++) {
+    const n = i * 45;
+    const p = track.centerline[n];
+    track.update(p);
+    town.setCenterline(track.centerline);
+    town.update(p);
+    world.step();
+    checkLane(track, n, n + 45);
+    peak = Math.max(peak, world.colliders.len());
+    if (!i) {
+      first = fingerprint();
+      const cinema = scene.getMeshByName("county.cinema.0");
+      assert.ok(cinema);
+      const echo = town.nearbySite(cinema.position);
+      assert.equal(echo.voice, "lamp");
+      assert.match(echo.caption, /银幕/);
+      const ray = new rapier.Ray({ x: 0, y: 1, z: cinema.position.z }, { x: 1, y: 0, z: 0 });
+      const wall = world.castRay(ray, 24, true, undefined, CAMERA_QUERY);
+      assert.ok(wall && wall.timeOfImpact > track.clearance.halfWidth, "missing facade collision");
+    }
+    for (const mesh of scene.meshes) if (mesh.name.startsWith("county.")) seen.add(mesh.name.split(".")[1]);
+  }
+  assert.ok(peak > 100 && peak < 900, "district collider window " + peak);
+  assert.ok(!fingerprint().length, "old plots not retired");
+  for (const type of [
+    "cinema",
+    "station",
+    "mill",
+    "hall",
+    "school",
+    "department",
+    "hotel",
+    "market",
+    "gantry0",
+    "gantry1",
+    "gantry2",
+    "lost-floor",
+    "bus",
+    "van",
+    "ruin0",
+    "shed",
+    "hoarding",
+    "stall0",
+  ])
+    assert.ok(seen.has(type), type);
+  town.dispose();
+  track.dispose();
+  assert.deepEqual(counts(), baseline);
+
+  const reset = buildEndlessTrack(ctx, phys, seed);
+  const again = buildCounty(ctx, phys, reset.clearance, seed, true);
+  reset.update(reset.spawn.position);
+  again.setCenterline(reset.centerline);
+  again.update(reset.centerline[0]);
+  assert.deepEqual(fingerprint(), first, "reset changed the first block");
+  again.dispose();
+  reset.dispose();
+  const oval = buildPresetTrack(ctx, phys, "nascar-oval");
+  const trackside = furnish(oval, false, seed);
+  const start = oval.centerline[0];
+  trackside.update(start);
+  const initial = fingerprint();
+  assert.ok(initial.length);
+  for (let i = 0; i < oval.centerline.length; i += 100) trackside.update(oval.centerline[i]);
+  trackside.update(start);
+  assert.deepEqual(fingerprint(), initial, "changed buildings on lap two");
+  trackside.dispose();
+  customRoads();
+  assert.equal(scene.textures.length, textures);
+  assert.equal(scene.transformNodes.length, nodes);
+  assert.deepEqual(counts(), baseline);
+  for (const [setting, tag] of [
+    ["county", "paving"],
+    ["valley", "meadow"],
+  ]) {
+    ctx.setting = setting;
+    ground.follow({ x: 0, z: 0 });
+    const ray = new rapier.Ray({ x: 15, y: 6, z: 0 }, { x: 0, y: -1, z: 0 });
+    assert.equal(world.castRay(ray, 10, true, undefined, WHEEL_QUERY).collider.parent().userData, tag);
+    ground.showroom();
+  }
+  console.log("County preview, restart, streaming, teardown and surface switch passed; peak colliders:", peak);
+}
+
 function stream() {
   const seed = 42779;
   const track = buildEndlessTrack(ctx, phys, seed);
@@ -357,6 +482,7 @@ try {
   assert.deepEqual(counts(), baseline);
   customRoads();
   stream();
+  countyStreets();
   assert.deepEqual(counts(), baseline);
 } finally {
   ground.dispose();

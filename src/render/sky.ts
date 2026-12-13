@@ -11,6 +11,9 @@ export function buildSky(ctx: RenderContext) {
   ranges.mesh.parent = root;
   return {
     root,
+    setCounty(enabled: boolean) {
+      ranges.mesh.setEnabled(!enabled);
+    },
     update(focus: { x: number; z: number }) {
       root.position.x = focus.x;
       root.position.z = focus.z;

@@ -34,6 +34,7 @@ uniform vec3 cameraPosition;
 ${cloudGLSL}
 ${groundMistGLSL}
 uniform vec3 turf, asphalt, lineColor;
+uniform float county;
 uniform vec4 carPose;
 uniform vec4 vFogInfos;
 varying vec3 worldPos;
@@ -45,6 +46,18 @@ float sunlight(vec2 p) {
   return smoothstep(.343,.648,shade);
 }
 vec3 field(vec2 p) {
+  if (county > .5) {
+    vec4 wear = texture2D(noiseMap,p*.134);
+    vec4 damp = texture2D(noiseMap,p*.017);
+    vec2 uv = p*vec2(.41,.32)+.009*wear.gb;
+    vec2 seam = abs(fract(uv)-.5);
+    float edge = 1.-smoothstep(.002,.014,min(seam.x,seam.y));
+    float moss = smoothstep(.59,.755,damp.b+.14*(wear.g-.5));
+    float grime = .4*wear.r+.3*wear.g+.38*damp.b;
+    vec3 surface = mix(vec3(.305,.303,.277),vec3(.215,.231,.142),moss);
+    surface *= .54+.79*grime-.23*edge;
+    return surface*(.34+.63*skyColor+.31*sunColor*sunlight(p));
+  }
   vec2 uv = mat2(.87,.49,-.49,.87) * p;
   vec4 patches = texture2D(noiseMap, uv * .0023);
   vec4 tufts = texture2D(noiseMap, p * .021 + .013 * patches.a);
@@ -198,8 +211,26 @@ void main() {
   paint *= mix(vec3(.841,.91,.98),vec3(1.04,.99,.947),dapple);
   tar = mix(tar, paint, max(centre, border) * clamp(flecks+.074*dapple,0.,1.) * (1.-smoothstep(72.,181.,dist)));
 
+  if (county > .5) {
+    // Patched utility cuts and a worn crossing every few short blocks.
+    float block = mod(road.y + 41., 96.);
+    float crossing = (1.-smoothstep(1.72-aa,1.72+aa,abs(block-72.))) *
+        (1.-smoothstep(.22-aa,.22+aa,abs(mod(road.x,.84)-.42))) *
+        (1.-smoothstep(-.5,-.4,edge));
+    float stripe = smoothstep(.54,.7,abs(edge+.42));
+    float shade = .72+.21*smoothstep(.29,.65,slab.b)+.07*stripe;
+    tar *= vec3(1.02,1.,.94) * shade;
+    tar = mix(tar,vec3(.84,.80,.68)*(.5+.6*skyColor),crossing*clamp(flecks,0.,.85));
+    float repair = (1.-smoothstep(.47,.51,abs(road.x+1.3))) *
+      (1.-smoothstep(2.65,2.69,abs(mod(road.y,37.)-15.)));
+    tar *= 1.-.18*repair;
+    float grate = (1.-smoothstep(.105,.14,abs(edge+.04))) *
+      (1.-smoothstep(.29,.335,abs(mod(road.y,13.)-6.5)));
+    tar *= 1.-grate*(.34+.24*sin(road.y*90.));
+  }
   if (edge > -.13) {
-    vec3 dirt = mix(turf * vec3(.74,.565,.56), tar, .26) + grit*.269 + (fine.g-.5)*.14;
+    vec3 dirt = county > .5 ? mix(tar, vec3(.34,.32,.28), .47) :
+      mix(turf * vec3(.74,.565,.56), tar, .26) + grit*.269 + (fine.g-.5)*.14;
     float jagged = edge + (fine.g-.5)*.183 + (slab.g-.5)*.116 + (seams.b-.5)*.197;
     tar = mix(tar, dirt, smoothstep(.0,.26,jagged));
     tar = mix(tar, field(p), smoothstep(.32,.95,jagged + .3*(slab.b-.5)));
@@ -235,5 +266,9 @@ export function createLandscape(scene: Scene, light: Daylight) {
     pose[2] = Math.sin(yaw);
     pose[3] = Math.cos(yaw);
   }
-  return { ground, road, aim };
+  function setCounty(enabled: boolean) {
+    for (const mat of [ground, road]) mat.setFloat("county", enabled ? 1 : 0);
+  }
+  setCounty(false);
+  return { ground, road, aim, setCounty };
 }

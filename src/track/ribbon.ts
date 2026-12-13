@@ -78,7 +78,7 @@ export function buildRibbon(
     const nz = heading == null ? -t.x : -Math.sin(heading);
     // Grass is part of the visual shoulder. Only patch instances close to
     // the camera render, and retiring a chunk frees its instances with it.
-    if (lengths[i] >= nextPatch) {
+    if (ctx.setting !== "county" && lengths[i] >= nextPatch) {
       for (const sign of [1, -1]) {
         const patch = .5 + .5 * Math.sin(s * .17 + sign * 2.37);
         const w = sign * (half + .474 + .217 * patch);

@@ -153,9 +153,13 @@ export function waterSurface(scene: Scene, light: Daylight) {
   return terrainSurface(scene, light, "verge.water", waterSource);
 }
 
+export function leafSurface(scene: Scene, light: Daylight) {
+  return terrainSurface(scene, light, "verge.leaf", canopySource);
+}
+
 export function terrainMaterials(scene: Scene, light: Daylight) {
   return {
-    leaf: terrainSurface(scene, light, "verge.leaf", canopySource),
+    leaf: leafSurface(scene, light),
     water: waterSurface(scene, light),
   };
 }

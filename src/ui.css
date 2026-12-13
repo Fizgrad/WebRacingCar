@@ -453,6 +453,47 @@ option { color: var(--ivory); background: var(--ink); }
   #menu[data-step="track"] h1 { display: none; }
 }
 
+/* A location switch independent of the vehicle and route selection. */
+.setting {
+  display: flex;
+  margin: 0 0 clamp(10px,2vh,24px);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #201b30d6;
+  padding: 3px;
+}
+.setting button {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  gap: 9px; letter-spacing: .12em; font-weight: 500; font-size: 14px;
+  min-height: clamp(37px,5vh,48px); border-radius: 2px;
+}
+.setting svg { width: 23px; color: var(--rose); }
+.setting button:hover { background: #fff1dd1a; }
+.setting button[aria-pressed="true"] { color: var(--ivory); background: #775266; }
+#app[data-setting="county"] .setting button[aria-pressed="true"] { background: #38605f; }
+#app[data-setting="county"] .setting svg { color: #efcf99; }
+#menu .selection h1 { margin-bottom: clamp(10px,1.9vh,24px); }
+@media (max-aspect-ratio: 1/1) {
+  .setting { margin-bottom: 1.2vh; }
+  #menu .selection h1 { margin-bottom: 1vh; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 760px) {
+  #menu[data-step="track"] .step { display: none; }
+  .setting { margin-bottom: 8px; }
+  .setting button { min-height: 32px; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 575px) {
+  .setting button { min-height: 29px; font-size: 13px; }
+  #menu .selection h1 { margin-bottom: 6px; }
+  #menu[data-step="track"] h1 { display: none; }
+  #menu[data-step="track"] .selection { top: calc(50% + 24px); }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 361px) {
+  #menu .selection h1 { display: none; }
+  .routeOpt .optLabel small { display: none; }
+  .routeOpt { min-height: 38px; }
+  .backOpt { padding-block: 5px; }
+}
 /* Instruments use the outer corners so the vanishing point stays clear. */
 #app { --edge: clamp(16px, 2.5vw, 48px); --inset: max(var(--edge),env(safe-area-inset-top)); }
 #app:not([data-mode="drive"]) :is(#hud,#driveHints) { display: none; }

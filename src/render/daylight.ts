@@ -5,6 +5,7 @@ import { sampleMemoryChapter, setColor3 } from "./memoryAtmosphere";
 /** Shared by the world and the car. Uniforms reference these same mutable
  * colors so a change of chapter is reflected in the windows on that frame. */
 export class Daylight {
+  county = false;
   readonly sun = new Vector3();
   readonly light = new Color3();
   readonly sky = new Color3();
@@ -31,6 +32,14 @@ export class Daylight {
     setColor3(this.blush, current.cloudBlush, next.cloudBlush, mix);
     const angle = mood * Math.PI / 2;
     this.sun.set(0.397 - 0.112 * Math.sin(angle), 0.159 + 0.116 * Math.sin(angle + 0.30), 1).normalize();
+    if (this.county) {
+      // Dust, yellowed overcast and a much cooler evening in the streets.
+      this.sky.set(this.sky.r * .91, this.sky.g * .96, this.sky.b * .89);
+      this.haze.set(this.haze.r * .88, this.haze.g * .96, this.haze.b * .91);
+      this.blush.set(this.blush.r * .88, this.blush.g * 1.06, this.blush.b * .84);
+      this.sun.x += .14;
+      this.sun.normalize();
+    }
   }
 
   bind(material: ShaderMaterial): void {

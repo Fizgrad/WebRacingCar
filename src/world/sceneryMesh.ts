@@ -10,6 +10,14 @@ export class SceneryMesh {
   private positions: number[] = [];
   private colors: number[] = [];
   private indices: number[] = [];
+  protected uvs?: number[];
+
+  /** Leave unprinted surfaces at the (0,0) sentinel in UV-enabled batches. */
+  protected mapLastQuad(u0: number, v0: number, u1: number, v1: number): void {
+    this.uvs ??= [];
+    while (this.uvs.length < (this.positions.length / 3 - 4) * 2) this.uvs.push(0, 0);
+    this.uvs.push(u0, v1, u1, v1, u1, v0, u0, v0);
+  }
 
   private vertex(p: Vertex, tint: Tint, value: number): void {
     this.positions.push(...p);
@@ -85,6 +93,10 @@ export class SceneryMesh {
     const data = new VertexData();
     data.positions = this.positions;
     data.colors = this.colors;
+    if (this.uvs) {
+      while (this.uvs.length < this.positions.length / 3 * 2) this.uvs.push(0, 0);
+      data.uvs = this.uvs;
+    }
     data.indices = this.indices;
     data.normals = [];
     VertexData.ComputeNormals(this.positions, this.indices, data.normals, { useRightHandedSystem: true });

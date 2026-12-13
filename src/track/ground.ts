@@ -40,6 +40,7 @@ export function buildGround(ctx: RenderContext, { world, rapier }: PhysicsWorld)
     // profile on the GPU instead of re-uploading 70,000 vertices per snap.
     ctx.landscape.ground.setFloat("rolling", driving ? 1 : 0);
     if (!driving) return;
+    body.userData = ctx.setting === "county" ? "paving" : "meadow";
     for (let i = 0; i < patchPos.length; i += 3) {
       patchPos[i + 1] = elevation(x + patchPos[i], z + patchPos[i + 2]);
     }

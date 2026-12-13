@@ -1,9 +1,10 @@
 import { CARS, type CarSpec } from "../vehicle/cars";
 import { PRESETS } from "../track/builder";
 import { createCarPreview } from "./carPreview";
-import type { RenderContext } from "../render/scene";
+import type { RenderContext, Setting } from "../render/scene";
 
 interface MenuActions {
+  setting(value: Setting): void;
   selectCar(car: CarSpec): void;
   preset(id: string): void;
   endless(): void;
@@ -28,10 +29,33 @@ export function createMenu(ctx: RenderContext, menu: HTMLElement, actions: MenuA
   const title = menu.querySelector<HTMLElement>("h1")!;
   const step = menu.querySelector<HTMLElement>(".step")!;
   const back = menu.querySelector<HTMLButtonElement>(".backOpt")!;
+  const settings = menu.querySelectorAll<HTMLButtonElement>(".setting button");
+  let preview: ReturnType<typeof createCarPreview> | undefined;
+  const savedSetting = "rally-dream.setting";
+  function setSetting(value: Setting) {
+    actions.setting(value);
+    settings.forEach(button => button.setAttribute("aria-pressed", String(value === button.dataset.setting)));
+    preview?.setSetting();
+  }
+  let initial: Setting = "valley";
+  try {
+    if (localStorage.getItem(savedSetting) === "county") initial = "county";
+  } catch { /* Private browsing can disable storage. */ }
+  setSetting(initial);
+  function chooseSetting(value: Setting) {
+    if (ctx.setting === value) return;
+    setSetting(value);
+    try { localStorage.setItem(savedSetting, value); } catch { /* Session only. */ }
+  }
+  settings.forEach(button => {
+    button.onclick = (e) => {
+      chooseSetting(button.dataset.setting === "county" ? "county" : "valley");
+      if (e.detail > 0) button.blur();
+    };
+  });
   const modelName = menu.querySelector<HTMLElement>(".modelName")!;
   const modelSpec = menu.querySelector<HTMLElement>(".modelSpec")!;
   const modelIndex = menu.querySelector<HTMLElement>(".modelIndex")!;
-  let preview: ReturnType<typeof createCarPreview> | undefined;
   let selected = CARS[0];
   let choosingRoute = false;
   let active = 0;
@@ -101,8 +125,13 @@ export function createMenu(ctx: RenderContext, menu: HTMLElement, actions: MenuA
     if (e.target instanceof Element && e.target.closest("#dreamRadio")) return;
     if (e.key === "Escape" && choosingRoute) {
       render(false);
-    } else if (["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) {
-      focusItem(active + (["ArrowDown", "ArrowRight"].includes(e.key) ? 1 : -1), true);
+    } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      chooseSetting(e.key === "ArrowRight" ? "county" : "valley");
+      focusItem(active, true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      focusItem(active + (e.key === "ArrowDown" ? 1 : -1), true);
+    } else if (e.target instanceof Element && e.target.closest(".setting")) {
+      return;
     } else if (e.key === "Enter" && !e.repeat && e.target !== back) {
       choices.querySelector<HTMLButtonElement>(".current")?.click();
     } else return;
@@ -128,6 +157,7 @@ export function createMenu(ctx: RenderContext, menu: HTMLElement, actions: MenuA
     dispose() {
       close();
       back.onclick = null;
+      settings.forEach(button => button.onclick = null);
       choices.replaceChildren();
     },
   };

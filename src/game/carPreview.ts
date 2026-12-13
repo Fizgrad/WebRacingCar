@@ -4,6 +4,7 @@ import type { RenderContext } from "../render/scene";
 import { buildRibbon } from "../track/ribbon";
 import type { CarSpec } from "../vehicle/cars";
 import { createCarModel } from "../vehicle/model";
+import { previewTown } from "../world/county/town";
 
 /** One parked model in the game scene. No additional WebGL contexts,
  * physics bodies or independent render loops for thumbnails. */
@@ -21,9 +22,16 @@ export function createCarPreview(ctx: RenderContext) {
   fill.sky.set(0.75, 0.82, 0.96);
   fill.sun.set(-0.34, 0.88, -0.22).normalize();
   const line = Array.from({ length: 81 }, (_, i) => ({ x: 0, z: i * 4 - 45 }));
-  const { mesh } = buildRibbon(ctx, stage, "menu.tarmac", line, 5.6, false, { flat: true });
-  // Streamed verges are normally fixed in world space. Here the entire stage can turn.
-  for (const tuft of mesh.getChildMeshes()) tuft.unfreezeWorldMatrix();
+  let road: ReturnType<typeof buildRibbon> | undefined;
+  let town: ReturnType<typeof previewTown> | undefined;
+  function setSetting() {
+    road?.mesh.dispose();
+    town?.dispose();
+    road = buildRibbon(ctx, stage, "menu.tarmac", line, 5.6, false, { flat: true });
+    for (const tuft of road.mesh.getChildMeshes()) tuft.unfreezeWorldMatrix();
+    town = ctx.setting === "county" ? previewTown(ctx, stage) : undefined;
+  }
+  setSetting();
   ctx.landscape.aim(0, 0, 0);
   let car: ReturnType<typeof createCarModel> | undefined;
   let current: CarSpec | undefined;
@@ -58,7 +66,9 @@ export function createCarPreview(ctx: RenderContext) {
   return {
     select,
     resize,
+    setSetting,
     dispose() {
+      town?.dispose();
       car?.dispose();
       camera.dispose();
       stage.dispose(false, false);

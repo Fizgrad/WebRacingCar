@@ -13,7 +13,10 @@ import { createLandscape } from "./landscape";
 import { grassPatch } from "../world/foliage";
 import { grassSurface } from "../world/terrain";
 
+export type Setting = "valley" | "county";
+
 export interface RenderContext {
+  setting: Setting;
   engine: Engine;
   scene: Scene;
   daylight: Daylight;
@@ -59,5 +62,5 @@ export function createRenderContext(canvas: HTMLCanvasElement): RenderContext {
   });
 
   const landscape = createLandscape(scene, daylight);
-  return { engine, scene, daylight, landscape, grass: grassPatch(scene, grassSurface(scene, daylight)) };
+  return { setting: "valley", engine, scene, daylight, landscape, grass: grassPatch(scene, grassSurface(scene, daylight)) };
 }

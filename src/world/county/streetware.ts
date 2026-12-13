@@ -1,0 +1,167 @@
+import { Building } from "./signs";
+import { amber, cream, jade, plaster, red, rust, shadow, slate, soot, step, zinc } from "./palette";
+import type { Vertex } from "../sceneryMesh";
+
+/** Concrete pole: two crossarms, ceramic insulators, conduit and a sodium lamp.
+ * Geometry faces towards the street at local -Z. */
+export function pole(kind: number) {
+  const g = new Building();
+  g.turn(
+    plaster,
+    [0, 0, 0],
+    [
+      [-0.4, 0.194],
+      [0.33, 0.194],
+      [0.34, 0.159],
+      [8.78, 0.096],
+      [8.78, 0],
+    ],
+    "y",
+    9,
+  );
+  for (let j = 0; j < 5; j++) g.disc(j % 2 ? soot : cream, [0, 0.49 + j * 0.224, 0], 0.163, 0.221, "y", 9);
+  for (const h of [8.43, 7.134]) {
+    g.box(slate, 0, h, 0, 0.139, 0.134, 1.86);
+    for (const d of [-1, 1]) {
+      g.disc(cream, [0, h + 0.134, d * 0.723], 0.09, 0.23, "y", 8);
+      g.beam(rust, [0, h - 0.551, 0], [0, h, d * 0.676], 0.067);
+    }
+  }
+
+  g.box(soot, 0, 3.871, 0.203, 0.431, 0.691, 0.248);
+  g.box(zinc, 0, 3.894, 0.303, 0.371, 0.58, 0.123);
+  for (let i = 0; i < 4; i++) g.box(i % 2 ? cream : red, -0.023, 1.846 + i * 0.219, -0.134, 0.149, 0.185, 0.047);
+  if (kind % 2 === 0) {
+    g.pipe(
+      zinc,
+      [
+        [0, 4.328, -0.011],
+        [0, 5.289, -0.17],
+        [0, 6.025, -0.63],
+        [0, 6.427, -1.25],
+        [0, 6.53, -2.06],
+      ],
+      0.067,
+      6,
+    );
+    g.soft(slate, 0, 6.465, -2.304, 0.482, 0.24, 1.153, 0.48, 10, 5);
+    g.soft(amber, 0, 6.344, -2.335, 0.369, 0.119, 0.803, 0.52, 10, 4);
+  }
+  return g;
+}
+export function lines(g: Building, a: Vertex, b: Vertex, angle: number, cross = false) {
+  const dx = Math.cos(angle),
+    dz = -Math.sin(angle);
+  const wires = cross
+    ? [
+        [7.39, 0.724],
+        [7.41, 0.92],
+      ]
+    : [
+        [8.68, 0.72],
+        [8.68, -0.72],
+        [7.39, 0.72],
+        [7.39, -0.72],
+        [7.34, -0.56],
+      ];
+  for (const [k, [y, x]] of wires.entries()) {
+    const p: Vertex[] = [];
+    for (let n = 0; n <= 9; n++) {
+      const t = n / 9;
+      const sag = 4 * t * (1 - t) * (0.54 + 0.21 * (k % 3));
+      p.push([a[0] + (b[0] - a[0]) * t + dx * x, a[1] + (b[1] - a[1]) * t + y - sag, a[2] + (b[2] - a[2]) * t + dz * x]);
+    }
+    g.pipe(soot, p, k === 4 ? 0.032 : 0.022, 4);
+  }
+}
+
+export function busStop(kind: number) {
+  const g = new Building();
+  g.box(zinc, 0, 1.8, 0, 0.117, 3.86, 0.116);
+  g.box(step, 0, 0.09, 0, 0.39, 0.213, 0.431);
+  g.box(jade, 0, 3.286, 0, 1.76, 0.78, 0.144);
+  g.sign(40 + kind, 0, 3.286, -0.079, 1.69, 0.71);
+  g.box(slate, 0, 1.88, 0, 0.821, 1.59, 0.14);
+  g.box(cream, 0, 1.88, -0.078, 0.75, 1.49, 0.05);
+  for (let j = 0; j < 9; j++) g.box(j % 3 ? slate : red, 0, 1.352 + j * 0.127, -0.112, 0.621, 0.033, 0.019);
+  g.sign(51, 0, 2.444, -0.109, 0.71, 0.219);
+  return g;
+}
+export function cycle(cart: boolean) {
+  const g = new Building();
+  const tire = (x: number, z: number) => {
+    const point = (i: number): Vertex => [
+      x + 0.329 * Math.cos((i * Math.PI) / 8),
+      0.441 + 0.329 * Math.sin((i * Math.PI) / 8),
+      z,
+    ];
+    g.pipe(
+      soot,
+      Array.from({ length: 16 }, (_, i) => point(i)),
+      0.036,
+      6,
+      true,
+    );
+    for (let i = 0; i < 8; i++) g.beam(zinc, point(i), point(i + 8), 0.011);
+    g.disc(rust, [x, 0.441, z], 0.048, 0.13, "z", 6);
+  };
+  tire(-0.61, 0);
+  if (cart) {
+    tire(0.62, -0.381);
+    tire(0.62, 0.381);
+  } else tire(0.62, 0);
+  g.pipe(
+    jade,
+    [
+      [0.62, 0.441, 0],
+      [0.146, 1, 0],
+      [0.032, 0.393, 0],
+      [0.62, 0.441, 0],
+    ],
+    0.046,
+    6,
+  );
+
+  g.pipe(
+    slate,
+    [
+      [-0.61, 0.44, 0],
+      [-0.449, 0.94, 0],
+      [0.146, 1, 0],
+    ],
+    0.044,
+    6,
+  );
+  g.beam(jade, [-0.449, 0.94, 0], [0.032, 0.393, 0], 0.041);
+  g.pipe(
+    zinc,
+    [
+      [-0.452, 1.198, -0.282],
+      [-0.431, 1.168, 0],
+      [-0.452, 1.198, 0.282],
+    ],
+    0.038,
+    6,
+  );
+  g.box(zinc, -0.434, 1.027, 0, 0.044, 0.28, 0.044);
+  g.box(shadow, 0.146, 1.043, 0, 0.279, 0.088, 0.154);
+  if (cart) {
+    g.box(rust, 0.84, 0.629, 0, 1.141, 0.138, 0.847);
+    for (const d of [-1, 1]) {
+      g.box(jade, 0.84, 0.832, d * 0.409, 1.1, 0.32, 0.055);
+      g.box(jade, 0.84 + 0.55 * d, 0.832, 0, 0.055, 0.32, 0.837);
+    }
+    for (let i = 0; i < 4; i++) g.box(i % 2 ? cream : step, 0.51 + 0.26 * i, 0.943, 0, 0.24, 0.49 + 0.124 * i, 0.611);
+  }
+  return g;
+}
+export function bins() {
+  const g = new Building();
+  for (const d of [-1, 1]) {
+    g.box(d === 1 ? jade : slate, 0.361 * d, 0.526, 0, 0.657, 0.893, 0.594);
+    g.box(soot, 0.361 * d, 0.99, 0, 0.712, 0.103, 0.648);
+    g.box(cream, 0.361 * d, 0.735, -0.303, 0.261, 0.163, 0.024);
+    for (const k of [-1, 1]) g.disc(soot, [d * 0.36 + 0.27 * k, 0.128, 0.173], 0.117, 0.076, "x", 8);
+  }
+  return g;
+}

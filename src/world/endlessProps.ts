@@ -29,7 +29,7 @@ const KEEP_RADIUS = 655;
 export interface Roadside {
   setCenterline(line: ReadonlyArray<Vec2>): void;
   update(carPos: Vec2, elapsed?: number): void;
-  nearbySound(carPos: Vec2): MemorySound | null;
+  nearbySite(carPos: Vec2): (MemorySound & { caption?: string }) | null;
   dispose(): void;
 }
 
@@ -429,7 +429,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
     }
   }
 
-  function nearbySound(car: Vec2): MemorySound | null {
+  function nearbySite(car: Vec2): MemorySound | null {
     let nearest = 103;
     let place: MemorySound | null = null;
     for (const [idx, mesh] of sites) {
@@ -458,7 +458,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
     plaster.dispose();
     proto.shadow.material?.dispose();
   }
-  return { setCenterline, update, nearbySound, dispose };
+  return { setCenterline, update, nearbySite, dispose };
 }
 
 function mulberry32(a: number): () => number {

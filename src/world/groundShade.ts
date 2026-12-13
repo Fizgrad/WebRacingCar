@@ -4,7 +4,7 @@ import { DirectionalLight, MeshBuilder, Scene, ShaderMaterial, Vector3 } from ".
 /** One instanced ground projection for the trees, rocks and cottages. Its
  * horizontal scale is the crown radius; Z is the depth of its shadow at noon.
  * Keep this independent of the prop's random local rotation. */
-export function groundShade(scene: Scene) {
+export function groundShade(scene: Scene, paved = false, flat = false) {
   const material = new ShaderMaterial("verge.shade", scene, {
     vertexSource: `
       precision highp float;
@@ -34,7 +34,7 @@ export function groundShade(scene: Scene) {
         local = position.xz;
         fade = 1. - smoothstep(85.,260.,length(cameraPosition-origin));
         vec2 p = origin.xz + offset;
-        gl_Position = viewProjection * vec4(p.x,elevation(p)+.031,p.y,1.);
+        gl_Position = viewProjection * vec4(p.x,${flat ? "0." : "elevation(p)"}+${paved ? ".15" : ".031"},p.y,1.);
       }`,
     fragmentSource: `
       precision highp float;

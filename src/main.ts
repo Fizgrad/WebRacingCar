@@ -16,6 +16,7 @@ import { TrackDesigner } from "./track/designer";
 import { createVehicle, type Vehicle } from "./vehicle/vehicle";
 import { APEX_RS, type CarSpec } from "./vehicle/cars";
 import { buildRoadside, type Roadside } from "./world/endlessProps";
+import { buildCounty } from "./world/county/town";
 import { buildDreamscape } from "./world/dreamscape";
 import { MemoryRoad, memorySeedForPath } from "./world/memoryRoad";
 import { Input } from "./game/input";
@@ -175,6 +176,7 @@ let lastJourneyPosition: { x: number; z: number } | null = null;
 let captionUntil = 0;
 let intrusiveUntil = 0;
 let nextIntrusionAt = 30;
+let lastSiteCaption: string | undefined;
 let intrusionIndex = 0;
 let memoryIntensity = 0;
 let memoryMood = 0;
@@ -200,6 +202,7 @@ function resetDreamJourney(): void {
   captionUntil = 0;
   intrusiveUntil = 0;
   nextIntrusionAt = TEXT_QUIET_SECONDS;
+  lastSiteCaption = undefined;
   intrusionIndex = 0;
   memoryIntensity = 0;
   memoryMood = 0;
@@ -238,6 +241,7 @@ function installMemoryRoad(
   clearance: RoadClearance,
 ): void {
   disposeMemoryRoad();
+  if (ctx.setting === "county") return;
   memoryRoad = new MemoryRoad(ctx, phys, { seed, streaming, clearance });
   memoryRoad.setCenterline(points);
 }
@@ -245,6 +249,16 @@ function installMemoryRoad(
 // ── menu ──────────────────────────────────────────────────────────────────
 
 const menu = createMenu(ctx, menuEl, {
+  setting: (value) => {
+    ctx.setting = value;
+    const county = value === "county";
+    appRoot.dataset.setting = value;
+    memoryAtmosphere.reset();
+    ctx.daylight.county = county;
+    ctx.landscape.setCounty(county);
+    dreamSky.setCounty(county);
+    dreamscape.root.setEnabled(!county);
+  },
   selectCar: (car) => { selectedCar = car; },
   preset: enterDriveModePreset,
   endless: enterDriveModeEndless,
@@ -272,7 +286,7 @@ function showMenu(): void {
   minimap.hide();
   resetDreamJourney();
   setMobileDrivingControlsVisible(false);
-  dreamscape.root.setEnabled(true);
+  dreamscape.root.setEnabled(ctx.setting === "valley");
   menu.show(selectedCar);
   syncRadioUi();
 }
@@ -323,11 +337,11 @@ function startDrive(built: BuiltTrack): void {
   ctx.scene.fogEnabled = true;
   dreamSky.root.setEnabled(true);
   ground.follow(built.spawn.position);
-  dreamscape.root.setEnabled(true);
+  dreamscape.root.setEnabled(ctx.setting === "valley");
   const seed = memorySeedForPath(built.centerline) ^ (Math.random() * 0xffffffff);
   installMemoryRoad(built.centerline, seed, false, built.clearance);
   vehicle = createVehicle(ctx, phys, built.spawn, selectedCar);
-  roadside = buildRoadside(ctx, phys, {
+  roadside = ctx.setting === "county" ? buildCounty(ctx, phys, built.clearance, seed, false) : buildRoadside(ctx, phys, {
     seed,
     exclusions: [{ x: built.spawn.position.x, z: built.spawn.position.z, radius: 14 }],
     clearance: built.clearance,
@@ -347,7 +361,7 @@ function startDrive(built: BuiltTrack): void {
   minimap.setCenterline(built.centerline, built.closed);
   minimap.show();
   resetDreamJourney();
-  showDreamCaption("这条路记得你 / THE ROAD REMEMBERS", 7.5);
+  showDreamCaption(ctx.setting === "county" ? "回川县 · 一九九七年 / HUICHUAN, 1997" : "这条路记得你 / THE ROAD REMEMBERS", 7.5);
   setMobileDrivingControlsVisible(true);
 }
 
@@ -394,7 +408,7 @@ function enterDriveModeEndless(): void {
   minimap.setCenterline(endless.centerline);
   minimap.show();
   resetDreamJourney();
-  showDreamCaption("一直走，直到公路忘记你 / DRIVE UNTIL THE ROAD FORGETS", 8.5);
+  showDreamCaption(ctx.setting === "county" ? "回川县 · 末班车已开走 / LAST BUS HOME" : "一直走，直到公路忘记你 / DRIVE UNTIL THE ROAD FORGETS", 8.5);
   setMobileDrivingControlsVisible(true);
 }
 
@@ -407,7 +421,7 @@ function createEndlessWorld(seed: number): {
   const spawn2d = { x: stream.spawn.position.x, z: stream.spawn.position.z };
   stream.update(spawn2d);
   installMemoryRoad(stream.centerline, seed ^ 0x6d2b79f5, true, stream.clearance);
-  const props = buildRoadside(ctx, phys, {
+  const props = ctx.setting === "county" ? buildCounty(ctx, phys, stream.clearance, seed, true) : buildRoadside(ctx, phys, {
     seed, clearance: stream.clearance, exclusions: stream.sceneryExclusions, streaming: true, occupied: landmarkNearby,
   });
   props.setCenterline(stream.centerline);
@@ -600,8 +614,17 @@ ctx.engine.runRenderLoop(() => {
     memoryIntensity = roadState?.intensity ?? 0;
     const atmosphere = memoryAtmosphere.update(driveElapsed, memoryIntensity);
     memoryMood = atmosphere.mood;
+    const site = roadState?.sound ? null : roadside?.nearbySite(pos);
+    // Town blocks can be just a second apart at speed. Keep a quiet gap
+    // between lines and don't repeat a caption while parked at a landmark.
     if (roadState?.caption) showDreamCaption(roadState.caption);
     else if (textEventsEnabled && atmosphere.caption) showDreamCaption(atmosphere.caption, 7.2);
+    else if (textEventsEnabled && site?.caption && site.caption !== lastSiteCaption
+        && Math.hypot(site.dx, site.dz) <= 23 && driveElapsed > captionUntil + 12
+        && driveElapsed > intrusiveUntil + 2 && nextIntrusionAt - driveElapsed > 7) {
+      showDreamCaption(site.caption);
+      lastSiteCaption = site.caption;
+    }
 
     appRoot!.style.setProperty(
       "--memory-haze-opacity",
@@ -625,7 +648,7 @@ ctx.engine.runRenderLoop(() => {
     raceTimer?.update({ x: pos.x, z: pos.z, yaw }, dt);
     tireEffects.update(pos, yaw, vehicle.tireSlip, speed, dt, selectedCar, vehicle.meadowWheels);
     const dusk = .5 - .5 * Math.sin((memoryMood + .5) * Math.PI / 2);
-    const source = roadState?.sound ?? roadside?.nearbySound(pos) ?? null;
+    const source = roadState?.sound ?? site ?? null;
     sound.update(vehicle, selectedCar, speed, yaw, dusk, memoryIntensity, source);
 
     if (dreamCaption && driveElapsed > captionUntil) {
@@ -650,8 +673,13 @@ ctx.engine.runRenderLoop(() => {
 
   const ambienceFocus = vehicle?.root.position ?? ambienceOrigin;
   ctx.daylight.update(memoryMood, elapsedSeconds);
+  if (ctx.setting === "county" && mode !== "design") {
+    ctx.scene.fogColor.copyFrom(ctx.daylight.haze);
+    ctx.scene.fogStart = 25;
+    ctx.scene.fogEnd = 285;
+  }
   dreamSky.update(ambienceFocus);
-  if (mode !== "design") dreamscape.update(elapsedSeconds, ambienceFocus, mode === "menu");
+  if (mode !== "design" && ctx.setting === "valley") dreamscape.update(elapsedSeconds, ambienceFocus, mode === "menu");
 
   ctx.scene.render();
 
