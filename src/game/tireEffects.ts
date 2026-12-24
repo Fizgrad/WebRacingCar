@@ -1,4 +1,4 @@
-import { elevation } from "../world/elevation";
+import { elevation, type Elevation } from "../world/elevation";
 import { Mesh, ShaderMaterial, Vector3, VertexData } from "../babylon";
 import type { RenderContext } from "../render/scene";
 import { relativeGLSL } from "../render/relative";
@@ -24,10 +24,16 @@ export class TireEffects {
   private clock = 0;
   private next = 0;
   private nextSteam = 0;
+  private nextPuff = 0;
+  private readonly daylight: RenderContext["daylight"];
   private lastEmission = 0;
   private readonly origin = new Vector3();
 
-  constructor({ scene, daylight }: RenderContext) {
+  private readonly height: Elevation;
+
+  constructor({ scene, daylight, elevation: height = elevation }: RenderContext) {
+    this.height = height;
+    this.daylight = daylight;
     const data = new VertexData();
     data.positions = this.positions;
     data.colors = this.params;
@@ -45,6 +51,9 @@ export class TireEffects {
     this.mesh.material = this.material;
     this.mesh.isPickable = false;
     this.mesh.isVisible = false;
+    this.material.setFloat("now", 0);
+    // Start compiling with the preview instead of during the first skid.
+    scene.onAfterRenderObservable.addOnce(() => this.material.isReady(this.mesh, false));
   }
 
   update(vehicle: Vehicle, yaw: number, speedMs: number, dt: number, car: CarSpec, hit?: Impact): void {
@@ -68,7 +77,9 @@ export class TireEffects {
       this.nextSteam = this.clock + .14;
       changed = true;
     }
-    const rolling = (slip > .32 || (meadowWheels & 12) !== 0) && speedMs > 7;
+    const spray = this.daylight.weather === "rain" && speedMs > 9;
+    const rolling = (spray || slip > .32 || (meadowWheels & 12) !== 0) && speedMs > 7;
+    const canPuff = this.clock >= this.nextPuff;
     if (!rolling) this.last.length = 0;
     if (!rolling || this.clock < this.next) {
       if (changed) this.upload();
@@ -79,11 +90,17 @@ export class TireEffects {
     const dust = Math.min(.87, speedMs / 52 + .23 * slip);
     let emitting = false;
     for (const side of [-1, 1]) {
-      const k = side > 0 ? 1 : 0;
+      const k = side > 0 ? 0 : 1;
+      // Bits 2 and 3 are the rear +X and -X suspension contacts.
+      const mask = 1 << (2 + k);
+      if (!(vehicle.groundedWheels & mask)) {
+        this.last[k] = undefined;
+        continue;
+      }
       const x = pos.x - dx * rearZ + side * dz * rearX;
       const z = pos.z - dz * rearZ - side * dx * rearX;
       const previous = this.last[k];
-      const grass = (meadowWheels & (1 << (2 + k))) !== 0;
+      const grass = (meadowWheels & mask) !== 0;
       const strength = grass ? dust : slip;
       const marking = !grass && slip > .32;
       if (previous && marking) {
@@ -93,25 +110,30 @@ export class TireEffects {
           const w = 0.152 / d;
           const u = vz * w, v = -vx * w;
           const idx = this.mark * 2 + k;
-          const lastY = elevation(previous.x, previous.z) + .082, y = elevation(x, z) + .082;
+          const lastY = this.height(previous.x, previous.z, pos.y) + .082, y = this.height(x, z, pos.y) + .082;
           this.positions.set([
             previous.x - u, lastY, previous.z - v, previous.x + u, lastY, previous.z + v,
             x + u, y, z + v, x - u, y, z - v,
           ], idx * 12);
-          this.stamp(idx, strength, 0);
+          this.stamp(idx, strength * (spray ? .52 : 1), 0);
+          changed = true;
         }
       }
-      if (grass || slip > .55) {
+      if (canPuff && (spray || grass || slip > .55)) {
         emitting = true;
         const idx = (TRAIL_PAIRS + this.puff) * 2 + k;
-        for (let i = 0; i < 4; i++) this.positions.set([x, elevation(x,z) + 0.306, z], idx * 12 + i * 3);
-        this.stamp(idx, strength, side * (grass ? 2 : 1));
+        const y = this.height(x, z, pos.y) + .306;
+        for (let i = 0; i < 4; i++) this.positions.set([x, y, z], idx * 12 + i * 3);
+        this.stamp(idx, spray ? dust : strength, side * (spray ? 3 : grass ? 2 : 1));
       }
       this.last[k] = marking ? { x, z } : undefined;
     }
-    this.upload();
-    this.mark = (this.mark + 1) % TRAIL_PAIRS;
-    if (emitting) this.puff = (this.puff + 1) % PUFF_PAIRS;
+    if (changed || emitting) this.upload();
+    if (changed) this.mark = (this.mark + 1) % TRAIL_PAIRS;
+    if (emitting) {
+      this.puff = (this.puff + 1) % PUFF_PAIRS;
+      this.nextPuff = this.clock + .045 / this.daylight.quality.particles;
+    }
     if (navigator.vibrate && slip > 0.6) navigator.vibrate(25);
     this.next = this.clock + 0.045;
   }
@@ -145,7 +167,7 @@ export class TireEffects {
     this.positions.fill(0);
     this.last.length = 0;
     this.mark = this.puff = this.clock = this.next = 0;
-    this.nextSteam = this.lastEmission = 0;
+    this.nextSteam = this.nextPuff = this.lastEmission = 0;
   }
 
   dispose(): void {
@@ -172,8 +194,9 @@ function tireMaterial(scene: RenderContext["scene"]) {
         vec3 p=position-cameraPosition;
         if (abs(color.b)>.5) {
           vec3 across=vec3(view[0].x,view[1].x,view[2].x);
+          bool wet = abs(color.b)>2.5;
           p += across*(uv.x*(.54+.88*t) + color.b*t*.227);
-          p.y += uv.y*(.294+.55*t)+.698*t;
+          p.y += (uv.y*(.294+.55*t)+.698*t)*(wet ? .59 : 1.);
           noiseUV = uv*.135 + vec2(color.a,-t*.103);
         } else {
           noiseUV=position.xz*.47;
@@ -193,8 +216,10 @@ function tireMaterial(scene: RenderContext["scene"]) {
         if (abs(params.z)>.5) {
           float plume = 1.-smoothstep(.06,.99,length(local)+.49*(tex.b-.5));
           float alpha = plume*(1.-smoothstep(.01,1.235,t))*(.14+.232*tex.g);
-          bool dust = abs(params.z) > 1.5;
-          vec3 tint = dust ? vec3(.632,.467,.288) : vec3(.802,.807,.793);
+          bool wet = abs(params.z)>2.5;
+          if (wet) alpha *= 1.-smoothstep(.04,.56,t);
+          bool dust = !wet && abs(params.z) > 1.5;
+          vec3 tint = dust ? vec3(.632,.467,.288) : wet ? vec3(.674,.779,.875) : vec3(.802,.807,.793);
           gl_FragColor=vec4(mix(haze,tint,dust ? .79 : .611),alpha*params.y);
         } else {
           float u=abs(local.x);

@@ -31,24 +31,24 @@ export function lampPool(scene: Scene, daylight: Daylight, flat: boolean) {
       #endif
       patchUV=position.xz;
       p=relativePoint(model,position);
-      p.y=rolling*elevation((model*vec4(position,1.)).xz)+.164-cameraPosition.y;
+      p.y=mix(p.y,elevation((model*vec4(position,1.)).xz)-cameraPosition.y,rolling)+.164;
       gl_Position=projectRelative(p);
     }`,
       fragmentSource: `
     precision highp float;
     varying vec2 patchUV;
     varying vec3 p;
-    uniform vec3 cameraPosition,skyColor;
+    uniform vec3 cameraPosition,climate;
     uniform sampler2D noiseMap;
     void main(){
-      float night=1.-smoothstep(.38,.72,skyColor.g);
+      float night=1.-smoothstep(.19,.736,climate.x);
       float close=1.-smoothstep(61.,155.,length(p));
       vec2 q=patchUV;
       float soft=1.-smoothstep(.07,1.,length(q));
       float rain=texture2D(noiseMap,(p.xz+cameraPosition.xz)*vec2(.23,.67)).g;
 
       float glint=exp(-44.*q.y*q.y)*smoothstep(.29,.74,rain);
-      gl_FragColor=vec4(.986,.644,.282,(.281+.16*glint)*soft*night*close);
+      gl_FragColor=vec4(.986,.644,.282,(.31+(.13+.16*climate.z)*glint)*soft*night*close);
     }`,
     },
     { attributes: ["position"], uniforms: [...relativeUniforms], needAlphaBlending: true },

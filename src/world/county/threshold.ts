@@ -1,6 +1,26 @@
-import { Building } from "./signs";
-import { amber, cream, jade, pane, plaster, red, rust, shadow, slate, soot, step, tube, zinc } from "./palette";
+import { Building, streetNames } from "./signs";
+import { amber, cream, jade, pane, plaster, red, rust, shadow, slate, soot, step, tile, tube, zinc } from "./palette";
 import type { Vertex } from "../sceneryMesh";
+
+/** Guide boards sit on the two bridge barriers. Local +X is the left
+ * turn as seen through the windscreen. */
+export function directionBoard(half: number, left: string, right: string) {
+  const g = new Building();
+  g.box(zinc, 0, 6.61, 0, half * 2 + .9, .27, .36);
+  for (const side of [1, -1]) {
+    g.box(zinc, side * (half + .36), 3.41, 0, .22, 6.8, .28);
+    const id = streetNames.indexOf(side === 1 ? left : right);
+    const x = side * 3.65;
+    g.box(slate, x, 6.64, -.18, 6.92, 2.38, .23);
+    g.box(jade, x, 6.64, -.32, 6.77, 2.22, .12);
+    g.sign(40 + id, .82 * x, 6.64, -.404, 5.11, 2.04);
+    g.box(tile, side * 5.86, 6.64, -.425, 1.32, .16, .048);
+    for (const v of [1, -1]) {
+      g.beam(tile, [side * 6.47, 6.64, -.425], [side * 5.92, 6.64 + v * .52, -.425], .16, .051);
+    }
+  }
+  return g;
+}
 
 /** The old gate is a real over-road span. Even its deepest sag is above
  * a 5 m opening. The pillars are placed independently on the pavements. */

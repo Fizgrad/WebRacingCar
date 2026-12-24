@@ -1,0 +1,208 @@
+/* Controls share the glass and split-flap typography of the radio. */
+#driveTools {
+  position: fixed;
+  z-index: 9;
+  display: flex;
+  gap: 1px;
+  padding: 3px;
+  color: var(--ivory);
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+#driveTools button, #closeSettings, #photoTools button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 38px;
+  border-radius: 4px;
+  touch-action: manipulation;
+}
+#driveTools button:hover, #closeSettings:hover, #photoTools button:hover {
+  background: #ffe3ee24;
+  color: var(--rose);
+}
+#driveTools svg, #photoTools svg { width: 21px; height: 21px; }
+[data-mode="menu"] #driveTools { right: var(--right); top: calc(var(--top) + 72px); }
+[data-mode="menu"] #driveTools button:not(#openSettings) { display: none; }
+[data-mode="drive"] #driveTools {
+  right: max(var(--edge),env(safe-area-inset-right));
+  bottom: max(var(--edge),env(safe-area-inset-bottom));
+}
+#performance:not([hidden]) ~ :is(#hud,#driveHints) { display: none; }
+#performance { background: #141520f7; }
+#app:has(#settings[open]) :is(#dreamCaption, #driveHints, #mobileControls, #driveTools) { visibility: hidden; }
+#settings {
+  color: var(--ivory);
+  width: min(354px,100vw - 20px);
+  max-height: calc(100dvh - 2*max(12px,env(safe-area-inset-top)));
+  margin: auto max(12px,var(--edge)) auto auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 22px;
+  background: linear-gradient(153deg,#30273df7,#221f32fc 61%);
+  box-shadow: 0 14px 55px #100a2245;
+  font: 14px/1.45 var(--type);
+  scrollbar-width: thin;
+  scrollbar-color: #d69cb7 transparent;
+  overscroll-behavior: contain;
+  user-select: none;
+}
+#settings::backdrop { background: #110b250f; }
+#settings header { display: flex; align-items: center; justify-content: space-between; }
+#settings header small { font: 10px/1.4 var(--mono); color: var(--rose); letter-spacing: .17em; }
+#settings h2 { font: 500 24px/1.4 var(--book); letter-spacing: .1em; margin: 4px 0 0; }
+#closeSettings { margin-top: -6px; font: 23px var(--type); background: #f8dee913; }
+#settings kbd { margin-left: 6px; font: 11px var(--mono); color: var(--rose); }
+#settings fieldset { position: relative; border: 0; margin: 19px 0; padding: 0; min-width: 0; }
+#settings legend { margin-bottom: 8px; padding: 0; font-weight: 500; }
+#settings p { color: #d6c8d8; font-size: 12px; margin: 7px 0 0; }
+#settings .segments { display: grid; gap: 4px; grid-template-columns: repeat(3,1fr); }
+#settings .views { grid-template-columns: 1fr 1.18fr 1fr 1.16fr; }
+#settings label { cursor: pointer; }
+#settings input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#settings label span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 0;
+  color: #efe3eb;
+  background: #fbf3ff0e;
+  border: 1px solid #f3edff12;
+  border-radius: 5px;
+  font-size: 13px;
+}
+#settings label:hover span { background: #fbf3ff1f; }
+#settings input:focus-visible + span { outline: 2px solid var(--ivory); outline-offset: 2px; }
+#settings input:checked + span { background: #ffc3d8; border-color: #ffd6e3; color: #372636; font-weight: 600; }
+#settings .hours span { font-size: 12px; }
+#settings .hours span::before {
+  width: 14px; height: 14px; border-radius: 50%; content: ""; background: var(--swatch);
+  box-shadow: inset 0 0 0 1px #fae4de3a;
+}
+#settings .autoHour { position: absolute; right: 0; top: -32px; }
+#settings .autoHour span { font-size: 12px; padding: 2px 9px; }
+#settings .switch {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  border-top: 1px solid #dfc9de18;
+}
+#antialiasHint { margin: 0 8px; color: #d5c9d9; font-size: 11px; }
+#settings .switch input {
+  appearance: none; width: 36px; height: 20px; border-radius: 12px;
+  background: #f7e6f733; cursor: pointer; margin: 0 0 0 auto; padding: 3px;
+}
+#settings .switch input::before {
+  content: ""; display: block; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--ivory);
+}
+#settings .switch input:checked { background: var(--rose); }
+#settings .switch input:checked::before { background: var(--ink); transform: translateX(16px); }
+#doneSettings {
+  background: var(--ivory); color: var(--ink); width: 100%; padding: 12px;
+  font-weight: 600; border-radius: 5px; margin-top: 9px; letter-spacing: .08em;
+}
+#doneSettings:hover { background: var(--rose); }
+.touch #settings kbd { display: none; }
+.touch[data-mode="drive"] #driveTools {
+  top: calc(var(--inset) + 157px);
+  left: max(var(--edge),env(safe-area-inset-left)); bottom: auto; right: auto;
+}
+@media (max-height: 730px), (max-width: 490px) {
+  #settings { padding: 16px 18px; }
+  #settings fieldset { margin: 13px 0; }
+  #settings h2 { font-size: 21px; }
+  #settings label span { padding: 8px 0; }
+  #settings .switch { min-height: 36px; }
+}
+@media (max-width: 740px), (max-height: 520px) {
+  [data-mode="menu"] #driveTools { top: calc(var(--top) + 51px); }
+  .touch[data-mode="drive"] #driveTools { top: calc(var(--inset) + 111px); }
+  #driveTools button { width: 36px; height: 35px; }
+}
+@media (max-height: 430px) {
+  #performance { transform: scale(.69); }
+  #settings { padding: 11px 17px; }
+  #settings header small, #settings p { display: none; }
+  #settings fieldset { margin: 12px 0; }
+}
+@media (max-width: 414px) {
+  #settings { margin: auto; }
+  #settings .hours span { gap: 4px; }
+}
+
+.photograph > :not(#renderCanvas, #photoTools, #settings),
+.photograph:has(#settings[open]) #photoTools { display: none !important; }
+#photoTools {
+  position: fixed; inset: 0; pointer-events: none; color: var(--ivory); z-index: 10;
+  font: 13px/1.4 var(--type); user-select: none;
+}
+#photoTools button {
+  pointer-events: auto; touch-action: none;
+  color: var(--ivory); border: 1px solid var(--line); background: var(--glass);
+  font-size: 18px; width: 43px; height: 43px;
+}
+#photoTools :is(button.pressed,button:hover) { background: var(--ivory); color: var(--ink); }
+#photoTools header {
+  display: flex; justify-content: space-between; align-items: center;
+  margin: var(--inset) max(var(--edge),env(safe-area-inset-right)) 0 max(var(--edge),env(safe-area-inset-left));
+}
+#photoTools strong, #photoStatus:not(:empty), .photoHint {
+  padding: 8px 14px; background: var(--glass); border-radius: 4px;
+}
+#photoLens { font: 13px var(--mono); color: var(--rose); margin-left: 10px; }
+#photoTools #leavePhoto { width: auto; padding: 0 15px; font-size: 14px; }
+#photoTools :is(footer,.photoPad,.photoLift) {
+  position: absolute;
+  bottom: max(var(--edge),env(safe-area-inset-bottom));
+}
+#photoTools footer {
+  left: 50%; translate: -50% 0; display: grid; justify-items: center; gap: 10px;
+}
+#photoTools nav { display: flex; gap: 6px; align-items: center; }
+#photoTools #capture {
+  width: 56px; height: 56px; color: #ffe4e1; border-radius: 50%;
+}
+#photoTools #capture:hover { color: var(--ink); }
+#photoTools #capture svg { width: 38px; height: 38px; }
+.photoHint { white-space: nowrap; }
+#photoStatus {
+  position: absolute; top: 15%; left: 50%; translate: -50% 0;
+}
+.photoPad,.photoLift { display: none; gap: 6px; }
+.touch .photoPad { display: grid; left: max(var(--edge),env(safe-area-inset-left)); }
+.touch .photoLift { display: grid; right: max(var(--edge),env(safe-area-inset-right)); }
+.photoPad button:first-child { grid-column: 2 / 3; }
+.photoPad button:nth-child(2) { grid-column: 1 / 2; }
+.photoPad button:last-child { grid-column: 3 / 4; }
+.touch .photoHint { display: none; }
+@media (max-width: 640px) {
+  .touch #photoTools footer { bottom: calc(111px + max(var(--edge),env(safe-area-inset-bottom))); }
+  .photoHint { display: none; }
+}
+
+/* Keep view and settings controls reachable with the profiler open. */
+.touch[data-mode="drive"]:has(#performance:not([hidden])) #driveTools {
+  left: max(env(safe-area-inset-left) + 229px, 240px);
+  top: calc(var(--inset) + 77px);
+}
+@media (max-height: 570px) {
+  .touch[data-mode="drive"]:has(#performance:not([hidden])) #driveTools {
+    left: max(env(safe-area-inset-left) + 176px, 184px);
+    top: calc(var(--inset) + 56px);
+  }
+  .keys span:nth-last-child(-n+3) { display: none; }
+}
+@media (max-width: 600px) and (min-height: 510px) {
+  .touch[data-mode="drive"]:has(#performance:not([hidden])) #driveTools {
+    left: max(var(--edge),env(safe-area-inset-left)); top: calc(var(--inset) + 304px);
+  }
+}
+@media (max-width: 414px) {
+  #performance { transform: scale(.68); }
+  .touch[data-mode="drive"]:has(#performance:not([hidden])) #driveTools {
+    top: calc(var(--inset) + 263px);
+  }
+}

@@ -10,6 +10,9 @@ interface Piece {
 export interface PropOptions {
   shade?: TransformNode;
   supported?: RAPIER.RigidBody[];
+  /** Minimum post-impact motion (m/s at 1 m from the pivot) to tear an
+   * anchored object loose. Without a threshold, even a soft touch works. */
+  releaseSpeed?: number;
   /** Build the broken parts only on a hard impact, in the original
    * object's local coordinates. Each collider carries its share of mass. */
   fracture?: () => { node: TransformNode; collider: RAPIER.ColliderDesc }[];
@@ -21,6 +24,11 @@ interface Prop extends Piece, PropOptions {
   pieces?: Piece[];
   record?: Set<string>;
   key?: string;
+}
+
+/** Stable through streaming. The position must be the original pivot. */
+export function propKey(name: string, origin: { x: number; z: number }) {
+  return name + ":" + origin.x + ":" + origin.z;
 }
 
 /** Ground-pivoted props. A sleeping dynamic body lets Rapier solve the
@@ -38,7 +46,7 @@ export class Breakables {
     const rotation = node.rotationQuaternion?.clone() ?? node.rotation.toQuaternion();
     // Finite routes can stream the same plot in again on a later lap.
     // Keep only the identity of displaced props, never their old bodies.
-    const key = record ? node.name + ":" + origin.x + ":" + origin.z : undefined;
+    const key = record ? propKey(node.name, origin) : undefined;
     const prop = { body, node, origin, rotation, record, key, ...options };
     if (key && record?.has(key)) {
       body.setEnabled(false);
@@ -110,10 +118,21 @@ export class Breakables {
       // Changing groups or leaving a contact island during a restart can
       // wake a motionless prop. Do not knock it down again in that case.
       for (const body of this.activated) {
-        if (!this.intact.has(body.handle)) continue;
+        const prop = this.intact.get(body.handle);
+        if (!prop) continue;
         const v = body.linvel(), w = body.angvel();
-        if (Math.hypot(v.x, v.y, v.z, w.x, w.y, w.z) > .001) this.release(body);
-        else body.sleep();
+        const motion = Math.hypot(v.x, v.y, v.z, w.x, w.y, w.z);
+        if (motion > (prop.releaseSpeed ?? .001)) {
+          this.release(body);
+        } else {
+          // Rapier already transferred the impact impulse to the car.
+          // Seat a lightly grazed rail back on its posts before it drifts.
+          if (prop.releaseSpeed) {
+            body.setTranslation(prop.origin, false);
+            body.setRotation(prop.rotation, false);
+          }
+          body.sleep();
+        }
       }
       this.activated.length = 0;
     }

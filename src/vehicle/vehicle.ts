@@ -12,7 +12,7 @@ import type { PhysicsWorld } from "../physics/world";
 import type { InputState } from "../game/input";
 import { createCarModel } from "./model";
 import type { CarSpec } from "./cars";
-import { DriverControls, resolveLongitudinalCommands } from "./controlLogic";
+import { DriverControls } from "./controlLogic";
 import { Powertrain } from "./powertrain";
 import { TyrePatch } from "./tyres";
 import { Damage, type Impact } from "./damage";
@@ -57,6 +57,9 @@ export interface Vehicle {
   takeImpact(): Impact | undefined;
   /** Tyre scrub 0–1 for smoke, tracks and sound. */
   tireSlip: number;
+  /** Filtered pedal pressure and suspension response for the camera. */
+  brake: number;
+  heave: number;
   /** Bit masks in wheel order (front left, front right, rear left, rear right). */
   groundedWheels: number;
   meadowWheels: number;
@@ -85,7 +88,7 @@ export function createVehicle(
   spawn: { position: Vector3; yaw: number },
   spec: CarSpec,
 ): Vehicle {
-  const { scene, daylight } = ctx;
+  const { scene, daylight, elevation: height = elevation } = ctx;
   const { world, rapier } = phys;
 
   const RAY_LENGTH =
@@ -102,7 +105,13 @@ export function createVehicle(
     .setCcdEnabled(true)
     .setCanSleep(false);
   const body = world.createRigidBody(bodyDesc);
-  setYaw(body, spawn.yaw);
+  function alignToGround(position: Vector3, yaw: number) {
+    const [cross, rise] = localSlope(position.x, position.z, yaw, height, position.y);
+    const attitude = Quaternion.RotationYawPitchRoll(yaw, -Math.atan(rise), Math.atan(cross));
+    body.setRotation(attitude, true);
+    return attitude;
+  }
+  const orientation = alignToGround(spawn.position, spawn.yaw);
 
   const half = spec.chassisHalf;
   const chassisVolume = half.x * 2 * half.y * 2 * half.z * 2;
@@ -122,6 +131,33 @@ export function createVehicle(
   ]));
   if (cabin) {
     world.createCollider(cabin.setCollisionGroups(CHASSIS).setDensity(0).setFriction(.32), body);
+  }
+
+  // On open asphalt the global CCD pass spends more time on the county's
+  // static meshes than on the car. First bound both shells over one fixed
+  // step. Keep full CCD whenever the sweep could touch anything, including
+  // the road itself on a crest. Airborne, spinning and very fast cars always
+  // take the full path. Loose scenery keeps its own CCD independently.
+  const envelope = new rapier.Cuboid(1, 1, 1);
+  const center = new Vector3();
+  const lift = (roof - half.y) * .5;
+  const radius = Math.hypot(half.x, roof, half.z);
+  function needsSweep(dt: number, p: RAPIER.Vector, q: RAPIER.Rotation, velocity: RAPIER.Vector,
+    omega: RAPIER.Vector, speed: number) {
+    if (v.groundedWheels !== 15 || speed < 5 || speed > 55 || Math.abs(velocity.y) > 9 || dt > .017) return true;
+    const turn = Math.hypot(omega.x, omega.y, omega.z);
+    if (turn > 2.5) return true;
+    const x = 2*(q.x*q.y - q.w*q.z), y = 1 - 2*(q.x*q.x + q.z*q.z), z = 2*(q.y*q.z + q.w*q.x);
+    if (y < .9) return true;
+    center.set(p.x + lift*x, p.y + lift*y, p.z + lift*z);
+    // Project velocity onto chassis up so grades do not inflate the
+    // downward reach. Allow for rotation, acceleration and solver slop.
+    const padding = .13 + radius * turn * dt;
+    const reach = Math.hypot(speed, velocity.y) * dt + padding;
+    envelope.halfExtents.x = half.x + reach;
+    envelope.halfExtents.z = half.z + reach;
+    envelope.halfExtents.y = lift + half.y + padding + dt*Math.abs(velocity.x*x + velocity.y*y + velocity.z*z);
+    return !!world.intersectionWithShape(center, q, envelope, undefined, CHASSIS, undefined, body);
   }
 
   // ── visual ──
@@ -159,6 +195,7 @@ export function createVehicle(
   const tmpSpinQ = new Quaternion();
   const tmpWheelQ = new Quaternion();
 
+  let previousSpeed = 0;
   const controls = new DriverControls();
   const transmission = new Powertrain(spec);
   const tyre = new TyrePatch(spec);
@@ -173,18 +210,20 @@ export function createVehicle(
   }
 
   function reset(position: Vector3, yaw: number): void {
+    body.enableCcd(true);
     body.setTranslation({ x: position.x, y: position.y, z: position.z }, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     body.resetForces(true);
     body.resetTorques(true);
-    setYaw(body, yaw);
+    alignToGround(position, yaw);
     damage.reset();
     panels.restore();
     controls.reset();
     transmission.reset();
     v.tireSlip = v.groundedWheels = v.meadowWheels = 0;
-    model.setLights(false, false);
+    v.brake = v.heave = previousSpeed = model.shell.rotation.x = 0;
+    model.setLights(0, false);
     for (const wheel of wheels) {
       wheel.spinAngle = wheel.lastSteerAngle = 0;
       wheel.lastSpringLen = spec.suspensionRest;
@@ -213,11 +252,17 @@ export function createVehicle(
     else controls.step(dt, input, speed, signedForwardSpeed, spec);
     const longitudinal = disabled
       ? { forwardDrive: 0, reverseDrive: 0, serviceBrake: .6 }
-      : resolveLongitudinalCommands(controls.throttle, controls.brake, signedForwardSpeed);
+      : controls.longitudinal(signedForwardSpeed);
     const drive = disabled ? 0 : transmission.step(
       dt, signedForwardSpeed, longitudinal.forwardDrive, longitudinal.reverseDrive,
     );
-    model.setLights(!disabled && (input.handbrake || longitudinal.serviceBrake > .05), !disabled && transmission.gear < 0);
+    v.brake = disabled ? 0 : Math.max(input.handbrake ? .82 : 0, longitudinal.serviceBrake);
+    model.setLights(v.brake, !disabled && transmission.gear < 0);
+    // A little extra sprung-body travel. Only the coachwork pitches.
+    const accel = clamp((signedForwardSpeed-previousSpeed)/dt, -14, 10);
+    previousSpeed = signedForwardSpeed;
+    const pitch = v.groundedWheels && !disabled ? -.00125*accel : 0;
+    model.shell.rotation.x += (pitch-model.shell.rotation.x) * (1-Math.exp(-9*dt));
 
     const coast = disabled ? 0 : transmission.overrun * (1 - longitudinal.serviceBrake);
     const axleForce = drive * (1 - .62 * damage.fraction ** 2) - Math.sign(signedForwardSpeed) * coast;
@@ -226,6 +271,7 @@ export function createVehicle(
     let scrub = 0;
     v.groundedWheels = v.meadowWheels = 0;
 
+    let heave = 0;
     for (let wheelIndex = 0; wheelIndex < wheels.length; wheelIndex++) {
       const wheel = wheels[wheelIndex];
       const cfg = wheel.cfg;
@@ -241,6 +287,7 @@ export function createVehicle(
       let springLen = spec.suspensionRest;
       let compression = 0;
       let compressionRate = 0;
+      let dx = 0, dz = 0;
 
       if (hit) {
         springLen = clamp(hit.timeOfImpact - cfg.radius, 0.02, spec.suspensionRest + spec.suspensionTravel);
@@ -252,7 +299,7 @@ export function createVehicle(
         // constant ride height must not pull the suspension down.
         // Use the continuous slope across triangle seams, not the face
         // normal that jumps once per 1–5 metres at high speeds.
-        const [dx, dz] = hit.collider.collisionGroups() === ROAD ? localSlope(attach.x, attach.z, 0) : [0, 0];
+        if (hit.collider.collisionGroups() === ROAD) [dx, dz] = localSlope(attach.x, attach.z, 0, height, t.y);
         compressionRate = tmpWv.x * dx + tmpWv.z * dz - tmpWv.y;
 
         const springForce = spec.suspensionStiffness * compression;
@@ -262,7 +309,10 @@ export function createVehicle(
         suspensionForce = Math.max(0, springForce + dampForce);
         if (suspensionForce > 30000) suspensionForce = 30000;
 
-        applyForceAt(body, { x: -dx * suspensionForce, y: suspensionForce, z: -dz * suspensionForce }, attach);
+        // At a braked standstill, static tyre friction balances the grade.
+        // A cliff still wins. Never pin the body or rewrite its velocity.
+        const normal = controls.holding && Math.hypot(dx, dz) <= .15 ? 0 : suspensionForce;
+        applyForceAt(body, { x: -dx * normal, y: suspensionForce, z: -dz * normal }, attach);
       } else {
         wheel.compression = 0;
       }
@@ -281,6 +331,7 @@ export function createVehicle(
       dbg.attachY = attach.y;
 
       if (!wheel.grounded || !hit) continue;
+      heave += clamp(compressionRate, -.8, .8) * .25;
       v.groundedWheels |= 1 << wheelIndex;
       const meadow = hit.collider.parent()?.userData === "meadow";
       if (meadow) v.meadowWheels |= 1 << wheelIndex;
@@ -302,10 +353,15 @@ export function createVehicle(
       // Apply below the centre of mass: real pitch/roll load the outside
       // springs, but the lever is shorter than full ride height for stability.
       attach.y = t.y - .30;
+      // Follow the grade under braking. A horizontal-only force pushes
+      // into a downhill road, compressing the springs and inflating grip.
+      const grade = clamp(dx * wheelForward.x + dz * wheelForward.z, -.15, .15);
+      const rise = grade * Math.min(1, longitudinal.serviceBrake * 4);
+      const along = tyre.longitudinal / Math.sqrt(1 + rise * rise);
       applyForceAt(body, {
-        x: wheelForward.x * tyre.longitudinal + wheelRight.x * tyre.lateral,
-        y: 0,
-        z: wheelForward.z * tyre.longitudinal + wheelRight.z * tyre.lateral,
+        x: wheelForward.x * along + wheelRight.x * tyre.lateral,
+        y: rise * along,
+        z: wheelForward.z * along + wheelRight.z * tyre.lateral,
       }, attach);
     }
 
@@ -328,6 +384,8 @@ export function createVehicle(
       body.addTorque({ x: 0, y: yawInertia * assist * clamp(acceleration, -7, 7), z: 0 }, true);
     }
 
+    body.enableCcd(needsSweep(dt, t, r, linvel, angvel, speed));
+    v.heave += (heave - v.heave) * (1 - Math.exp(-21*dt));
     v.tireSlip = scrub * clamp(speed / 10, 0, 1);
   }
 
@@ -341,10 +399,13 @@ export function createVehicle(
     if (!root.rotationQuaternion) root.rotationQuaternion = new Quaternion();
     root.rotationQuaternion.copyFrom(tmpQ);
 
-    shadow.position.set(t.x, elevation(t.x, t.z) + (v.meadowWheels === 15 ? .026 : .087), t.z);
+    shadow.position.set(t.x, height(t.x, t.z, t.y) + (v.meadowWheels === 15 ? .026 : .087), t.z);
+    const gap = t.y - shadow.position.y;
+    model.setMotion(Math.abs(previousSpeed), clamp(1 - (gap - .52) * 3.5, 0, 1));
+    shadow.isVisible = gap < 5 && gap > 0;
     shadow.rotation.y = Math.atan2(2 * (r.w*r.y + r.x*r.z), 1 - 2 * (r.y*r.y + r.x*r.x));
 
-    const [riseX, riseZ] = localSlope(t.x, t.z, shadow.rotation.y);
+    const [riseX, riseZ] = localSlope(t.x, t.z, shadow.rotation.y, height, t.y);
     shadow.rotation.z = Math.atan(riseX);
     shadow.rotation.x = -Math.atan(riseZ);
 
@@ -371,7 +432,7 @@ export function createVehicle(
 
   // initial sync
   root.position.copyFrom(spawn.position);
-  root.rotationQuaternion = Quaternion.RotationAxis(new Vector3(0, 1, 0), spawn.yaw);
+  root.rotationQuaternion = orientation;
 
   const debug: VehicleDebug = {
     wheels: wheels.map(() => ({
@@ -395,6 +456,8 @@ export function createVehicle(
     syncRender,
     dispose,
     debug,
+    brake: 0,
+    heave: 0,
     tireSlip: 0,
     groundedWheels: 0,
     meadowWheels: 0,
@@ -403,11 +466,6 @@ export function createVehicle(
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────
-
-function setYaw(body: RAPIER.RigidBody, yaw: number): void {
-  const h = yaw * 0.5;
-  body.setRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) }, true);
-}
 
 function applyForceAt(
   body: RAPIER.RigidBody,

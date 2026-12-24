@@ -97,6 +97,7 @@ export class Input implements MobileBindings {
   }
 
   private onDown = (e: KeyboardEvent) => {
+    if (e.target instanceof Element && e.target.closest("dialog, #photoTools")) return;
     if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
     if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
     this.keys.add(e.code);
@@ -105,10 +106,11 @@ export class Input implements MobileBindings {
   private onUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
   };
-  private clear = () => {
+  clear = () => {
     this.keys.clear();
     this.releaseTouchControls();
-    this.state.steer = 0;
+    this.state.throttle = this.state.brake = this.state.steer = 0;
+    this.state.handbrake = this.state.reset = false;
   };
 
   // ── touch pedals ────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { Mesh, Scene, ShaderMaterial, StandardMaterial, Vector3, VertexData } from "../babylon";
+import { uploadGeometry } from "../render/geometry";
 
 export type Vertex = [number, number, number];
 // Opaque meshes can use the fourth vertex colour component as a finish id.
@@ -11,6 +12,12 @@ export class SceneryMesh {
   private colors: number[] = [];
   private indices: number[] = [];
   protected uvs?: number[];
+
+  /** Attach a common value to the vertices added since the last group. */
+  groupUV(u: number, v: number): void {
+    this.uvs ??= [];
+    while (this.uvs.length < (this.positions.length / 3) * 2) this.uvs.push(u, v);
+  }
 
   /** Leave unprinted surfaces at the (0,0) sentinel in UV-enabled batches. */
   protected mapLastQuad(u0: number, v0: number, u1: number, v1: number): void {
@@ -88,6 +95,24 @@ export class SceneryMesh {
     this.beam(tint, [x, y - h / 2, z], [x, y + h / 2, z], w, d);
   }
 
+  /** Capture the solid structure before adding decorative details. */
+  collisionData(): [Float32Array, Uint32Array] {
+    return [Float32Array.from(this.positions), Uint32Array.from(this.indices)];
+  }
+
+  /** Place a local building in a shared district mesh. Normals are
+   * computed afterwards, so the building and its trim only rotate once. */
+  place(x: number, y: number, z: number, yaw: number, draw: () => void) {
+    const start = this.positions.length, c = Math.cos(yaw), s = Math.sin(yaw);
+    draw();
+    for (let i=start; i<this.positions.length; i+=3) {
+      const u = this.positions[i], v = this.positions[i+2];
+      this.positions[i] = x + u*c + v*s;
+      this.positions[i+1] += y;
+      this.positions[i+2] = z - u*s + v*c;
+    }
+  }
+
   mesh(scene: Scene, name: string, material: StandardMaterial | ShaderMaterial): Mesh {
     const mesh = new Mesh(name, scene);
     const data = new VertexData();
@@ -100,7 +125,7 @@ export class SceneryMesh {
     data.indices = this.indices;
     data.normals = [];
     VertexData.ComputeNormals(this.positions, this.indices, data.normals, { useRightHandedSystem: true });
-    data.applyToMesh(mesh);
+    uploadGeometry(mesh, data);
     mesh.isPickable = false;
     mesh.material = material;
     return mesh;

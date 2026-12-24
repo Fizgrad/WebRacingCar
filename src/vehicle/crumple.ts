@@ -8,16 +8,20 @@ export class Crumple {
   private original?: Float32Array;
   private normals?: Float32Array;
   private deformed?: Float32Array;
+  private finishes?: Float32Array;
+  private scratched?: Float32Array;
 
   constructor(private readonly shell: Mesh) {}
 
   dent(hit: Impact, loss: number) {
     if (!this.original) {
       this.original = Float32Array.from(this.shell.getVerticesData("position")!);
+      this.finishes = Float32Array.from(this.shell.getVerticesData("color")!);
       this.normals = Float32Array.from(this.shell.getVerticesData("normal")!);
     }
     const src = this.original;
     const out = this.deformed ??= src.slice();
+    const colors = this.scratched ??= this.finishes!.slice();
     const depth = Math.sqrt(loss);
     const end = Math.abs(hit.z) > 1.65;
     const roof = hit.y > .4;
@@ -27,6 +31,12 @@ export class Crumple {
       const dx = x - hit.x, dy = y - hit.y, dz = z - hit.z;
       const w = Math.max(0, 1 - (dx * dx + dy * dy + dz * dz) / (radius * radius));
       if (!w) continue;
+      // Preserve all earlier scuffs. A fractional weight within the paint
+      // finish follows the dent even where adjacent patches share a seam.
+      const kColor = i/3*4 + 3;
+      if (this.finishes![kColor] === 1) {
+        colors[kColor] = Math.max(colors[kColor], 1 + .4 * w * Math.min(1, depth*2.7));
+      }
       const fold = Math.sin((end ? z : x) * 32 + 3 * y + (end ? x : z) * 4);
       const crush = depth * w * w * (1 + .19 * fold);
       if (roof) {
@@ -50,12 +60,14 @@ export class Crumple {
     }
     this.shell.setVerticesData("position", out);
     this.shell.setVerticesData("normal", normals);
+    this.shell.setVerticesData("color", colors);
   }
 
   restore() {
     if (!this.deformed) return;
     this.shell.setVerticesData("position", this.original!);
     this.shell.setVerticesData("normal", this.normals!);
-    this.deformed = undefined;
+    this.shell.setVerticesData("color", this.finishes!);
+    this.deformed = this.scratched = undefined;
   }
 }

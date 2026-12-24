@@ -72,6 +72,18 @@ function check(car) {
   run(hz, brake);
   assert.ok(body.linvel().z < -3 && body.linvel().z > -13);
 
+  // Lift directly off the throttle and use the service brake, as on the
+  // bridge approach. Include pedal response and weight transfer.
+  start(200);
+  run(6, gas);
+  const brakingPoint = body.translation().z;
+  for (let i = 0; i < 5 * hz && body.linvel().z > 0; i++) {
+    run(1, brake);
+    assert.equal(vehicle.groundedWheels, 15);
+  }
+  const highSpeedStop = body.translation().z - brakingPoint;
+  assert.ok(body.linvel().z <= 0 && highSpeedStop > 74 && highSpeedStop < 100, car.label + " high speed braking");
+
   start(10);
   run(hz * 6);
   assert.ok(vehicle.speedKmh() < 0.1 && body.linvel().z >= 0);
@@ -138,12 +150,19 @@ function check(car) {
   const vertices = () => Float32Array.from(shell.getVerticesData("position"));
   start(18);
   const original = vertices();
+  const paint = () => Float32Array.from(shell.getVerticesData("color"));
+  const finish = paint();
   wall.box(0, 1.5, 5, 160, 4, 0.12);
   run(70);
   assert.ok(vehicle.damage > 0 && vehicle.damage < 0.08, "minor impact");
   assert.ok(vehicle.takeImpact()?.z > 2, "front contact expected");
   assert.equal(vehicle.takeImpact(), undefined);
   assert.notDeepEqual(vertices(), original, "impact left the bodywork untouched");
+  const scraped = paint();
+  assert.notDeepEqual(scraped, finish, "missing paint damage");
+  for (let i = 0; i < scraped.length; i++) {
+    if (scraped[i] !== finish[i]) assert.ok(i % 4 === 3 && finish[i] === 1 && scraped[i] < 1.5);
+  }
   const first = vehicle.damage;
   run(90, gas);
   assert.equal(vehicle.damage, first, "resting contact kept charging damage");
@@ -177,6 +196,7 @@ function check(car) {
   assert.equal(vehicle.damage, 0);
   assert.equal(vehicle.takeImpact(), undefined);
   assert.deepEqual(vertices(), original, "restart left dents");
+  assert.deepEqual(paint(), finish, "restart left paint scuffs");
   run(60, gas);
   assert.ok(vehicle.speedKmh() > 20, "restart did not restore power");
 
@@ -184,6 +204,7 @@ function check(car) {
     car: car.label,
     "0–100 (s)": (ticks / hz).toFixed(2),
     "100–0 (m)": distance.toFixed(2),
+    "200–0 (m)": highSpeedStop.toFixed(2),
     "1s turn (m)": offset.toFixed(2),
     "braking slip (°)": corner.toFixed(1),
     "drift (°)": drift.toFixed(1),
@@ -191,9 +212,42 @@ function check(car) {
   vehicle.dispose();
 }
 
+function verifyStopOnGrade(grade) {
+  const angle = Math.atan(grade);
+  const slope = world.createRigidBody(rapier.RigidBodyDesc.fixed());
+  world.createCollider(rapier.ColliderDesc.cuboid(40, .5, 250)
+    .setTranslation(0, -.5 / Math.cos(angle), 0)
+    .setRotation({ x: Math.sin(angle / 2), y: 0, z: 0, w: Math.cos(angle / 2) })
+    .setCollisionGroups(0x00010014), slope);
+  for (const car of CARS) {
+    const vehicle = createVehicle({ scene, daylight, elevation: (_, z) => -grade * z }, phys, spawn, car);
+    const { body } = vehicle;
+    const tick = brake => phys.step(1 / hz, dt =>
+      vehicle.update(dt, { throttle: 0, steer: 0, brake, handbrake: false, reset: false }));
+    for (let i = 0; i < hz; ++i) tick(0);
+    const speed = 100 / 3.6;
+    body.setLinvel({ x: 0, y: -grade * speed, z: speed }, true);
+    const from = body.translation();
+    for (let i = 0; i < 3 * hz && vehicle.speedKmh() > .38; i++) tick(1);
+    const stop = body.translation();
+    assert.ok(stop.z - from.z < 33 && vehicle.speedKmh() < .4, car.label + " on grade " + grade);
+    for (let i = 0; i < 14; i++) tick(1);
+    assert.ok(vehicle.gear >= 0 && vehicle.speedKmh() < .1, "premature reverse");
+    for (let i = 0; i < 10 * hz; i++) tick(0);
+    assert.ok(Math.abs(body.translation().z - stop.z) < .02, car.label + " rolled away after braking");
+    for (let i = 0; i < hz / 2; i++) tick(1);
+    assert.ok(vehicle.gear < 0 && body.linvel().z < -2, "reverse did not engage on a second press");
+    vehicle.dispose();
+  }
+  world.removeRigidBody(slope);
+}
+
 try {
   for (const car of CARS) check(car);
+  world.removeRigidBody(floor);
+  for (const grade of [0, -.08, .08, -.133, .133]) verifyStopOnGrade(grade);
   console.table(results);
+  console.log("All cars held for 10 s on level ground, 8% and 13.3% grades, then reversed");
 } finally {
   phys.dispose();
   scene.dispose();

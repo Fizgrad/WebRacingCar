@@ -1,0 +1,165 @@
+import type { Daylight } from "../render/daylight";
+import { MEMORY_CHAPTERS, type MemoryAtmosphere } from "../render/memoryAtmosphere";
+import type { DrivingResolution } from "../render/resolution";
+import { drivingViews, viewNames, type FollowCamera } from "./camera";
+import type { DriveMonitor } from "./performance";
+
+const hints = {
+  performance: "优先流畅 · 较近的远景，减半远处植被",
+  balanced: "兼顾细节与流畅度 · 动态调节远景和分辨率",
+  quality: "优先清晰 · 远景更开阔，保留更多街景细节",
+};
+
+function read(name: string) {
+  try { return localStorage.getItem("fengjie." + name); }
+  catch { return null; }
+}
+
+function write(name: string, value: string) {
+  try { localStorage.setItem("fengjie." + name, value); }
+  catch { /* Private browsing can disable storage. Use the session value. */ }
+}
+
+// Multisampling is chosen when WebGL creates the drawing buffer.
+export function readAntialias() {
+  return read("antialias") !== "false";
+}
+
+/** One place to change the scene before departure or while the car is
+ * paused. The settings affect the live renderer, including photo mode. */
+export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, resolution: DrivingResolution,
+  camera: FollowCamera, monitor: DriveMonitor, suspend: () => void, change: () => void,
+  message: (text: string) => void) {
+  const controller = new AbortController();
+  const opts = { signal: controller.signal };
+  const open = document.getElementById("openSettings")!;
+  const cycleButton = document.getElementById("cycleView")!;
+  const dialog = document.querySelector<HTMLDialogElement>("#settings")!;
+  const steady = dialog.querySelector<HTMLInputElement>("#steady")!;
+  const smooth = dialog.querySelector<HTMLInputElement>("#antialias")!;
+  const smoothHint = dialog.querySelector("#antialiasHint")!;
+  const initialSmooth = readAntialias();
+  smooth.checked = initialSmooth;
+  const stats = dialog.querySelector<HTMLInputElement>("#showStats")!;
+  const hint = dialog.querySelector("#qualityHint")!;
+
+  const choices = (element: string, name: string, value: string, text: string) => {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = name;
+    input.value = value;
+    const title = document.createElement("span");
+    title.textContent = text;
+    label.append(input, title);
+    dialog.querySelector(element)!.append(label);
+    return title;
+  };
+  for (const n of [5,0,1,2,3,4]) {
+    const hour = MEMORY_CHAPTERS[n];
+    const title = choices(".hours", "hour", String(n), hour.label);
+    const rgb = (c: readonly number[]) => "rgb(" + c.map(k => Math.round(k*255)).join(" ") + ")";
+    title.style.setProperty("--swatch", "linear-gradient(150deg," + rgb(hour.sky) + "," + rgb(hour.cloudBlush) + ")");
+  }
+  for (const view of drivingViews) choices(".views", "view", view, viewNames[view]);
+
+  function select(name: string, value: string) {
+    if (name === "quality" && (value === "performance" || value === "quality" || value === "balanced")) {
+      resolution.select(value);
+    } else if (name === "hour") {
+      const n = Number(value);
+      atmosphere.hour = Number.isInteger(n) && n >= 0 && n < MEMORY_CHAPTERS.length ? n : null;
+    } else if (name === "weather" && (value === "mist" || value === "rain" || value === "clear")) {
+      light.weather = value;
+    } else if (name === "view") {
+      const view = drivingViews.find(option => option === value);
+      if (view) camera.select(view);
+    } else if (name === "steady") {
+      camera.reducedMotion = value === "true";
+      camera.reset();
+    }
+  }
+  select("quality", read("graphics") ?? "balanced");
+  select("weather", read("weather") ?? "clear");
+  select("hour", read("hour") ?? "auto");
+  select("view", read("view") ?? "chase");
+  select("steady", read("steady") ?? String(matchMedia("(prefers-reduced-motion: reduce)").matches));
+
+  function sync() {
+    const values: Record<string, string> = {
+      hour: String(atmosphere.hour ?? "auto"), quality: light.quality.preset,
+      weather: light.weather, view: camera.view,
+    };
+    for (const input of dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')) {
+      input.checked = values[input.name] === input.value;
+    }
+    steady.checked = camera.reducedMotion;
+    stats.checked = monitor.visible;
+    hint.textContent = hints[light.quality.preset];
+    cycleButton.title = viewNames[camera.view] + " · 切换视角 (C)";
+  }
+
+  dialog.addEventListener("change", e => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    if (input === stats) monitor.toggle();
+    else if (input === smooth) {
+      write("antialias", String(smooth.checked));
+      if (readAntialias() !== smooth.checked) {
+        smooth.checked = initialSmooth;
+        smoothHint.textContent = "浏览器无法保存此设置";
+      } else {
+        smoothHint.textContent = smooth.checked === initialSmooth ? "刷新页面后生效"
+          : smooth.checked ? "刷新后开启" : "刷新后关闭";
+      }
+    } else {
+      const name = input.name || input.id;
+      const value = input === steady ? String(input.checked) : input.value;
+      select(name, value);
+      if (name === "view") message("视角　/　" + viewNames[camera.view]);
+      write(name === "quality" ? "graphics" : name, value);
+    }
+    sync();
+    change();
+  }, opts);
+
+  function toggle() {
+    if (dialog.open) return dialog.close();
+    suspend();
+    sync();
+    dialog.showModal();
+  }
+
+  function cycle() {
+    const view = camera.cycle();
+    cycleButton.blur();
+    write("view", view);
+    sync();
+    message("视角　/　" + viewNames[view]);
+  }
+
+  open.addEventListener("click", toggle, opts);
+  cycleButton.addEventListener("click", cycle, opts);
+  dialog.querySelector("#closeSettings")!.addEventListener("click", toggle, opts);
+  dialog.querySelector("#doneSettings")!.addEventListener("click", toggle, opts);
+  dialog.addEventListener("close", () => {
+    open.blur();
+    change();
+  }, opts);
+  dialog.addEventListener("click", e => {
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+  }, opts);
+  sync();
+  return {
+    get visible() { return dialog.open; },
+    toggle, cycle, sync,
+    dispose() {
+      controller.abort();
+      dialog.close();
+      dialog.querySelector(".hours")!.replaceChildren();
+      dialog.querySelector(".views")!.replaceChildren();
+    },
+  };
+}

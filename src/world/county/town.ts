@@ -1,4 +1,4 @@
-import { Mesh, TransformNode } from "../../babylon";
+import { Mesh, TransformNode, type ShaderMaterial } from "../../babylon";
 import type { RenderContext } from "../../render/scene";
 import type { PhysicsWorld } from "../../physics/world";
 import { part, SceneryBodies } from "../../physics/scenery";
@@ -10,28 +10,50 @@ import { elevation, localSlope } from "../elevation";
 import { broadleaf } from "../foliage";
 import { leafSurface } from "../terrain";
 import { groundShade } from "../groundShade";
+import { indexSamples } from "../nearby";
 import { solidMesh } from "../site";
 import { ruin, van, weeds } from "./remains";
 import { crate, shed, stall, hoarding, neighbourhood } from "./districts";
-import { gantry, column, lostFloor } from "./threshold";
+import { gantry, column, directionBoard, lostFloor } from "./threshold";
 import { lampPool } from "./pools";
 import type { Vertex } from "../sceneryMesh";
 import { frontage, variants, SHOP_WIDTH, SHOP_DEPTH } from "./facades";
+import { homeHeight, homeId, parcelsIn, quarterOf, shopHouse, terrace, terraceHeight } from "./residences";
 import { backdrop, lane, sidewalk } from "./blocks";
 import { civic, places, memories } from "./places";
-import { bin, busStop, cycle, lines, pole } from "./streetware";
+import { bin, busStop, cycle, lines, magnolia, pole } from "./streetware";
 import { Street, available, move, type Frame, type Lot } from "./street";
 import { countySurface } from "./surface";
-import { Building } from "./signs";
+import { Building, streetNames } from "./signs";
 import { random } from "./palette";
 
 interface Block {
   node: TransformNode;
+  distant: boolean;
   bodies?: SceneryBodies;
   sources: (Frame & { site: number; id: number })[];
 }
 
-const RADIUS = 345;
+export interface TownBlock {
+  road: { name: string; at(metres: number): Frame };
+  center: Frame;
+  origin: number;
+  span: number;
+  half: number;
+  riverside: boolean;
+}
+
+interface TownPlan {
+  jobs: import("../streamQueue").StreamJobs;
+  blocks: TownBlock[];
+  owns: (block: TownBlock, plot: Lot) => boolean;
+  directions: (Frame & { y: number; half: number; left: string; right: string })[];
+}
+
+export interface TownAssets {
+  surface: ShaderMaterial;
+  tree: Mesh;
+}
 
 export function buildCounty(
   ctx: RenderContext,
@@ -40,29 +62,53 @@ export function buildCounty(
   seed: number,
   streaming: boolean,
   stage?: TransformNode,
-): Roadside {
+  layout?: TownPlan,
+): Roadside & TownAssets {
   const { scene, daylight } = ctx;
   const root = new TransformNode("county.root", scene);
   root.parent = stage ?? null;
-  const street = new Street(clearance);
+  const route = new Street(clearance);
+  const plan = layout?.blocks;
+  const jobs = layout?.jobs;
+  // A block can extend 50 m closer than its centre. Load its silhouette
+  // before the fade begins and only allocate contacts in the inner ring.
+  const radius = plan ? 216 : 345;
+  const nearby = plan && indexSamples(plan.map(b => b.center));
+  const center = (i: number) => plan?.[i].center ?? route.at(Math.min((i + .5) * route.block, route.length));
   const finish = countySurface(scene, daylight);
+  for (const { x, y, z, yaw, half, left, right } of layout?.directions ?? []) {
+    const board = directionBoard(half, left, right).mesh(scene, "county.directions", finish.material);
+    board.parent = root;
+    board.position.set(x, y, z);
+    board.rotation.y = yaw;
+    board.addLODLevel(325, null);
+    board.freezeWorldMatrix();
+  }
   const leaf = leafSurface(scene, daylight);
   const tree = broadleaf(scene, leaf);
   tree.parent = root;
-  const shade = groundShade(scene, true, !!stage);
-  const pool = lampPool(scene, daylight, !!stage);
+  if (plan) tree.addLODLevel(163, null);
+  const silhouettes = new Set([tree]);
+  const shade = groundShade(scene, daylight, true, !!stage || !!plan);
+  const pool = lampPool(scene, daylight, !!stage || !!plan);
   pool.mesh.parent = root;
   const shadeMaterial = shade.material;
   shade.parent = root;
   const blocks = new Map<number, Block>();
-  const displaced = streaming ? undefined : new Set<string>();
-  // Reserve footprints in first-visit order on finite routes. Re-entering a
-  // hairpin from the opposite direction must restore exactly the same shops.
-  // Endless mode only needs the live window, never the entire trip.
+  const displaced = streaming || plan ? undefined : new Set<string>();
+  // Spline scenes reserve a succession of footprints. The county instead
+  // assigns each plot to its own section of road and stores no lot history.
   const reserved = new Map<number, Lot[]>();
   const bank = new Map<string, Mesh>();
-  const level = stage ? () => 0 : elevation;
+  const level = stage ? () => 0 : ctx.elevation ?? elevation;
   const mobile = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+  function applyDistances(proto: Mesh) {
+    if (!plan) return;
+    const { facade, props } = daylight.quality.detail;
+    for (const level of proto.getLODLevels()) {
+      level.distanceOrScreenCoverage = level.mesh ? facade : silhouettes.has(proto) ? 168 : props;
+    }
+  }
   const prefab = (key: string, make: (near: boolean) => Building, detail = false) => {
     let proto = bank.get(key);
     if (!proto) {
@@ -70,51 +116,63 @@ export function buildCounty(
       proto.isVisible = false;
       proto.parent = root;
       if (detail) {
-        const far = make(false).mesh(scene, "county.far." + key, finish.material);
+        const far = make(false).mesh(scene, "county.far." + key, plan ? finish.far : finish.material);
         far.isVisible = false;
         far.parent = proto;
-        proto.addLODLevel(mobile ? 44 : 71, far);
+        proto.addLODLevel(mobile ? 41 : 57, far);
       }
-      proto.addLODLevel(detail ? 254 : 163, null);
+      const large = (detail && !key.startsWith("crate")) || /^(ruin|lane|yard|pole|lost-floor)/.test(key);
+      if (large) silhouettes.add(proto);
+      proto.addLODLevel(plan ? large ? 168 : 94 : detail ? 254 : 163, null);
+      applyDistances(proto);
       bank.set(key, proto);
     }
     return proto;
   };
 
-  function create(index: number) {
+  function create(index: number, distant: boolean) {
     const section = new TransformNode("county.block." + index, scene);
     section.parent = root;
-    const bodies = phys ? new SceneryBodies(phys, displaced) : undefined;
+    const bodies = phys && !distant ? new SceneryBodies(phys, displaced) : undefined;
     const lots: Lot[] = [];
     const sources: Block["sources"] = [];
-    const origin = index * street.block;
+    const block = plan?.[index];
+    const street = block?.road ?? route;
+    const half = block?.half ?? clearance.halfWidth;
+    const quarter = quarterOf(block);
+    const boulevard = block && (quarter !== "lane" || block.road.name.endsWith("匝道") || block.road.name === "诗城一路");
+    const origin = block?.origin ?? index * route.block;
     const here = street.at(origin);
     const neighbors: Lot[] = [];
     for (const [other, footprints] of reserved) {
       if (other === index) break;
-      const there = street.at(other * street.block);
+      const there = plan ? plan[other].center : route.at(other * route.block);
       // Two street lengths, two rear yards and their bounding corners.
-      if (Math.hypot(here.x - there.x, here.z - there.z) > 2 * street.block + 155) continue;
+      if (Math.hypot(here.x - there.x, here.z - there.z) > 2 * route.block + 155) continue;
       for (const lot of footprints) neighbors.push(lot);
     }
     const take = (plot: Lot) => {
+      if (layout && block && !layout.owns(block, plot)) return false;
       if (!available(plot, clearance, neighbors)) return false;
       lots.push(plot);
       neighbors.push(plot);
       return true;
     };
 
-    const put = (source: Mesh, p: Frame, tilt = false, size = 1, depth = size, dy = 0) => {
+    const put = (source: Mesh, p: Frame, tilt = false, size = 1, depth = size, dy = 0, width = size) => {
+      // Continue to reserve all plots and consume the same random stream
+      // in both rings. Only near blocks use this return value for physics.
+      if (distant && !silhouettes.has(source)) return source;
       const mesh = source.createInstance("county." + source.name.replace("county.proto.", "") + "." + index);
       mesh.parent = section;
       mesh.position.set(p.x, level(p.x, p.z) + dy, p.z);
       mesh.rotation.y = p.yaw;
-      if (tilt && !stage) {
-        const [dx, dz] = localSlope(p.x, p.z, p.yaw);
+      if ((tilt || (plan && (source === shade || source === pool.mesh))) && !stage) {
+        const [dx, dz] = localSlope(p.x, p.z, p.yaw, level);
         mesh.rotation.x = -Math.atan(dz);
         mesh.rotation.z = Math.atan(dx);
       }
-      mesh.scaling.set(size, size, depth);
+      mesh.scaling.set(width, size, depth);
       if (!stage) mesh.freezeWorldMatrix();
       return mesh;
     };
@@ -123,16 +181,16 @@ export function buildCounty(
       bodies?.box(x, level(x, z) + h * 0.5 - 0.51, z, w, h + 1.02, d, yaw);
     };
     const place = (a: Frame, side: number, off: number) => {
-      const p = move(a, side * (clearance.halfWidth + off));
+      const p = move(a, side * (half + off));
       p.yaw += (side * Math.PI) / 2; // Local +Z points away from the driver.
       return p;
     };
     const base = Math.imul(index + 1, 0x1a23d05) ^ seed;
     const { district, flip, offset } = neighbourhood(index, seed);
-    const span = Math.min(street.block, street.length - origin);
-    if (index % 3 === 1 && span > 34) {
+    const span = block?.span ?? Math.min(route.block, route.length - origin);
+    if (!plan && index % 3 === 1 && span > 34) {
       const pos = street.at(origin + span - 0.32);
-      const off = clearance.halfWidth + 2.39;
+      const off = half + 2.39;
       const posts = [-off, off].map((d) => ({ ...move(pos, d), w: 0.88, d: 1.04 }));
       if (posts.every((p) => available(p, clearance, neighbors))) {
         const id = Math.floor(index / 3) % 3;
@@ -148,7 +206,7 @@ export function buildCounty(
         );
       }
     }
-    const binsPerBlock = Math.min(4, Math.max(1, Math.floor((span + 1) / 13.6)));
+    const binsPerBlock = parcelsIn(span);
     const pitch = span / binsPerBlock;
     const wires = new Building();
     let wired = false;
@@ -159,25 +217,29 @@ export function buildCounty(
       for (let j = 0; j < binsPerBlock; j++) {
         const s = origin + pitch * (j + 0.5);
         const centre = street.at(s);
-        const mayBuild = span > 10;
+        const mayBuild = span > 10 && !(block?.riverside && side < 0);
         const rank = district * 4 + j;
         const lotType = (index * 4 + j + (side === flip ? 0 : 5)) % 12;
-        const industrial = district === 2 && lotType % 3 !== 0;
-        const market = district === 6;
-        const demolition = !industrial && (lotType === 2 || lotType === 11 || (district === 5 && j !== 1));
+        const industrial = !plan && district === 2 && lotType % 3 !== 0;
+        const market = district === 6 && (!plan || quarter === "lane");
+        const demolition = !plan && !industrial && (lotType === 2 || lotType === 11 || (district === 5 && j !== 1));
         const streetEnd = streaming && s < 87;
         const setback = streetEnd ? 10.5 : 5.99;
-        const front = place(centre, side, setback + rng() * 0.69);
+        const front = place(centre, side, plan ? 6.3 : setback + rng() * 0.69);
         const parcel = { ...move(front, 0, SHOP_DEPTH * 0.5), w: SHOP_WIDTH + 0.18, d: SHOP_DEPTH + 0.22 };
 
-        const feature = (rank % 7 === 1 && side === flip) || (rank % 7 === 4 && side === -flip);
-        const heritage = (district === 3 || (j === 3 && rng() < 0.39)) && !feature && !industrial;
+        const feature = plan ? side === flip && (index * 3 + j) % 11 === 4
+          : (rank % 7 === 1 && side === flip) || (rank % 7 === 4 && side === -flip);
+        const heritage = !plan && (district === 3 || (j === 3 && rng() < 0.39)) && !feature && !industrial;
         // Reserve room for the ticket booths, steps and portico as well as
         // the main building: a crossing can approach from the opposite side.
         const forecourt = { ...move(front, 0, -1.23), w: 12.12, d: 2.5 };
         if (mayBuild && (!feature || available(forecourt, clearance, neighbors)) && take(parcel)) {
+          let height = heritage ? 3 : 6;
           if (feature) {
-            const id = Math.floor(rank / 3.5) % places.length;
+            const kind = Math.floor(rank / 3.5) % places.length;
+            // Schools and the coach station have their own mapped sites.
+            const id = plan ? [0,3,5,6,7][(index + j + offset) % 5] : kind;
             put(
               prefab(places[id], (near) => civic(id, near), true),
               front,
@@ -201,9 +263,9 @@ export function buildCounty(
               prefab("ruin" + (rank % 2), () => ruin(rank % 2)),
               front,
             );
-            if (bodies) solidMesh(ruins, bodies);
+            if (bodies) solidMesh(ruins, bodies, undefined, false, level);
             if (lotType === 2 && !streetEnd) {
-              put(prefab("lost-floor", lostFloor), move(front, 0, 2.77), false, 1, 1, 11.83);
+              put(prefab("lost-floor", () => lostFloor()), move(front, 0, 2.77), false, 1, 1, 11.83);
             } else if (j % 2 === 0) {
               const fence = { ...move(front, 0, -0.33), w: 11.76, d: 0.26 };
               if (take(fence)) {
@@ -228,6 +290,10 @@ export function buildCounty(
             );
             parcel.d = 5.42;
             Object.assign(parcel, move(front, 0, 2.63));
+          } else if (plan) {
+            const id = homeId(index, rank, side === flip, offset);
+            put(prefab("shop." + quarter + id, near => shopHouse(quarter,id,near), true), front);
+            height = homeHeight(quarter,id);
           } else {
             const id = (rank * 5 + (side === flip ? 1 : 0) + offset) % variants;
             put(
@@ -235,20 +301,25 @@ export function buildCounty(
               front,
             );
           }
-          if (feature || !demolition) addBody(parcel, heritage ? 3 : 6);
+          if (feature || !demolition) addBody(parcel, height);
           put(shade, move(front, 0, 1.5), false, 7.2, 5.1);
         }
         const walk = place(centre, side, 3.29);
-        if (available({ ...walk, w: 12.1, d: 4.85 }, clearance, [], 0.08)) {
-          put(prefab("walk", sidewalk), walk, true);
+        // Match the kerb to the parcel width on straight streets. Near
+        // a bend or a crossing shorten it before it touches the asphalt.
+        const width = plan ? Math.min(20,pitch) : 12.13;
+        const fits = (w: number) => available({ ...walk, w, d: 4.86 }, clearance, [], .08);
+        const run = fits(width) ? width : width > 12.13 && fits(12.13) ? 12.13 : 0;
+        if (run > 2) {
+          put(prefab("walk", sidewalk), walk, true, 1, 1, 0, run/12.13);
         }
         const near = place(centre, side, clearance.closed ? 2.92 : 2.37);
-        const coach = feature && Math.floor(rank / 3.5) % places.length === 1;
+        const coach = !plan && feature && Math.floor(rank / 3.5) % places.length === 1;
         if ((demolition || heritage || j === 3) && span > 8) {
           const patch = move(front, 1.35, -0.972);
           if (clearance.allows(patch.x, patch.z, 2.5, 0.32)) put(prefab("weeds", weeds), patch, true);
         }
-        if (market && !coach && !(side === 1 && j === 1)) {
+        if (market && mayBuild && !coach && !(side === 1 && j === 1)) {
           const table = { ...place(centre, side, 3.31), w: 4.42, d: 3.29 };
           if (take(table)) {
             const kind = (j + Number(side > 0)) % 2;
@@ -285,7 +356,10 @@ export function buildCounty(
         } else if (!streetEnd) {
           const choice = (rank + (side === 1 ? 0 : 1)) % 5;
           const sign = choice === 0;
-          const who = sign ? "stop" + (index % 8) : choice === 2 ? "cycle" : "tricycle";
+          // Index 8 is the county name on roads without a dedicated plate.
+          const routeId = block ? streetNames.indexOf(block.road.name) : index % 8;
+          const stop = routeId < 0 ? 8 : routeId;
+          const who = sign ? "stop" + stop : choice === 2 ? "cycle" : "tricycle";
           const item = { ...near, w: 2.68, d: 1.08 };
           if (take(item)) {
             if (choice === 3) {
@@ -297,7 +371,7 @@ export function buildCounty(
               }
             } else {
               if (sign) item.yaw -= side * 1.09;
-              const prop = put(prefab(who, () => sign ? busStop(index % 8) : cycle(choice !== 2)), item, true);
+              const prop = put(prefab(who, () => sign ? busStop(stop) : cycle(choice !== 2)), item, true);
               const shadow = put(shade, item, false, 1.18, .69);
               if (sign) {
                 bodies?.prop(prop, [
@@ -330,22 +404,20 @@ export function buildCounty(
             d: 0.62,
           };
           if (take(support)) {
-            const lit = (side === 1) === (j === 0);
-            put(
-              prefab("pole" + Number(lit), () => pole(lit ? 0 : 1)),
-              support,
-            );
+            const lit = boulevard || (side === 1) === (j === 0);
+            put(boulevard ? prefab("magnolia", magnolia, true)
+              : prefab("pole" + Number(lit), () => pole(lit ? 0 : 1)), support);
             if (lit) put(pool.mesh, move(support, 0, -2.34), false, 4.77, 3.58);
             const h = level(support.x, support.z);
             bodies?.trunk(support.x, h, support.z, 0.16, 8.75);
             // Keep centimetre-wide wires local to this block even after
             // many kilometres, just like the instanced poles they join.
             const point: Vertex = [support.x - here.x, h, support.z - here.z];
-            if (last) {
+            if (!boulevard && last && !distant) {
               lines(wires, last, point, centre.yaw);
               wired = true;
             }
-            if (j === 0) {
+            if (!boulevard && j === 0 && !distant) {
               if (opposite) {
                 lines(wires, opposite, point, centre.yaw, true);
                 wired = true;
@@ -356,16 +428,15 @@ export function buildCounty(
           }
         }
 
-        for (let row = 0; row < 2; row++) {
+        for (let row = 0; row < (plan ? 1 : 2); row++) {
           if (j % 2 !== row || !mayBuild) continue;
           const lot = { ...place(centre, side, 25.61 + row * 21 + rng() * 4), w: 16.1, d: 10.25 };
           if (take(lot)) {
             const id = Math.floor(rng() * 5);
-            put(
-              prefab("yard" + id, () => backdrop(id)),
-              lot,
-            );
-            addBody(lot, 7);
+            const tall = quarter === "river";
+            put(plan ? prefab("terrace." + Number(tall) + id, near => terrace(id,tall,near), true)
+              : prefab("yard" + id, near => backdrop(id, near)), lot);
+            addBody(lot, plan ? terraceHeight(id,tall) : 7);
           }
         }
       }
@@ -375,29 +446,50 @@ export function buildCounty(
       cables.parent = section;
       cables.position.set(here.x, 0, here.z);
     }
-    reserved.set(index, lots);
-    blocks.set(index, { node: section, bodies, sources });
+    if (!plan) reserved.set(index, lots);
+    blocks.set(index, { node: section, distant, bodies, sources });
   }
-  let lastX = Infinity,
-    lastZ = Infinity;
+  let lastX = Infinity, lastZ = Infinity, tier = -1;
   function update(p: Vec2) {
-    if (!street.length || Math.hypot(p.x - lastX, p.z - lastZ) < 6) return;
+    const delta = Math.hypot(p.x - lastX, p.z - lastZ);
+    if (tier !== daylight.quality.tier) {
+      tier = daylight.quality.tier;
+      for (const proto of bank.values()) applyDistances(proto);
+    }
+    if ((!plan && !route.length) || delta < 6) return;
+    jobs?.clear();
     lastX = p.x;
     lastZ = p.z;
     const distance = (i: number) => {
-      const a = street.at(Math.min((i + 0.5) * street.block, street.length));
+      const a = center(i);
       return Math.hypot(a.x - p.x, a.z - p.z);
     };
     for (const [idx, b] of blocks) {
-      if (distance(idx) < RADIUS + 72) continue;
+      if (distance(idx) < radius + (plan ? 24 : 72)) continue;
       b.bodies?.dispose();
       b.node.dispose();
       blocks.delete(idx);
       if (streaming) reserved.delete(idx);
     }
-    const [lo, hi] = street.range(p, streaming, RADIUS + 30);
-    for (let idx = lo; idx <= hi; idx++) {
-      if (!blocks.has(idx) && distance(idx) < RADIUS) create(idx);
+    const candidates = nearby?.(p, radius);
+    const [lo, hi] = candidates ? [0, candidates.length - 1] : route.range(p, streaming, radius + 30);
+    for (let n = lo; n <= hi; n++) {
+      const idx = candidates?.[n] ?? n;
+      const d = distance(idx);
+      if (d >= radius) continue;
+      const live = blocks.get(idx);
+      // Hysteresis prevents resources from churning during a three-point turn.
+      const distant = !!plan && d > (live && !live.distant ? 163 : 135);
+      if (live?.distant === distant) continue;
+      const replace = () => {
+        live?.bodies?.dispose();
+        live?.node.dispose();
+        create(idx, distant);
+      };
+      // A block extends about 42 m towards the driver. Keep more than
+      // a second of contacts at 200 km/h and a smaller ring at rest.
+      if (jobs && d > (jobs.arriving ? 76 : 110)) jobs.add(center(idx), d - 40, replace);
+      else replace();
     }
   }
   function nearbySite(p: Vec2) {
@@ -417,8 +509,11 @@ export function buildCounty(
   }
 
   return {
+    get loaded() { return blocks.size; },
+    surface: finish.material,
+    tree,
     setCenterline(points) {
-      street.setCenterline(points);
+      route.setCenterline(points);
     },
     update,
     nearbySite,

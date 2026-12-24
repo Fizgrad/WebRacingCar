@@ -1,0 +1,173 @@
+import { ShaderMaterial, TransformNode } from "../../babylon";
+import { SceneryBodies } from "../../physics/scenery";
+import type { PhysicsWorld } from "../../physics/world";
+import { daylightGLSL } from "../../render/daylight";
+import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
+import type { RenderContext } from "../../render/scene";
+import { Finish, SceneryMesh, type Tint } from "../sceneryMesh";
+import type { Network } from "./network";
+import { zhengTong } from "./zhengtong";
+import { curvedBridge } from "./viaduct";
+import { qingShui } from "./qingshui";
+import { trafficIsland } from "./island";
+
+/** The far bank and bridge pylons stay legible beyond the street furniture. */
+export function riverMaterial({ scene, daylight }: RenderContext) {
+  const mat = new ShaderMaterial("fengjie.riverfront", scene, {
+    vertexSource: `
+      precision highp float;
+      attribute vec3 position,normal;
+      attribute vec4 color;
+      uniform mat4 world;
+      ${relativeGLSL}
+      varying vec3 point,face;
+      varying vec4 paint;
+      void main() {
+        point = relativePoint(world,position);
+        face = mat3(world)*normal;
+        paint = color;
+        gl_Position = projectRelative(point);
+      }`,
+    fragmentSource: `
+      precision highp float;
+      ${daylightGLSL}
+      ${valleyMistGLSL}
+      uniform vec3 cameraPosition;
+      varying vec3 point,face;
+      varying vec4 paint;
+      void main() {
+        vec3 n = normalize(face);
+        if (dot(n,point)>0.) n = -n;
+        float sun = max(0.,dot(n,sunDir));
+        vec3 c = paint.rgb*(.154 + skyColor*(.61+.26*n.y)+sunColor*(.082+.62*sun));
+        float dusk = 1.-smoothstep(.23,.736,climate.x);
+        if (paint.a > 5.5 && paint.a < 6.5) c=mix(c,vec3(1.56,1.185,.617),dusk);
+        if (paint.a > 1.5 && paint.a < 2.5) {
+          float catchLight = (1.-smoothstep(14.,69.,length(point)))*dusk;
+          c+=paint.rgb*(.67+catchLight*.77)*dusk;
+        }
+        float dist = length(point);
+        float fog = valleyMist(dist,point.y+cameraPosition.y) + .14*smoothstep(384.,543.,dist);
+        fog = min(fog,1.);
+        gl_FragColor = vec4(mix(softHighlights(c),haze,fog),1.);
+      }`,
+  }, { attributes: ["position", "normal", "color"], uniforms: [...relativeUniforms] });
+  daylight.bind(mat);
+  mat.backFaceCulling = false;
+  return mat;
+}
+
+const ivory: Tint = [.89, .85, .76];
+const concrete: Tint = [.67, .65, .63];
+const blue: Tint = [.16, .39, .51];
+const steel: Tint = [.30, .42, .49];
+const gold: Tint = [1, .64, .26, Finish.enamel];
+const light: Tint = [1, .898, .681, Finish.lamp];
+
+// Two fans on either side of each A tower. The distance between the
+// pylons is the 460 m main span. Heights are compressed with the terrain.
+function kuimen(g: SceneryMesh, z: number) {
+  g.box(concrete, 0, -23, z, 36, 6, 14);
+  g.box(steel, 0, -20.5, z, 35, 1.4, 13);
+  for (const side of [-1, 1]) {
+    const x = side * 13.8;
+    g.beam(concrete, [x * 1.23, -21, z], [x, 0, z], 5.1, 6.1);
+    g.beam(ivory, [x, -1, z], [side * 2.45, 77, z], 4.1, 5.1);
+    g.beam(ivory, [side * 2.45, 76, z], [side * 1.22, 104, z], 3.52, 4.7);
+    for (const direction of [-1, 1]) {
+      // Sockets sit outside the crash barrier, leaving the lanes clear.
+      for (let j = 0; j < 16; j++) {
+        const along = direction * (31 + j * 11.5);
+        const up = 43 + 3.84 * j;
+        const tx = side * (up < 77 ? 13.8 - up * 11.35 / 77 : 2.45 - (up - 77) * .046);
+        g.beam(blue, [tx, up, z + direction * 2.19], [side * 9.98, .23, z + along], .235);
+        g.box(concrete, side * 9.98, .29, z + along, .66, 1.3, 1.27);
+      }
+    }
+  }
+  g.box(ivory, 0, 75.6, z, 7.8, 4.7, 5.1);
+  g.box(ivory, 0, 18.7, z, 22.8, 3.4, 4.85);
+  g.box(blue, 0, 16.96, z, 20.6, .46, 4.35);
+  g.box(steel, 0, -2, z, 28, 3.5, 5.94);
+  g.box(gold, 0, 104.45, z, 5.24, 1.1, 4.64);
+}
+
+export function buildBridges(ctx: RenderContext, phys: PhysicsWorld, map: Network, material: ShaderMaterial) {
+  const root = new TransformNode("fengjie.bridges", ctx.scene);
+  const bodies = new SceneryBodies(phys);
+  for (const p of map.islands) {
+    const entries = map.roads.filter(r => r.zone === "roundabout")
+      .map(r => r.points[0]).filter(q => Math.hypot(q.x-p.x, q.z-p.z) < p.radius + 10)
+      .map(q => Math.atan2(q.x-p.x, q.z-p.z));
+    const island = trafficIsland(p, entries, bodies).mesh(ctx.scene, "fengjie.island", material);
+    island.parent = root;
+    island.position.set(p.x, p.y, p.z);
+    island.addLODLevel(235, null);
+    island.freezeWorldMatrix();
+  }
+  for (const road of map.roads) {
+    if (road.zone !== "bridge") continue;
+    const g = new SceneryMesh();
+    const { x, y, z, yaw } = road.at(road.length / 2);
+    if (road.viaduct) {
+      const { origin, collision } = curvedBridge(g, road);
+      const span = g.mesh(ctx.scene, "fengjie." + road.name, material);
+      span.parent = root;
+      span.position.set(origin.x, origin.y, origin.z);
+      span.freezeWorldMatrix();
+      bodies.mesh(span, ...collision);
+      continue;
+    }
+    if (road.crossing) {
+      const structure = road.arch ? zhengTong(g, road, bodies) : qingShui(g, road, bodies);
+      const span = g.mesh(ctx.scene, "fengjie." + road.name, material);
+      span.parent = root;
+      span.position.set(x, y, z);
+      span.rotation.y = yaw;
+      span.freezeWorldMatrix();
+      bodies.mesh(span, ...structure);
+      continue;
+    }
+    const length = road.length - 32, half = road.half;
+    const large = road === map.bridge;
+    g.box(steel, 0, -1.51, 0, half * 2 - 1, 2.34, length);
+    g.box(concrete, 0, -.38, 0, half * 2 + 2.5, .72, length);
+    for (const side of [-1, 1]) {
+      const dx = (half + .36) * side;
+      g.box(ivory, dx, .392, 0, .66, .82, length);
+      g.box(blue, dx, .73, 0, .685, .162, length);
+      g.box(steel, dx, 1.082, 0, .13, .127, length);
+      bodies.box(x + dx * Math.cos(yaw), y + .55, z - dx * Math.sin(yaw), .66, 1.22, length, yaw);
+      for (let a = -length / 2; a < length / 2; a += 4) {
+        g.box(steel, dx, .911, a, .12, .37, .12);
+        g.box(gold, dx - side * .337, .56, a, .042, .125, .256);
+      }
+      for (let a = -length / 2 + 9; a < length / 2; a += 42) {
+        g.box(steel, dx, 4.37, a, .154, 8.73, .164);
+        g.beam(steel, [dx, 8.25, a], [dx - side * 1.8, 9.17, a], .135);
+        g.box(blue, dx - side * 2.21, 9.18, a, 1.46, .17, .54);
+        g.box(light, dx - side * 2.21, 9.04, a, 1.39, .145, .55);
+      }
+    }
+    if (large) {
+      kuimen(g, -230);
+      kuimen(g, 230);
+    } else {
+      for (let a = -length / 2 + 46; a < length / 2; a += 84) {
+        g.box(concrete, 0, -y * .5, a, half * 1.64, y + 1, 4.9);
+        g.box(ivory, 0, -3, a, half * 1.89, 2.45, 6.16);
+      }
+    }
+    const span = g.mesh(ctx.scene, "fengjie." + road.name, material);
+    span.parent = root;
+    span.position.set(x, y, z);
+    span.rotation.y = yaw;
+    span.freezeWorldMatrix();
+  }
+  return {
+    dispose() {
+      bodies.dispose();
+      root.dispose(false, false);
+    },
+  };
+}

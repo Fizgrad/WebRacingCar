@@ -1,6 +1,6 @@
 import { Scene, ShaderMaterial } from "../babylon";
 import { Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
-import { relativeGLSL, relativeUniforms } from "../render/relative";
+import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../render/relative";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
@@ -9,15 +9,16 @@ const vertexSource = `
 precision highp float;
 attribute vec3 position, normal;
 attribute vec4 color;
+#ifdef GROVE
+  attribute vec2 uv;
+#endif
 #ifdef INSTANCES
   attribute vec4 world0, world1, world2, world3;
 #else
   uniform mat4 world;
 #endif
 ${relativeGLSL}
-#ifdef GRASS
-  uniform vec3 wind;
-#endif
+uniform vec3 wind, horizonLimits;
 varying vec3 p, local, n, rgb;
 void main() {
   #ifdef INSTANCES
@@ -29,6 +30,22 @@ void main() {
   n = mat3(model)*normal;
   rgb = color.rgb;
   vec3 relative = relativePoint(model,position);
+  #ifdef GROVE
+    // Reduce a crown toward its root as it disappears into the slope.
+    // All triangles retain a solid silhouette, including against the sky.
+    float branch = smoothstep(.24,1.,(position.y-uv.x)/uv.y);
+    float gust = sin((relative.x+cameraPosition.x)*.083+wind.z*.85)
+               + .54*sin((relative.z+cameraPosition.z)*.162 + wind.z*1.43);
+    relative.xz += vec2(.019,.009)*uv.y*branch*gust;
+    float far = smoothstep(horizonLimits.y-92.,horizonLimits.y,length(relative));
+    relative.y = mix(relative.y,uv.x-cameraPosition.y-max(3.,uv.y*.45),far);
+  #elif defined(VERGE)
+    float gust = sin(model[3].x*.165+wind.z*.996)+.43*sin(wind.z*1.42+model[3].z*.34);
+    relative.xz += vec2(.114,.046)*gust*smoothstep(.45,4.6,position.y);
+    vec3 root = model[3].xyz-cameraPosition;
+    float far = smoothstep(121.,152.,length(root));
+    relative = mix(relative,root-vec3(0.,1.,0.),far);
+  #endif
   #ifdef GRASS
     // Bend only the tips. Sink the blades before the entire 11 m patch
     // leaves its LOD range, keeping an opaque pass without alpha sorting.
@@ -47,6 +64,7 @@ void main() {
 const shared = `
 precision highp float;
 ${daylightGLSL}
+${valleyMistGLSL}
 uniform vec3 cameraPosition, turf, wind;
 uniform vec4 vFogInfos;
 uniform sampler2D noiseMap;
@@ -63,9 +81,18 @@ vec3 aerial(vec3 color) {
 const canopySource = `${shared}
 void main() {
   vec3 worldPos = p+cameraPosition;
+  float d = length(p);
   vec2 uv = worldPos.xz*vec2(.097,.132)+worldPos.y*vec2(.032,.107);
   vec4 small = texture2D(noiseMap,uv);
   vec4 broad = texture2D(noiseMap,uv*.22);
+  #ifdef GROVE
+    vec3 N = normalize(n+vec3(.0001));
+    if(dot(p,N)>0.) N=-N;
+    float key = smoothstep(-.45,.91,dot(N,sunDir));
+    vec3 sky = skyColor*(.56+.15*N.y)+.106;
+    vec3 c = rgb*(sky+sunColor*(.095+.59*key))*(.62+.39*small.g+.41*broad.b);
+    gl_FragColor = vec4(mix(c,haze,clamp(valleyMist(d,worldPos.y)+.1*smoothstep(95.,327.,d),0.,1.)),1.);
+  #else
   float near = 1.-smoothstep(19.,47.,length(p));
   float leaves = smoothstep(-.025,.013,rgb.g-rgb.r) * near;
   vec4 sprays = texture2D(noiseMap,uv*3.67+.029*small.gb);
@@ -85,7 +112,8 @@ void main() {
   vec3 direct = sunColor*(.105+.69*wrap+.41*back)*smoothstep(.17,.642,dapple);
   vec3 transmitted = sunColor*corona*back*smoothstep(.2,3.55,local.y)*.295;
   vec3 c = rgb*(ambient+direct+transmitted)*flecks*ao;
-  gl_FragColor = vec4(aerial(c),1.);
+  gl_FragColor = vec4(mix(c,haze,valleyMist(d,worldPos.y)+.061*smoothstep(40.,151.,d)),1.);
+  #endif
 }
 `;
 
@@ -132,14 +160,31 @@ void main() {
   vec3 beach = turf * vec3(.655,.514,.37) * (.68+.41*breeze.b+.46*(wave.r-.5));
   vec3 color = mix(water, beach, smoothstep(.844,.924,shore));
   color *= 1.-.47*smoothstep(.75,.921,shore)*(1.-smoothstep(.92,1.,shore));
-  gl_FragColor = vec4(aerial(color),1.);
+  #ifdef RIVER
+    // Keep the colour of open water visible across the whole valley.
+    vec3 jade = mix(vec3(.085,.322,.358),vec3(.19,.525,.561),breeze.b);
+    color = mix(jade*(.43+.7*skyColor),water,.41);
+    float d = length(p);
+    // A narrow trail of broken reflections, elongated towards the viewer
+    // at low solar elevation. Use the same ripples as the river normal.
+    float facing = max(0.,dot(normalize(-view.xz),normalize(sunDir.xz)));
+    float trail = pow(facing,52.) * (1.-smoothstep(.08,.62,abs(r.y-sunDir.y)));
+    float fleck = smoothstep(.56,.81,wave.g*.37+breeze.b*.28+wave.r*.48);
+    float glimmer = (1.-.63*climate.z)*smoothstep(.15,.52,climate.x)*trail;
+    color += sunColor*glimmer*(.19+1.54*fleck)*vec3(1.,.901,.657);
+    color = softHighlights(color);
+    float fade = valleyMist(d,0.);
+    gl_FragColor = vec4(mix(color,haze,fade),1.);
+  #else
+    gl_FragColor = vec4(aerial(color),1.);
+  #endif
 }
 `;
 
 function terrainSurface(scene: Scene, light: Daylight, name: string, fragmentSource: string, defines: string[] = []) {
   const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
     defines,
-    attributes: ["position", "normal", "color"],
+    attributes: defines.includes("#define GROVE") ? ["position", "normal", "color", "uv"] : ["position", "normal", "color"],
     uniforms: [...relativeUniforms],
   });
   light.bind(mat);
@@ -152,12 +197,13 @@ export function grassSurface(scene: Scene, light: Daylight) {
   return terrainSurface(scene, light, "grass.blade", grassSource, ["#define GRASS"]);
 }
 
-export function waterSurface(scene: Scene, light: Daylight) {
-  return terrainSurface(scene, light, "verge.water", waterSource);
+export function waterSurface(scene: Scene, light: Daylight, river = false) {
+  return terrainSurface(scene, light, "verge.water", waterSource, river ? ["#define RIVER"] : []);
 }
 
-export function leafSurface(scene: Scene, light: Daylight) {
-  return terrainSurface(scene, light, "verge.leaf", canopySource);
+export function leafSurface(scene: Scene, light: Daylight, grove = false) {
+  return terrainSurface(scene, light, grove ? "fengjie.leaves" : "verge.leaf", canopySource,
+    grove ? ["#define GROVE"] : ["#define VERGE"]);
 }
 
 export function terrainMaterials(scene: Scene, light: Daylight) {

@@ -139,7 +139,11 @@ function impacts() {
   obstacle.dispose();
   world.step();
   for (let i = 0; i < 90; i++) follow.update(1 / 60, spawn.position, identity, { x: 0, z: 0 });
-  assert.ok(follow.camera.position.z < -7 && follow.camera.rotation.z === 0);
+  const recovered = follow.camera.position.clone();
+  follow.reset();
+  follow.update(0, spawn.position, identity, { x: 0, z: 0 });
+  assert.ok(recovered.z < -6 && follow.camera.rotation.z === 0);
+  assert.ok(Vector3.Distance(recovered, follow.camera.position) < .01, "boom did not recover its stationary reach");
   const doorway = makeRelic(
     relics.find((r) => r.id === "arch"),
     new TransformNode("passage", scene),
@@ -165,6 +169,26 @@ function impacts() {
   assert.ok(vehicle.damage > 0 && vehicle.takeImpact()?.y > 0.4, "missing roof impact");
   assert.ok(Math.abs(vehicle.body.mass() - CARS[0].mass) < 0.01);
   obstacle.dispose();
+  // Cross a 4 cm obstacle in a single step in either direction. Check
+  // CCD before integration, including when backing into the obstacle.
+  for (const sign of [-1, 1]) {
+    vehicle.reset(spawn.position, 0);
+    obstacle.box(0, .49, sign*9, 3, .98, .04);
+    run(24);
+    vehicle.body.setLinvel({ x: 0, y: 0, z: sign*42 }, true);
+    let clear = false, armed = false;
+    for (let i = 0; i < 20; i++) {
+      phys.step(1/60, dt => {
+        vehicle.update(dt, idle);
+        const z = sign*vehicle.body.translation().z;
+        if (z < 3 && !vehicle.body.isCcdEnabled()) clear = true;
+        if (z > 5 && z < 6.8 && vehicle.body.isCcdEnabled()) armed = true;
+      });
+    }
+    assert.ok(clear && armed, "chassis sweep did not anticipate a thin wall");
+    assert.ok(sign*vehicle.body.translation().z < 7.2 && vehicle.damage > 0);
+    obstacle.dispose();
+  }
   vehicle.dispose();
   follow.camera.dispose();
   ground.hide();

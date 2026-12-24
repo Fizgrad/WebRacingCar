@@ -1,164 +1,79 @@
-# Rally Dream
+# 梦境拉力 · 重庆奉节
 
-Minimalist dreamcore 3D browser racing simulator built with **Babylon.js**, **Vite**, **TypeScript**, and **Rapier** physics.
+在一张连续的奉节县城地图里自由驾驶。选车后从夔门长江大桥出发，朝北岸驶入城区，也可以掉头去南岸跑山。途中没有圈数、计时或切换场景的要求。
 
-## Features
+地图包含约 137.9 公里的可驾驶道路、124 个可分岔路口和 7 座桥。全图可以直接选 12 个地标、3 个转盘、二号桥、三号桥和政通桥、清水桥的上下层。路网、江岸和山势参考公开地理数据，楼房、车道宽度、标线和坡度按游戏体验做了简化。详见[地图范围、数据来源和使用说明](docs/fengjie.md)。
 
-- Two live environments for every car and route: **山野** (the original valley) and **旧县城** (the old county town)
-- Procedural snow ridges, layered drifting clouds and pastel haze across a dreamcore landscape
-- A moon low behind the clouds, drifting ground fog and a door into a different time of day
-- Floating tenements, railway platforms with backwards clocks, stone circles and giant roadside figures
-- Track-bound memory encounters: portals, empty pools, playgrounds, repeated houses, and bus stops
-- [110 additional roadside scenes](docs/relics.md), shuffled without replacement; reset keeps the current layout
-- Rolling roads and meadows share their height profile with the tyres, props and shadows
-- Solid scenery with open passages and a chase camera that retracts at obstructions
-- Physics-driven crashes, deforming bodywork, breakaway scenery and a vehicle condition gauge
-- Four slowly shifting atmosphere chapters with event-triggered dream captions
-- Clear driving instruments and readable story captions, without timed glitches or full-screen corruption
-- Live sunset car selection, a compact radio and a lap display for closed courses
-- Furnished roadside memories, with weathered surfaces, projected shadows and animated details
-- Level chase camera with a fixed field of view, smooth yaw and portrait framing
-- Contoured car bodies, model-specific wheels, reactive lights and headlight pools at dusk
-- Weathered asphalt, worn markings, gravel shoulders, fading tire tracks and adaptive driving resolution
-- Four load-sensitive raycast tyres, progressive brakes and speed-sensitive steering
-- Automatic gearboxes with a live gear / rev display, different engine notes and ratios per car
-- Surface-specific handling: less grip, higher resistance and dust on the grass
-- Selectable cars:
-  - Apex RS
-  - Retro Wedge
-  - V10 Strada
-- Built-in tracks:
-  - Infinite Straight
-  - Speedway Oval
-  - Endless Highway
-- Custom track keypoint editor
-- Procedural endless track streaming
-- Car-centered speed-scaling minimap
-- Crank-synchronous engine sound, gear changes, wind, tyre scrub and per-wheel surface sound
-- Three original dream-radio scores with stereo room echoes and light tape drift
-- Positional sound from fluorescent corridors, pools, ancient sites and empty stations
-- Mobile touch controls:
-  - screen gas/brake buttons
-  - tilt steering via device orientation
-- Instanced roadside scenery: trees, wildflowers, reed-lined ponds, farmhouses and water towers
+## 启动
 
-## Stack
-
-- Runtime: Babylon.js (`@babylonjs/core`)
-- Physics: Rapier (`@dimforge/rapier3d-compat`)
-- Tooling: Vite + TypeScript
-- Package manager: npm
-
-## Setup
+使用 npm 和支持 WebGL 的浏览器。
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open the dev server URL shown by Vite.
+打开 Vite 打印的地址，默认是 [localhost:5173/WebRacingCar/](http://localhost:5173/WebRacingCar/)。网页从当前站点加载地图，无需配置地图服务或密钥。生产构建用 `npm run preview` 预览。
 
-For a WebGL precision check, append `scripts/precision.html` to the dev server base URL. It renders the same shop at the start and at 1, 5, 10, 50 and 100 km with a fixed viewing angle and lighting. A passing result means no significant depth flicker appeared from changing the world offset alone.
+## 先去哪里
 
-## Choose a setting
+链接里可加地图地标名指定出发地。例如[清水桥上](http://localhost:5173/WebRacingCar/?start=清水桥上)、[清水桥下](http://localhost:5173/WebRacingCar/?start=清水桥下)和[人和街转盘](http://localhost:5173/WebRacingCar/?start=人和街转盘)。选车页会显示出发地。省略或未识别的地点仍从夔门长江大桥出发。
 
-Click **山野** or **旧县城** on either menu screen, or use `←` / `→`. The preview changes immediately without resetting your car or route selection. The game starts in the valley on first use and remembers the latest setting locally when storage is available. Press `T` during a drive to return to the menu.
+- **看老城**　按 G 打开全图，用“查找地标”选“政通桥 · 桥下”。沿海成路下坡可以从白色拱桥下穿过。换到桥上时，顺着夔州路向西可以驶入人和街转盘。
+- **试转盘和匝道**　明良街转盘较小，有三个出口。夔州路、人和街两个转盘各有四个出口。清水桥下走诗城一路，桥两侧的匝道连通上下层。
+- **沿西出口进城**　选“清水桥 · 桥上”，顺夔州西路上坡，过二号桥、三号桥，再驶入夔州路转盘。按 F2 选蓝调时刻和细雨，可以看见桥边路灯的反光。
+- **逛县城**　驶到北岸桥头，左转进诗城路，沿江经过夔门广场，继续往西可到朱衣河和夔州片区。
+- **去宝塔坪**　北岸桥头右转进滨江路，沿诗城中路到梅溪河大桥，过桥后经武大线前往诗城东路。
+- **去南岸**　向南过夔门长江大桥，桥头左转走奉利路，右转走甘钦线、九流子大桥。南岸山路可以绕回桥头。
 
-**旧县城** takes place in fictional Huichuan, 1997. Pass shuttered shops, the cinema and bus station, a textile mill, tiled houses, a partly demolished block and an empty morning market. Watch the shop signs and lamps change with the light. The buildings, lettering and road wear are generated locally. Streets follow the straight, oval, endless highway or your own drawing; the editor itself stays clear.
+## 操作
 
-## Scripts
+| 操作 | 键盘和鼠标 |
+| --- | --- |
+| 选车、出发 | ↑ / ↓ 选择，Enter 出发，也可直接点击车型 |
+| 加速、刹车和倒车 | W / S 或 ↑ / ↓。刹停后松开可驻车，再按刹车或停稳后继续按住约 0.55 秒进入倒车 |
+| 转向、手刹 | A / D 或 ← / →，空格拉手刹 |
+| 查看全图 | 按 G 或点击右上角小地图。按 G、Esc 或点“返回驾驶”收起 |
+| 在其他位置出发 | 拖动平移、滚轮缩放。点道路、空地或粉色地标，也可用“查找地标”按名称定位。点底部按钮或按 Enter 确认 |
+| 选择桥上或桥下 | 点政通桥、清水桥的交叠处或从地标列表选桥，用“改到桥下”或“改到桥上”切换。圆形标记内的箭头表示重生时的车头方向 |
+| 修车和复位 | R，回到附近公路，尽量保持车头方向和所在的道路层 |
+| 重新选车 | T |
+| 画面和驾驶设置 | F2，切换画质、时间、天气和视角。可减弱镜头动态 |
+| 切换视角 | C，依次切换跟车、远距跟车、引擎盖、前保险杠 |
+| 摄影 | P 暂停驾驶进入摄影，再按 P 或 Esc 退出。拖动画面转向，WASD 移动，Q / E 调整高度，滚轮变焦，F 对准车身，H 隐藏工具，空格导出 PNG |
+| 性能面板 | F3，查看帧率、慢帧、物理与分块耗时、GPU 时间、绘制数量、实际分辨率和碰撞体 |
+| 电台 | M 播放或暂停。点击波形调节音乐和音效 |
+
+行驶时小地图朝车头方向旋转，接近夔门长江大桥桥头或道路尽头时会提示剩余距离。全图固定上北，打开后暂停行驶，点 ◎ 定位当前车辆。选择有明显坡度的路段时会显示坡度。落点太陡、临水或被物件挡住时，自动改到附近车道。地图重生保留本次里程，换车重新计程。落水或开出地图外缘会自动回到附近公路。
+
+手机支持屏幕方向键、油门、刹车、手刹和双指缩放地图。重力转向取决于浏览器的设备方向权限。手柄用左摇杆转向，右、左扳机分别加速和刹车，底部面键拉手刹，顶部面键复位。
+
+## 保留的游戏系统
+
+- Apex RS、Retro Wedge 和 V10 Strada 三辆车，各有动力曲线、自动变速箱和引擎声音。
+- Babylon.js 右手系场景，Rapier 单车身和四轮射线悬挂。固定 60 Hz 更新力和碰撞，再同步车身、车轮、相机和特效。
+- 车身损伤、可撞动的路边物件、轮胎印、投影、昼夜氛围和原有三首 Web Audio 电台配乐。
+- 城区复用店铺、车站和摊位，分街巷、主街、滨江和新区布置住宅与商铺。山路复用树木、农舍和[沿途失物](docs/relics.md)。临崖路段设可撞断的分段护栏。
+- 街景用固定种子生成，靠近后才加载细节和碰撞体。离开后回收，折返时重建相同的街区。普通路口有方向箭头、停止线和斑马线，转盘入口用让行线，环内箭头指示逆时针行驶。
+- 时段从盛夏午后开始，依次经过日落、蓝调、深夜、清晨和正午。可固定在其中一个时段，搭配晴间多云、江雾或细雨。天气改变光照、路面和轮胎特效，轮胎抓地力保持一致。
+- 三档画质共用同一张地图和固定物理步长。性能、均衡、画质的渲染像素比上限分别为 1、1.5、2。默认均衡。浏览器在本地保存画面和镜头偏好。如果帧率偏低，还可以在 F2 中关闭“边缘抗锯齿”，刷新页面后生效。
+- 保持原有低多边形风格，建筑和桥梁由代码生成，无额外运行时依赖。
+
+## 检查
 
 ```bash
-npm run dev        # start Vite dev server
-npm run typecheck  # TypeScript check only
-npm run lint       # ESLint over src/**/*.ts
-npm run test:handling # deterministic Rapier tests for all three cars, without a browser
-npm run test:scenery # both settings: impacts, clearance, streaming, reset and cleanup
-npm run build      # typecheck + production build
-npm run preview    # serve production build
-```
-
-Before considering changes complete, run:
-
-```bash
+npm run test:handling
+npm run test:scenery
+npm run test:fengjie
+npm run bench:fengjie
+npm run bench:fengjie -- --approach
 npm run typecheck && npm run lint && npm run build
 ```
 
-## Crashes and restarting
+`test:fengjie` 直接读取随游戏发布的地图，用 Babylon NullEngine 和实际 Rapier 车辆检查路网连通性、路面、桥头转弯、南岸发卡弯、地图落点和资源释放。改动道路或路边物件后，可用 `npm run test:fengjie -- --full` 分批载入全图，沿每条路检查障碍和接缝。开发服务器下的 `scripts/precision.html` 可检查远离原点时门面的绘制精度。
 
-Rapier resolves collisions at a fixed 60 Hz. The car loses condition (车况) based on contact impulse and the change in velocity, not its speedometer reading. A glancing scrape can be harmless where a head-on stop would end the run. Dents and power loss accumulate. At 0% the engine cuts out, driving inputs are disabled and the lap timer stops. The wreck and debris can still slide or tumble.
+`bench:fengjie` 让 Apex RS 沿西出口跑一圈约 3.16 公里，报告固定步长下的物理、车辆同步和地图加载耗时。加 `-- --approach` 切换到 6.78 公里的高速进城路线。两项使用无画面的 NullEngine。`npm run bench:browser` 启动独立的浏览器测试，可选同样的路线，结束后可以下载分段数据。详见[性能检测方法和实测记录](docs/performance.md)。
 
-Road markers, wire fences, drums, hay bales and street furniture can be knocked aside. A hard hit can break a billboard or sheet-metal fence into separate pieces. Market crates can fall off their stall, and parked vans and buses can be pushed. Buildings, large trees and concrete barriers remain solid. On fixed routes, a cleared obstacle stays cleared on later laps, even when its debris has been unloaded.
+运行入口是 `index.html` 和 `src/main.ts`。县城地图在 `public/fengjie.json`，路网、地形、桥梁和地标实现在 `src/world/fengjie/`，小地图和全图分别在 `src/game/minimap.ts` 与 `src/game/atlas.ts`。
 
-Press `R`, use the top face button on a gamepad, or tap **重新开始** to return to the start with full condition and restore the scenery. Use `T` or **返回菜单** to choose a different run.
-
-## Controls
-
-### Desktop
-
-- In the menu use `↑` / `↓` to browse, `←` / `→` to change settings, `Enter` to select, and `Esc` to change car. You can also click any option.
-- `W` / `ArrowUp`: throttle
-- `S` / `ArrowDown`: brake, then reverse once stopped
-- `A/D` / `ArrowLeft/ArrowRight`: steer
-- `Space`: handbrake
-- `R`: reset to start
-- `T`: back to menu
-- `M`: play / pause the dream radio
-- Use the waveform button to adjust music and effects separately. The levels are kept in your browser.
-- `Enter`: start driving from custom track editor
-- `Esc`: leave track editor
-
-### Standard gamepad (during a drive)
-
-- Left stick: steer; right / left trigger: throttle and brake / reverse
-- Bottom face button (A / Cross): handbrake; top face button (Y / Triangle): reset
-- Press a button after focusing the game so the browser can detect the controller.
-
-**Cornering:** Brake before the bend. For a slide, turn in and tap the handbrake for
-about half a second, then keep some throttle on. Ease off the steering or briefly
-countersteer to straighten up. The chase camera looks toward the exit without rolling.
-
-### Mobile
-
-- Left: steering arrows and handbrake (手刹)
-- Right: accelerate (油门) or brake / reverse (刹车 / 倒车)
-- Top right: enable tilt steering (重力), restart (重开) or return to the menu (菜单)
-
-For Android/Samsung device orientation, test through a secure context. `http://<LAN-IP>:5173` may block motion sensors in Chrome. Use HTTPS, localhost tunneling, or a trusted local setup.
-
-## Custom Track Mode
-
-Choose **绘制记忆 / Track Editor** to open the top-down keypoint editor.
-
-- Click empty ground to add key points.
-- Drag existing points to reshape the route.
-- Green point = start, red point = end, blue points = intermediate controls.
-- Use the curve smoothness slider to move between straighter connections and smoother arc-like bends.
-- Use the mouse wheel to zoom. The panel shows the point count and estimated route length. Closed loops need at least three points.
-- Click **开始驾驶** or press `Enter` when the route is ready.
-
-The fog-free grid previews the 8 m road without spawning obstacles. Scenery is added only after you accept a valid route. Each placement is checked against the whole road, including intersections, the start apron and the seam of a closed loop.
-
-The final path is still processed by the track builder: high-curvature regions are smoothed, unsafe corners are rounded, the road ribbon is generated from centerline normals, and Rapier trimesh colliders are created.
-
-## Project Layout
-
-```text
-src/
-  main.ts              # bootstrap, menu, mode switching, render loop
-  game/                # input, camera, minimap, audio, car previews
-  physics/             # Rapier world and fixed timestep
-  render/              # Babylon scene, sky, palette
-  track/               # track builder, designer, endless generator/streamer
-  vehicle/             # car specs and raycast vehicle physics
-  world/               # vegetation, terrain features, endless scenery props
-```
-
-## Notes
-
-- Babylon scene uses `scene.useRightHandedSystem = true` to match Rapier.
-- Rapier forces are persistent; vehicle update resets forces/torques before applying new ones each frame.
-- Visual style intentionally avoids heavy assets, PBR materials, HDR, skyboxes, and postprocessing.
-- The radio plays three original scores: 午后失物 (felt piano), 泳池潮汐 (glass in 5/4) and 昨日末班 (music box in 3/4). Choose a title on the radio to change the score. Passing a landmark changes the sound of the room, not the tempo of the piece.
-- All music is made with the Web Audio API, so there are no audio files to host and playback begins only after a browser-approved user gesture.
-- Do not commit `dist/`, `node_modules/`, or Vite cache output.
+[地图数据](public/fengjie.json) © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。高程来自 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)，包含 USGS 的 SRTM 和 GMTED2010 数据。

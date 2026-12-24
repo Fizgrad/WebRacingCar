@@ -26,7 +26,7 @@ ${moonGLSL}
 ${cloudGLSL}
 #endif
 uniform vec3 cameraPosition;
-uniform float brake, reversing;
+uniform float brake, reversing, rollSpeed;
 varying vec3 vNormal, vWorld, vLocal;
 varying vec4 vSurface;
 
@@ -68,7 +68,8 @@ void main() {
   vec3 ambient = mix(vec3(.109,.118,.16), mix(skyColor,vec3(.91,.934,.987),.51)*light, height);
   vec3 illumination = ambient + sun * sunColor * .78;
   vec3 base = vSurface.rgb;
-  float finish = vSurface.a;
+  bool wheel = vSurface.a > 15.;
+  float finish = wheel ? floor(vSurface.a)-16. : vSurface.a;
   vec3 c = base * illumination;
   vec3 env = reflection(r);
   if (finish < .5) {
@@ -117,6 +118,17 @@ void main() {
     c *= 1.-rear*(.48*pocket+.27*(1.-smoothstep(.087,.133,vLocal.y))*(1.-smoothstep(.38,.66,side)));
     float led = (1.-smoothstep(.023,.099,abs(vLocal.y-.233))) * smoothstep(.16,.51,side);
     c += rear * led * (.078+.35*brake) * vec3(1.,.032,.008);
+    // Low sun catches the ridge of the rear quarters and roof.
+    float back = smoothstep(.08,.88,dot(-view,sunDir));
+    c += sunColor*(.09+.39*back)*grazing*smoothstep(.0,.63,n.y+.23)*(1.-.7*climate.z);
+    if (finish > 1.002) {
+      float along = vLocal.x + .72*vLocal.z;
+      float y = vLocal.y + .084*along + .008*sin(15.*along);
+      float score = abs(sin(y*177.+grain*1.4)+.37*sin(y*62.));
+      float dent = smoothstep(.0,.36,finish-1.);
+      float lines = (1.-smoothstep(.07,.39,score))*smoothstep(-.42,.14,grain);
+      c = mix(c,vec3(.51,.483,.441)*illumination,dent*(.14+.85*lines));
+    }
   } else if (finish < 2.5) {
     // Dark cabin behind coated glass. A ceramic frit at the edge, headrests
     // and fine heater traces read through the reflection at shallow angles.
@@ -170,6 +182,15 @@ void main() {
     c = base * (.532 + ribs + .36*band + glow) + env*.226 + .12*grazing;
     c += vec3(.34,.013,.009)*band*glow;
   }
+  if (wheel && rollSpeed > 6.) {
+    // At speed the rotating spokes blend into an annulus. Retain the
+    // hub, polished rim and tyre edge even at full shutter blur.
+    float radius = length(vLocal.yz) / fract(vSurface.a);
+    float spinning = smoothstep(6.,25.,rollSpeed) * smoothstep(.16,.28,radius)
+                   * (1.-smoothstep(.70,.76,radius));
+    vec3 ring = (.207+.046*sin(54.*radius))*(.24+skyColor*.84+sunColor*.22);
+    c = mix(c,ring,.84*spinning);
+  }
   gl_FragColor = vec4(softHighlights(c),1.);
 }
 `;
@@ -183,6 +204,7 @@ export function carFinish(scene: Scene, daylight: Daylight): ShaderMaterial {
   mat.backFaceCulling = false;
   mat.setFloat("brake", 0);
   mat.setFloat("reversing", 0);
+  mat.setFloat("rollSpeed", 0);
   daylight.bind(mat);
   return mat;
 }
@@ -206,7 +228,8 @@ export function carShadow(scene: Scene, spec: CarSpec, light: Daylight) {
       varying vec2 local, direction;
       uniform vec2 halfSize;
       uniform vec4 wheels;
-      uniform float brake;
+      uniform float brake, contact;
+      uniform vec3 climate;
       float roundedBox(vec2 p, vec2 size) {
         vec2 d = abs(p) - size;
         return length(max(d, vec2(0.))) + min(max(d.x, d.y), 0.);
@@ -218,14 +241,15 @@ export function carShadow(scene: Scene, spec: CarSpec, light: Daylight) {
         float body = roundedBox(p, halfSize - vec2(.42)) - .32;
         float shade = .35 * (1. - smoothstep(-.55,.65,body));
         shade += .48 * (1. - smoothstep(-.28,.16,body));
-        shade = max(shade, .92 * (1. - smoothstep(-.02,.18,tyres)));
+        shade *= .51+.49*contact;
+        shade = max(shade, .98*contact * (1. - smoothstep(.0,.203,tyres)));
         // Project the cabin and body onto the tarmac in the car's frame.
         float shell = roundedBox(local + .79*direction,halfSize-vec2(.207,.18)) - .155;
         float roof = roundedBox(local + 1.18*direction,vec2(.52,.831)) - .161;
         float penumbra = 1.-smoothstep(-.066,.304,min(roof,shell));
-        shade = mix(shade,1.,penumbra*.447);
+        shade = mix(shade,1.,penumbra*(.18+.32*climate.x)*(1.-.66*climate.z));
         vec2 delta = (p - vec2(.632,-halfSize.y-.14)) * vec2(2.6,1.86);
-        float spill = brake * .28 * exp(-dot(delta,delta));
+        float spill = brake * (.28+.11*climate.z) * exp(-dot(delta,delta));
         gl_FragColor = vec4(mix(vec3(.016,.012,.033), vec3(.84,.032,.016), spill/(.001+spill+shade)),
           min(.96,shade+spill));
       }`,
@@ -235,6 +259,8 @@ export function carShadow(scene: Scene, spec: CarSpec, light: Daylight) {
     needAlphaBlending: true,
   });
   material.setVector3("sunDir", light.sun);
+  material.setVector3("climate", light.climate);
+  material.setFloat("contact", 1);
   const w = spec.wheelLocalPos;
   material.setFloat("brake", 0);
   material.setArray2("halfSize", [spec.chassisHalf.x, spec.chassisHalf.z]);

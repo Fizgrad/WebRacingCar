@@ -2,6 +2,7 @@ import { ShaderMaterial, type Scene } from "../../babylon";
 import { daylightGLSL, type Daylight } from "../../render/daylight";
 import { relativeGLSL, relativeUniforms } from "../../render/relative";
 import { signAtlas, W, H, COL, ROW } from "./signs";
+import { windowsGLSL } from "./windows";
 
 const vertexSource = `
 precision highp float;
@@ -36,6 +37,7 @@ const fragmentSource = `
 #endif
 precision highp float;
 ${daylightGLSL}
+${windowsGLSL}
 uniform sampler2D noiseMap,signs;
 uniform vec4 vFogInfos;
 varying vec3 p,n,local;
@@ -62,6 +64,11 @@ void main(){
  V/=dist;
  vec3 N=normalize(n);
  if(dot(V,N)<0.)N=-N;
+ if (st.x < -11.) {
+   vec3 facade=windows(st,paint.rgb,N,dist);
+   gl_FragColor=vec4(mix(softHighlights(facade),haze,.37*smoothstep(34.,168.,dist)+.064),1.);
+   return;
+ }
  vec2 uv=vec2(local.x+.93*local.z,local.y);
  if(abs(N.y)>.66)uv=local.xz;
  #ifdef COUNTY_DERIVATIVES
@@ -79,7 +86,7 @@ void main(){
  float damp=.71*stain.b+.16*leaks.g+.13*wear.b;
  float run=smoothstep(.53,.71,damp+.12*leaks.b);
  float detail=1.-smoothstep(14.,55.,dist);
- float night=1.-smoothstep(.32,.76,skyColor.g);
+ float night=1.-smoothstep(.16,.74,climate.x);
  float key=max(dot(N,sunDir),0.);
  float overhang=smoothstep(-.67,.24,N.y);
  float above=smoothstep(-.21,1.5,local.y);
@@ -158,11 +165,34 @@ void main(){
      c=mix(c,frame,courses(t*6.,panelPixel*6.,.05));
    }
  }
- float fog=smoothstep(7.,vFogInfos.z,dist);
- gl_FragColor=vec4(mix(softHighlights(c),haze,clamp(fog+.19*smoothstep(10.,130.,dist),0.,1.)),1.);
+ float fog=.56*smoothstep(7.,vFogInfos.z,dist)+.103*smoothstep(10.,130.,dist);
+ gl_FragColor=vec4(mix(softHighlights(c),haze,max(fog,.76*smoothstep(105.,159.,dist))),1.);
 }`;
 
-/** One tiny print atlas and one finish-aware opaque pass for the whole town. */
+// Beyond the shop windows a brick or tile is smaller than a pixel.
+// One colour and a sign sample are enough to preserve the street profile.
+const farSource = `
+precision highp float;
+${daylightGLSL}
+${windowsGLSL}
+uniform sampler2D signs;
+varying vec3 p,n;
+varying vec2 st;
+varying vec4 paint;
+void main() {
+  float d = length(p);
+  vec3 N = normalize(n);
+  if (dot(N,p)>0.) N=-N;
+  vec3 base = paint.rgb;
+  if (st.x>.0001) base = texture2D(signs,st).rgb;
+  vec3 c = base*((.14+.71*skyColor)*(.76+.21*N.y)+sunColor*.69*max(dot(N,sunDir),0.));
+  if (paint.a>5.5) c=mix(c,base,.68);
+  if (st.x < -11.) c = windows(st,paint.rgb,N,d);
+  float mist = .37*smoothstep(34.,168.,d) + .064;
+  gl_FragColor = vec4(mix(softHighlights(c),haze,mist),1.-smoothstep(114.,154.,d));
+}`;
+
+/** The detailed and distant shopfronts use the same small sign atlas. */
 export function countySurface(scene: Scene, day: Daylight) {
   const atlas = signAtlas(scene);
   const material = new ShaderMaterial(
@@ -178,9 +208,19 @@ export function countySurface(scene: Scene, day: Daylight) {
   material.backFaceCulling = false;
   material.setTexture("signs", atlas);
   day.bind(material);
+  const far = new ShaderMaterial("county.facade", scene, { vertexSource, fragmentSource: farSource }, {
+    attributes: ["position", "normal", "color", "uv"],
+    uniforms: [...relativeUniforms],
+    needAlphaBlending: true,
+  });
+  far.backFaceCulling = false;
+  far.forceDepthWrite = true;
+  far.setTexture("signs", atlas);
+  day.bind(far);
   return {
-    material,
+    material, far,
     dispose() {
+      far.dispose();
       material.dispose();
       atlas.dispose();
     },

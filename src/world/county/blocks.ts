@@ -1,7 +1,7 @@
 import { Building } from "./signs";
 import { brick, cream, jade, pane, plaster, red, rust, shadow, slate, soot, step, tint, zinc } from "./palette";
 
-export function backdrop(kind: number) {
+export function backdrop(kind: number, near = true) {
   const g = new Building(),
     w = 16,
     h = kind % 3 === 1 ? 8.1 : 16 + kind * 2.4;
@@ -10,10 +10,13 @@ export function backdrop(kind: number) {
   g.box(step, 0, h, 0, w + 0.35, 0.34, 10.47);
   for (let y = 2; y < h - 0.95; y += 2.994) {
     for (const d of [-1, 1]) {
-      for (let i = -2; i <= 2; i++) {
-        g.box(pane, i * 2.994, y, d * 5.03, 1.77, 1.62, 0.126);
+      if (near) {
+        for (let i = -2; i <= 2; i++) g.box(pane, i * 2.994, y, d * 5.03, 1.77, 1.62, 0.126);
+        g.box(soot, d * 8.02, y, 1.62, 0.11, 1.61, 1.48);
+      } else {
+        const z = d * 5.09;
+        g.quad(pane, [-6.8, y - .54, z], [6.8, y - .54, z], [6.8, y + .54, z], [-6.8, y + .54, z]);
       }
-      g.box(soot, d * 8.02, y, 1.62, 0.11, 1.61, 1.48);
     }
   }
   if (kind === 1) {
@@ -68,13 +71,17 @@ export function lane(kind: number) {
 
 export function sidewalk() {
   const g = new Building();
-  // This is a flush footway over the hard-packed shoulder, not an obstacle.
+  // Only the top of each paver and the street edge of the kerb are
+  // exposed. A single slab closes the underside across all the joints.
   g.box(tint(step, 0.92), 0, 0.024, 0, 12.13, 0.112, 4.86);
   for (let j = -7; j <= 7; j++) {
     const x = j * 0.807;
-    g.box(tint(plaster, 0.84 + 0.12 * Math.sin(j * 19)), x, 0.079, -2.25, 0.783, 0.117, 0.347);
-    g.box(tint(cream, 0.72), x, 0.085, -1.64, 0.788, 0.041, 0.712);
-    if (j % 2 === 0) g.box(tint(slate, 1.22), x, 0.081, 0.17, 0.031, 0.018, 3.21);
+    const a = x-.392, b = x+.392;
+    const kerb = tint(plaster, .84+.12*Math.sin(j*19));
+    g.quad(kerb,[a,.138,-2.43],[b,.138,-2.43],[b,.138,-2.08],[a,.138,-2.08]);
+    g.quad(kerb,[a,.07,-2.432],[b,.07,-2.432],[b,.138,-2.432],[a,.138,-2.432]);
+    g.quad(tint(cream,.72),[a,.105,-2],[b,.105,-2],[b,.105,-1.28],[a,.105,-1.28]);
+    if (j%2 === 0) g.quad(tint(slate,1.22),[x,.09,-1.38],[x+.031,.09,-1.38],[x+.031,.09,1.72],[x,.09,1.72]);
   }
   g.box(tint(slate, 0.76), 0, 0.083, 1.35, 12.021, 0.021, 0.64);
   g.box(shadow, 0, 0.078, 1.62, 12.029, 0.039, 0.229);

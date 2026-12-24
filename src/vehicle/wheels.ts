@@ -4,8 +4,8 @@ import type { CarSpec } from "./cars";
 /** Cross-section from the tread through the rounded sidewall to the hub.
  * The whole wheel rotates around X, matching the raycast suspension. */
 export function buildWheel(car: CarSpec, side: number, rear: boolean): Coachwork {
-  const g = new Coachwork();
   const radius = rear ? car.wheelRadiusRear : car.wheelRadiusFront;
+  const g = new Coachwork(radius);
   const half = rear ? 0.155 : 0.125;
   const rubber: Finish = [0.062, 0.061, 0.069, 0];
   const rim: Finish = car.id === "retro-wedge" ? [0.67, 0.66, 0.615, 3] : [0.44, 0.459, 0.485, 3];

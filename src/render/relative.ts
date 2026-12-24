@@ -13,3 +13,18 @@ vec4 projectRelative(vec3 relative) {
 `;
 
 export const relativeUniforms = ["world", "view", "projection", "cameraPosition"];
+
+/** Keep hills, river and roads in the same air. All three reach the
+ * horizon colour before the outer edge of the moving terrain grid. */
+export const valleyMistGLSL = `
+float valleyMist(float d, float y) {
+  // Height in metres above the Yangtze. The high ridges stay legible
+  // across a lower band of moisture between the camera and the valley.
+  float low = 1.-smoothstep(3.,148.,y);
+  float nearAir = smoothstep(26.,216.,d)*(.138 + .164*climate.y);
+  float middle = smoothstep(129.,406.,d)*(.193 + .104*climate.y);
+  float bank = low * smoothstep(29.,199.,d) * (.158 + .37*climate.y);
+  float hazeDepth = min(.95,nearAir + middle + bank);
+  return mix(hazeDepth,1.,smoothstep(298.,696.,d));
+}
+`;

@@ -9,6 +9,9 @@
     "preview": "vite preview",
     "test:scenery": "node scripts/scenery.mjs",
     "test:handling": "node scripts/handling.mjs",
+    "test:fengjie": "node scripts/fengjie.mjs",
+    "bench:fengjie": "node scripts/fengjie.mjs --bench",
+    "bench:browser": "vite build --config scripts/bench.config.mjs && vite preview --config scripts/bench.config.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/**/*.ts\""
   },

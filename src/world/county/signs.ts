@@ -4,60 +4,56 @@ import { Finish, type Tint, type Vertex } from "../sceneryMesh";
 import { random } from "./palette";
 
 export const stores = [
-  "春风照相馆",
-  "红星理发店",
-  "惠民副食",
+  "白帝照相馆",
+  "三峡理发店",
+  "夔门副食",
   "爱民药房",
   "家电维修",
-  "新星录像厅",
+  "竹枝茶社",
   "永安旅社",
-  "回川面馆",
+  "夔州面馆",
   "五金交电",
-  "国营百货",
-  "大众浴池",
-  "新华书店",
-  "和平饭店",
+  "鱼复百货",
+  "三峡土特产",
+  "诗城书屋",
+  "三峡鱼庄",
   "晨光文具",
   "钟表眼镜",
-  "南华招待所",
-  "双喜裁缝铺",
-  "回川邮电",
-  "建华粮店",
-  "人民印刷厂",
+  "江畔客栈",
+  "永安裁缝铺",
+  "夔州书画",
+  "奉节脐橙",
+  "明良快印",
   "幸福小卖部",
-  "电视机修理",
-  "红梅冷饮",
-  "江南布店",
+  "家电维修部",
+  "脐橙鲜榨",
+  "白帝茶庄",
   "自行车修理",
   "光明电器",
-  "向阳早点",
-  "东风商场",
-  "照相冲印",
-  "回川饭店",
-  "长青茶庄",
+  "奉节盬子鸡",
+  "滨江商场",
+  "夔门鲜花",
+  "诗城饭店",
+  "三峡茶庄",
   "便民诊所",
 ] as const;
+export const streetNames = [
+  "夔州路", "诗城路", "永安路", "夔州西路", "诗城西路", "滨江路", "奉利路", "甘钦线",
+];
 const lettering = [
   ...stores,
   "人民电影院",
-  "回川县汽车站",
+  "奉节汽车站",
   "县纺织厂",
   "工人文化宫",
-  "回川中学",
-  "第二百货",
-  "回川宾馆",
+  "永安中学",
+  "诗城百货",
+  "奉节宾馆",
   "农贸市场",
-  "解放路",
-  "车站路",
-  "建设路",
-  "幸福巷",
-  "向阳街",
-  "河西路",
-  "人民路",
-  "厂前街",
-  "回川县",
+  ...streetNames,
+  "奉节县",
   "拆",
-  "欢迎回家",
+  "夔门广场",
   "下站：本站",
   "前方施工",
   "今日放映",
@@ -66,7 +62,7 @@ const lettering = [
   "修车",
   "住宿",
   "理发",
-  "录像",
+  "茶社",
   "小吃",
   "旅社",
   "百货",
@@ -77,6 +73,9 @@ export const COL = 512,
   ROW = 64;
 export const W = COL * 4,
   H = ROW * 16;
+// The vertical shop signs only sample the middle 108 px of their cells.
+// Reuse a blank end of the first one for the right-to-left gate inscription.
+const tablet = { u: COL - 100, v: 14 * ROW + 32 };
 const paint = [
   ["#9e3222", "#fff2b4"],
   ["#e1d3ad", "#ad271c"],
@@ -133,6 +132,7 @@ export function signAtlas(scene: Scene) {
           c.save();
           c.translate(x + 256 + (j - (title.length - 1) / 2) * advance, y + 32);
           if (vertical) c.rotate(-Math.PI / 2);
+          else if (i >= 40 && i < 48) c.scale(Math.min(2.65, advance / 51), 1);
           else c.scale(Math.min(1.48, advance / 59), 1);
           c.fillText(s, 0, 1);
           c.restore();
@@ -147,6 +147,13 @@ export function signAtlas(scene: Scene) {
           c.fillRect(x + 2 + rand() * 502, y + 2 + rand() * 55, rand() * 5, 0.6 + rand() * 2.5);
         }
       });
+      c.fillStyle = "#c8c4af";
+      c.fillRect(tablet.u - 94, tablet.v - 32, 188, 64);
+      c.fillStyle = "#282a28";
+      c.font = 'bold 47px "Kaiti SC", "KaiTi", "Noto Serif CJK SC", serif';
+      for (const [i, glyph] of Array.from("門威來").entries()) {
+        c.fillText(glyph, tablet.u + 56 * (i - 1), tablet.v + 1);
+      }
       pixels = new Uint8Array(c.getImageData(0, 0, W, H).data.buffer);
     }
   }
@@ -171,6 +178,25 @@ const panels = { window: 1, barred: 2, shutter: 3, factory: 4 } as const;
 export class Building extends Props {
   protected override uvs: number[] = [];
 
+  /** The full height of a stack of windows occupies a single quad.
+   * Horizontal coordinates count bays, vertical coordinates count floors. */
+  bays(color: Tint, a: Vertex, b: Vertex, height: number, columns: number, floors: number, balcony = false) {
+    const up = ([x,y,z]: Vertex): Vertex => [x, y+height, z];
+    this.quad(color, a, b, up(b), up(a));
+    const u = balcony ? -32 : -12;
+    this.mapLastQuad(u, floors, u - columns, 0);
+  }
+
+  /** Offset the UV range of an entire silhouette. A tile can now draw
+   * distant shop houses and full-time hillside blocks in the same pass. */
+  distant(draw: () => void) {
+    this.groupUV(0,0);
+    const first = this.uvs.length;
+    draw();
+    this.groupUV(0,0);
+    for (let i=first; i<this.uvs.length; i+=2) this.uvs[i] -= 40;
+  }
+
   panel(kind: keyof typeof panels, color: Tint, x: number, y: number, z: number, w: number, h: number) {
     const u = -2 * panels[kind];
     this.quad(
@@ -194,6 +220,13 @@ export class Building extends Props {
       [x + 0.68, y + 0.68, z],
     );
     this.mapLastQuad((u - 31) / W, (v - 31) / H, (u + 31) / W, (v + 31) / H);
+  }
+
+  gateTablet(y: number, z: number) {
+    this.quad([1, 1, 1, Finish.enamel],
+      [.95, y-.32, z], [-.95, y-.32, z], [-.95, y+.32, z], [.95, y+.32, z]);
+    const { u, v } = tablet;
+    this.mapLastQuad((u-89)/W, (v-30)/H, (u+89)/W, (v+30)/H);
   }
 
   sign(id: number, x: number, y: number, z: number, w: number, h: number, lit = false, angle = 0) {

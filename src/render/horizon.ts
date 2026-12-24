@@ -75,15 +75,18 @@ vec3 clouds(vec3 sky, vec3 dir, float glow) {
 void main() {
   vec3 d = normalize(worldPos - cameraPosition);
   float sunDist = length(d - sunDir);
-  float glow = exp(-3.71 * sunDist);
+  float strength = smoothstep(.22,.6,climate.x)*(1.-.91*climate.z);
+  float glow = exp(-3.71 * sunDist)*strength;
   vec3 tint = mix(zenith(d), blush, .43 * (1.-smoothstep(.01,.235,d.y)));
   tint += .16 * glow * sunColor;
-  tint = clouds(moon(tint, d), d, glow);
+  tint = clouds(mix(tint,moon(tint,d),1.-smoothstep(.38,.91,climate.x)), d, glow);
   tint = mix(tint, sunColor, .51 * glow * glow);
-  tint += sunColor * (.117 * glow + .44 * exp(-16. * sunDist));
+  tint += sunColor * (.117 * glow + .44 * strength * exp(-16. * sunDist));
   tint = softHighlights(tint);
   vec3 disk = mix(vec3(1.,.847,.698),vec3(1.,.995,.935),daylightStrength());
-  tint = mix(tint, disk, 1.-smoothstep(.013,.016,sunDist));
+  float radius = .014+.012*(1.-smoothstep(.09,.31,sunDir.y));
+  tint = mix(tint, disk, strength*(1.-smoothstep(radius,radius+.003,sunDist)));
+  tint = mix(tint,haze,.57*climate.z+.21*climate.y*(1.-smoothstep(.03,.59,d.y)));
   tint = mix(haze, tint, smoothstep(.0,.045,d.y));
   gl_FragColor = vec4(tint, 1.);
 }
@@ -99,7 +102,7 @@ export function buildHorizon({ scene, daylight }: RenderContext) {
   material.setColor3("cloud", daylight.cloud);
   material.setColor3("blush", daylight.blush);
   material.backFaceCulling = false;
-  const mesh = MeshBuilder.CreateSphere("sky.gradient", { diameter: 2240, segments: 16, slice: 0.515 }, scene);
+  const mesh = MeshBuilder.CreateSphere("sky.gradient", { diameter: 1720, segments: 16, slice: 0.515 }, scene);
   mesh.material = material;
   mesh.applyFog = false;
   mesh.isPickable = false;

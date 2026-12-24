@@ -50,7 +50,7 @@ const blades = new Map([
   [29, 60],
 ]);
 
-function cooling(g: Building, x: number, y: number) {
+export function cooling(g: Building, x: number, y: number) {
   g.box(step, x, y - 0.34, -0.35, 0.98, 0.084, 0.53);
   g.box(cream, x, y, -0.4, 0.92, 0.59, 0.43);
   g.disc(slate, [x - 0.127, y, -0.625], 0.232, 0.057, "z", 12);
@@ -104,7 +104,7 @@ function awning(g: Building, x: number, w: number, color: Tint, striped: boolean
   }
 }
 
-function shop(g: Building, x: number, w: number, sign: number, near: boolean, variant: number) {
+export function shop(g: Building, x: number, w: number, sign: number, near: boolean, variant: number) {
   const shutter = sign % 3 === 1 || variant === 1;
   g.box(slate, x, 1.64, -0.064, w - 0.21, 3.21, 0.27);
   g.box(shadow, x, 1.58, -0.194, w - 0.42, 3.03, 0.087);
@@ -149,7 +149,7 @@ function shop(g: Building, x: number, w: number, sign: number, near: boolean, va
 }
 
 // Open balconies carry grilles, laundry and the odd aerial, not a flat decal.
-function balcony(g: Building, x: number, y: number, near: boolean, seed: number) {
+export function balcony(g: Building, x: number, y: number, near: boolean, seed: number) {
   g.box(plaster, x, y - 1.23, -0.72, 3.325, 0.193, 1.51);
   g.box(tint(jade, 0.82), x, y - 0.864, -1.39, 3.254, 0.58, 0.17);
   for (const s of [-1, 1]) g.box(slate, x + s * 1.55, y - 0.81, -0.72, 0.142, 0.84, 1.35);

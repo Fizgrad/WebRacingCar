@@ -15,6 +15,7 @@ import { woodedBank } from "./bank";
 import { cottage, marker, outcrop } from "./country";
 import { broadleaf, pine } from "./foliage";
 import { groundShade } from "./groundShade";
+import { indexSamples } from "./nearby";
 import { tenement } from "./tenement";
 import { terminus } from "./terminus";
 import type { MemorySound } from "./memoryRoad";
@@ -27,6 +28,7 @@ const SPAWN_RADIUS = 590;
 const KEEP_RADIUS = 655;
 
 export interface Roadside {
+  readonly loaded: number;
   setCenterline(line: ReadonlyArray<Vec2>): void;
   reset(): void;
   update(carPos: Vec2, elapsed?: number): void;
@@ -35,7 +37,10 @@ export interface Roadside {
 }
 
 interface RoadsideOptions {
+  jobs?: import("./streamQueue").StreamJobs;
   seed: number;
+  anchors?: readonly Anchor[];
+  owns?: (index: number, x: number, z: number, radius: number) => boolean;
   clearance: RoadClearance;
   streaming?: boolean;
   exclusions?: readonly SceneryExclusion[];
@@ -59,6 +64,11 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
   const { scene, daylight } = ctx;
   const { seed, clearance, streaming = false, exclusions = [], occupied } = options;
   const { closed } = clearance;
+  const { anchors, owns, jobs } = options;
+  const nearby = anchors && indexSamples(anchors);
+  const level = ctx.elevation ?? elevation;
+  const spawnRadius = anchors ? 211 : SPAWN_RADIUS;
+  const keepRadius = anchors ? 238 : KEEP_RADIUS;
   const root = new TransformNode("roadside.root", scene);
   const terrain = terrainMaterials(scene, daylight);
   const solid = exterior(scene, daylight, "country.siding");
@@ -69,21 +79,22 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
     shrub: broadleaf(scene, terrain.leaf, "shrub"),
     house: cottage(scene, solid), barn: cottage(scene, solid, "barn"),
     stone: outcrop(scene, solid), marker: marker(scene, solid),
-    bank: woodedBank(scene, terrain.leaf), shadow: groundShade(scene),
+    bank: woodedBank(scene, terrain.leaf), shadow: groundShade(scene, daylight, false, !!anchors),
     ...pond(scene, terrain), ...fieldProps(scene, terrain.leaf, solid),
     ...tenement(scene, plaster),
     ...terminus(scene, plaster),
   };
   for (const m of Object.values(proto)) m.parent = root;
   const collection = new Map<string, Mesh>();
-  const decorative = new Set<Mesh>([ctx.grass, proto.water, proto.reeds, proto.flowers, proto.shadow]);
+  const decorative = new Set<Mesh>([ctx.grass, proto.water, proto.reeds, proto.flowers, proto.tufts, proto.shadow]);
+  const upright = new Set<Mesh>([proto.house, proto.barn, proto.tower, proto.block, proto.platform, proto.billboard]);
   const nextRelic = shuffled(relics, mulberry32(seed ^ 0x341fe5d9));
   const stamps = new Map<number, { meshes: InstancedMesh[]; bodies: SceneryBodies }>();
   const sites = new Map<number, InstancedMesh>();
   const clocks = new Map<number, InstancedMesh>();
   let second = -1;
   const layout = new Map<number, Strip>();
-  const displaced = streaming ? undefined : new Set<string>();
+  const displaced = streaming || anchors ? undefined : new Set<string>();
   const sparse = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
 
   // Centerline we're currently sampling along. We accumulate arc length as
@@ -163,6 +174,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
     const placements: Placement[] = [];
     const footprints: SceneryExclusion[] = [];
     function reserve(x: number, z: number, radius: number): boolean {
+      if (owns && !owns(idx, x, z, radius)) return false;
       if (!clear(x, z, radius) || isInsideAnySceneryExclusion(x, z, footprints, radius)) return false;
       for (const other of layout.values()) {
         if (isInsideAnySceneryExclusion(x, z, other.footprints, radius)) return false;
@@ -195,7 +207,9 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
       for (const d of [side, -side]) {
         const [x, z] = offset(d * distance, along);
         if (!reserve(x, z, radius)) continue;
-        const item = nextRelic();
+        // Derive this site's asset independently of which roads were
+        // visited first. No need to remember any previous placements.
+        const item = anchors ? relics[Math.floor(site() * relics.length)] : nextRelic();
         let mesh = collection.get(item.id);
         if (!mesh) {
           mesh = makeRelic(item, root, plaster);
@@ -309,6 +323,18 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
       // Separate bands for ground cover, farm equipment and the water's
       // edge. A second generator keeps this independent of tree placement.
       const detail = mulberry32(seed ^ Math.imul(idx, 86743) ^ side);
+      if (anchors) {
+        const fringe = mulberry32(seed ^ Math.imul(idx, 276389) ^ side);
+        if (fringe() < (sparse ? .39 : .61)) {
+          const along = fringe()*11-5.5, length = .53 + fringe()*.58;
+          const lat = side * (clearance.halfWidth + 1.67);
+          const [x,z] = offset(lat,along);
+          if ([-1,0,1].every(k => {
+            const [u,v] = offset(lat,along + k*length*3);
+            return clearance.allows(u,v,.74,.35);
+          })) add(proto.tufts,x,z,.81,.61+.57*fringe(),length,heading);
+        }
+      }
       // Don't leave a sterile ring around a landmark. Only low ground
       // cover gets to share the clearing, and never the carriageway.
       for (let k = 0; k < (sparse ? 2 : 4); k++) {
@@ -338,7 +364,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
           }
         }
       }
-      if (idx % 11 === (side === 1 ? 7 : 2)) {
+      if (!anchors && idx % 11 === (side === 1 ? 7 : 2)) {
         const [x, z] = offset(side * 59);
         const yaw = heading + Math.PI / 2;
         if (reserve(x, z, 15.9)) {
@@ -353,7 +379,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
         }
       }
       // Far trees occupy a separate depth band behind the landmarks.
-      if (idx % 5 === (side === 1 ? 2 : 4)) {
+      if (!anchors && idx % 5 === (side === 1 ? 2 : 4)) {
         const lat = side * (86 + rng() * 39);
         const [x, z] = offset(lat);
         const w = 1.11 + rng() * 0.72, h = 0.81 + rng() * 0.99;
@@ -365,18 +391,18 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
 
   function spawnStamp(idx: number, pt: Anchor) {
     const strip = layout.get(idx) ?? plan(idx, pt);
-    layout.set(idx, strip);
+    if (!anchors) layout.set(idx, strip);
     const bodies = new SceneryBodies(phys, displaced);
     const meshes = strip.placements.map(([source, x, z, w, h, d, yaw, y = 0, roll = 0]) => {
       const inst = source.createInstance("roadside." + source.name + "." + idx);
       inst.parent = root;
-      const ground = elevation(x,z);
+      const ground = level(x,z);
       inst.position.set(x, y + ground, z);
       inst.scaling.set(w, h, d);
       inst.rotation.y = yaw;
       inst.rotation.z = roll;
-      if (!y && source !== proto.shadow && source !== proto.tree && source !== proto.pine) {
-        const [dx, dz] = localSlope(x, z, yaw);
+      if (!y && (anchors ? !upright.has(source) : source !== proto.shadow) && source !== proto.tree && source !== proto.pine) {
+        const [dx, dz] = localSlope(x, z, yaw, level);
         inst.rotation.x = -Math.atan(dz);
         inst.rotation.z = Math.atan(dx);
       }
@@ -421,9 +447,9 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
       } else if (source === proto.shrub) {
         bodies.prop(inst, [ColliderDesc.ball(w * .5).setDensity(23).setTranslation(0, h * .5, 0)], { shade });
       } else if (source === proto.pine || source === proto.tree) {
-        bodies.trunk(x, elevation(x, z), z, w * (source === proto.pine ? .12 : .19), h * 4.2);
+        bodies.trunk(x, level(x, z), z, w * (source === proto.pine ? .12 : .19), h * 4.2);
       } else {
-        solidMesh(inst, bodies);
+        solidMesh(inst, bodies, undefined, false, level);
       }
     }
     stamps.set(idx, {meshes, bodies});
@@ -436,17 +462,20 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
       second = tick;
       for (const hand of clocks.values()) hand.rotation.z = -tick * Math.PI / 30;
     }
-    if (line.length < 2 || Math.hypot(lastX - car.x, lastZ - car.z) < 5) return;
+    if ((!anchors && line.length < 2) || Math.hypot(lastX - car.x, lastZ - car.z) < 5) return;
+    jobs?.clear();
     lastX = car.x;
     lastZ = car.z;
     // Arc distance alone would cull scenery across a hairpin or oval.
     const dist2 = (pt: Vec2) => (pt.x - car.x) ** 2 + (pt.z - car.z) ** 2;
+    let removed = false;
     for (const [idx, {meshes, bodies}] of stamps) {
-      const pt = pointAtArc(idx * STAMP_SPACING);
-      if (pt && dist2(pt) <= KEEP_RADIUS ** 2) continue;
+      const pt = anchors?.[idx] ?? pointAtArc(idx * STAMP_SPACING);
+      if (pt && dist2(pt) <= keepRadius ** 2) continue;
       bodies.dispose();
       for (const m of meshes) m.dispose();
       stamps.delete(idx);
+      removed = true;
       clocks.delete(idx);
       sites.delete(idx);
       // Fixed paths can revisit an old strip in a different order; replay
@@ -456,12 +485,24 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
 
     const lo = streaming ? Math.max(0, lowerBoundZ(car.z - SPAWN_RADIUS) - 1) : 0;
     const hi = streaming ? lowerBoundZ(car.z + SPAWN_RADIUS) : line.length;
-    const from = Math.max(1, Math.ceil(cumLen[lo] / STAMP_SPACING));
-    const to = Math.floor((cumLen[hi] ?? totalLen) / STAMP_SPACING);
-    for (let idx = from; idx <= to; idx++) {
+    const candidates = nearby?.(car, spawnRadius);
+    const from = candidates ? 0 : Math.max(1, Math.ceil(cumLen[lo] / STAMP_SPACING));
+    const to = candidates ? candidates.length - 1 : Math.floor((cumLen[hi] ?? totalLen) / STAMP_SPACING);
+    for (let n = from; n <= to; n++) {
+      const idx = candidates?.[n] ?? n;
       if (stamps.has(idx)) continue;
-      const pt = pointAtArc(idx * STAMP_SPACING);
-      if (pt && dist2(pt) <= SPAWN_RADIUS ** 2) spawnStamp(idx, pt);
+      const pt = anchors?.[idx] ?? pointAtArc(idx * STAMP_SPACING);
+      if (!pt || dist2(pt) > spawnRadius ** 2) continue;
+      if (jobs && dist2(pt) > 104 ** 2) jobs.add(pt, Math.sqrt(dist2(pt)) - 20, () => spawnStamp(idx, pt));
+      else spawnStamp(idx, pt);
+    }
+    if (anchors && removed) {
+      for (const [id, source] of collection) {
+        if (source.instances.length) continue;
+        decorative.delete(source);
+        source.dispose();
+        collection.delete(id);
+      }
     }
   }
 
@@ -494,7 +535,7 @@ export function buildRoadside(ctx: RenderContext, phys: PhysicsWorld, options: R
     plaster.dispose();
     proto.shadow.material?.dispose();
   }
-  return { setCenterline, update, nearbySite, reset: () => displaced?.clear(), dispose };
+  return { get loaded() { return stamps.size; }, setCenterline, update, nearbySite, reset: () => displaced?.clear(), dispose };
 }
 
 function mulberry32(a: number): () => number {

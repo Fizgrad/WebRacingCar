@@ -2,6 +2,25 @@ import { Building } from "./signs";
 import { amber, cream, jade, plaster, red, rust, shadow, slate, soot, step, zinc } from "./palette";
 import type { Vertex } from "../sceneryMesh";
 
+/** The magnolia-style fixtures on Kuizhou West Road have a long arm
+ * over the traffic and smaller petals turned back towards the walkway. */
+export function magnolia(near: boolean) {
+  const g = new Building();
+  g.box(slate,0,4.12,0,.16,8.72,.16);
+  g.box(slate,0,.61,0,.29,1.53,.29);
+  g.box(cream,0,1.35,0,.31,.094,.31);
+  g.beam(slate,[0,6.33,0],[0,8.32,-1.74],.154);
+  g.beam(slate,[0,7.58,0],[0,8.32,-1.74],.14);
+  g.beam(cream,[0,8.22,-1.51],[0,8.48,-2.75],.34,.21);
+  g.box(amber,0,8.195,-2.22,.294,.094,.92);
+  for (const d of [-1,1]) {
+    g.beam(slate,[0,7.18,0],[.51*d,8.45,.36],.1);
+    g.beam(cream,[.51*d,8.41,.36],[.75*d,9.02,.52],.19,.17);
+    if (near) g.beam(amber,[.53*d,8.46,.25],[.79*d,9.04,.42],.136,.13);
+  }
+  return g;
+}
+
 /** Concrete pole: two crossarms, ceramic insulators, conduit and a sodium lamp.
  * Geometry faces towards the street at local -Z. */
 export function pole(kind: number) {

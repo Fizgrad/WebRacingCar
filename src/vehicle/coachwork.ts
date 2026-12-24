@@ -1,4 +1,5 @@
 import { Mesh, Scene, ShaderMaterial, VertexData } from "../babylon";
+import { uploadGeometry } from "../render/geometry";
 
 export type Point = [number, number, number];
 // RGB + finish ID. The car shader reads the fourth channel as a material
@@ -26,6 +27,9 @@ export class Coachwork {
   private colors: number[] = [];
   private shellEdges: number[] = [];
   private shellClosed = false;
+
+  // Wheel radii occupy the fractional part of a separate finish range.
+  constructor(private readonly wheelRadius = 0) {}
 
   /** Only the painted body shell shares its edges. Panel gaps, wings and
    * trim added afterwards intentionally keep sharp, separate normals. */
@@ -70,7 +74,7 @@ export class Coachwork {
           this.shellEdges.push(i);
         }
         this.positions.push(...sample(x / columns, y / rows));
-        this.colors.push(...finish);
+        this.colors.push(finish[0], finish[1], finish[2], finish[3] + (this.wheelRadius ? 16 + this.wheelRadius : 0));
         if (x && y) this.indices.push(i - stride - 1, i - stride, i, i - stride - 1, i, i - 1);
       }
     }
@@ -113,7 +117,7 @@ export class Coachwork {
     this.blendEdges(normals);
     data.normals = normals;
     const mesh = new Mesh(name, scene);
-    data.applyToMesh(mesh);
+    uploadGeometry(mesh, data);
     mesh.material = material;
     mesh.isPickable = false;
     mesh.hasVertexAlpha = false;

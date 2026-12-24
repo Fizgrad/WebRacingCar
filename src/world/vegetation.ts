@@ -78,16 +78,34 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
     }
   }
   for (let i = 1; i < 102; i++) {
-    const x = 0.207 * Math.sqrt(i) * Math.cos(2.39 * i);
-    const z = 0.149 * Math.sqrt(i) * Math.sin(2.39 * i);
-    const h = 0.37 + 0.161 * Math.sin(i * 4.13);
-    const leaf: Tint = [0.27, 0.41, 0.149];
+    const angle = i*2.39, radius = Math.sqrt(i);
+    const x = .189 * radius * Math.cos(angle) + .18*Math.sin(i*3.52);
+    const z = .107 * radius * Math.sin(angle) + .19*Math.cos(4*x);
+    const h = (.296 + .151*Math.sin(i*4.13))*(1.17-.005*i+.24*Math.cos(x*5-z));
+    const leaf: Tint = i % 4 ? [.293, .429, .176] : [.447, .521, .226];
     const tip: Vertex = [x + 0.066, h, z];
-    flowers.triangle(leaf, [x - 0.033, 0, z - 0.022], [x + 0.044, 0, z + 0.025], tip, 0.42, 1.16);
-    flowers.triangle(leaf, [x, 0, z - 0.023], [x, 0, z + 0.036], [x - 0.18, h * 0.88, z + 0.21], 0.52, 1.21);
-    if (i % 3) continue;
-    const petal: Tint = i % 5 === 0 ? [0.965, 0.59, 0.61] : i % 2 ? [1.2, 0.94, 0.409] : [1.01, 0.993, 0.904];
+    flowers.triangle(leaf, [x - .028, -.09, z - .02], [x + .031, -.09, z + .024], tip, .52, 1.2);
+    flowers.triangle(leaf, [x, -.09, z - .02], [x, -.09, z + .028], [x - .15, h * .86, z + .14], .53, 1.21);
+    if (i % 5 && i % 7 || h < .18) continue;
+    const petal: Tint = i % 19 === 0 ? [.965, .59, .61] : i % 2 ? [1.2, .94, .409] : [1.01, .993, .904];
     flowers.triangle(petal, [x - 0.015, h + 0.058, z - 0.019], [x + 0.129, h + 0.057, z + 0.041], tip, 1.43, 0.91);
+  }
+  // Narrow irregular ribbons for the flat metre immediately beyond the
+  // shoulder. Keep the bases below the sampled grade between triangles.
+  const tufts = new SceneryMesh();
+  for (let i = 0; i < 49; i++) {
+    const z = 2.87*Math.sin(i*4.19), x = .56*Math.cos(i*2.4)+.063*Math.sin(z*2.3);
+    const h = .19+.093*Math.sin(5*x+z*1.72)+.067*Math.sin(i*.97);
+    const leaf: Tint = i%3 ? [.387,.462,.201] : [.593,.547,.269];
+    for (let j=0; j<4; j++) {
+      const c = Math.cos(i+j*2.4), s = Math.sin(i+j*2.4);
+      const u = x+.064*c, v = z+.079*s, top: Vertex = [u+.093*c,h*(1+.29*s),v+.158*s];
+      tufts.triangle(leaf,[u-.021*s,-.078,v+.021*c],[u+.021*s,-.078,v-.021*c],top,.42,1.24);
+      if (j===1 && i%6===0) {
+        tufts.triangle([.934,.801,.514],[top[0]-.017,top[1]-.015,top[2]],
+          [top[0]+.017,top[1]-.015,top[2]],[top[0]+.017,top[1]+.096,top[2]+.02]);
+      }
+    }
   }
   function proto(g: SceneryMesh, name: string, maxDistance: number, material = solid) {
     const mesh = g.mesh(scene, name + ".proto", material);
@@ -100,5 +118,6 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
     tower: proto(tower, "tower", 485), billboard: proto(billboard(), "billboard", 287),
     drums: proto(drums, "drums", 139), bales: proto(straw, "hay", 189),
     flowers: proto(flowers, "wildflowers", 97, foliage),
+    tufts: proto(tufts, "verge-tufts", 68, foliage),
   };
 }

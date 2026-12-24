@@ -28,10 +28,13 @@ float elevation(vec2 p) {
 }
 `;
 
+/** The optional height distinguishes a bridge deck from the street below. */
+export type Elevation = (x: number, z: number, level?: number) => number;
+
 /** Rise per metre along local X and Z for an upright object on a slope. */
-export function localSlope(x: number, z: number, yaw: number): [number, number] {
-  const dx = (elevation(x + 1, z) - elevation(x - 1, z)) / 2;
-  const dz = (elevation(x, z + 1) - elevation(x, z - 1)) / 2;
+export function localSlope(x: number, z: number, yaw: number, sample: Elevation = elevation, level?: number): [number, number] {
+  const dx = (sample(x + 1, z, level) - sample(x - 1, z, level)) / 2;
+  const dz = (sample(x, z + 1, level) - sample(x, z - 1, level)) / 2;
   const c = Math.cos(yaw),
     s = Math.sin(yaw);
   return [dx * c - dz * s, dz * c + dx * s];

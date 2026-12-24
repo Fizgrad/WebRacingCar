@@ -32,12 +32,19 @@ export class TyrePatch {
     const bite = meadow ? 1 : 1 + 0.18 * (1 - Math.max(slide, brake));
     const sideGrip = (rear ? car.tireLatMaxMuRear : car.tireLatMaxMuFront) * bite;
     const maxSide = load * grip * sideGrip * powerGrip * (1 - handbrake * (1 - car.handbrakeRearGrip));
-    const maxLong = load * grip * (rear ? car.tireLongMaxMuRear : car.tireLatMaxMuFront);
+    // Give a firm pedal more bite at highway speeds. This arcade boost
+    // affects only service braking on pavement. It fades out below 72 km/h.
+    const fast = Math.min(1, Math.max(0, (Math.abs(forward) - 20) / 34));
+    const boost = meadow ? 1 : 1 + .56 * brake * fast * fast * (3 - 2 * fast);
+    const maxLong = load * grip * (rear ? car.tireLongMaxMuRear : car.tireLatMaxMuFront) * boost;
 
     // ABS: reserve room to steer while slowing down. Don't reverse a slow
     // wheel in one tick, but keep useful braking force down to walking pace.
-    const braking = brake * car.brakeForce * 0.25 + handbrake * car.handbrakeForce * 0.3;
-    const stop = Math.min(braking, (Math.abs(forward) * car.mass) / 0.32, maxLong * 0.89);
+    // Distribute brake force according to the normal load on each tyre.
+    // An equal split wastes front grip just as weight moves forward.
+    const share = load / (car.mass * 9.81);
+    const braking = brake * car.brakeForce * share * 1.05 * boost + handbrake * car.handbrakeForce * 0.3;
+    const stop = Math.min(braking, (Math.abs(forward) * car.mass) / 0.32, maxLong * (.89 + .03 * brake));
     // In a power slide the rear wheels must still do some driving; otherwise
     // lateral saturation starves the engine and the car bogs halfway around.
     const spinning = rear ? Math.min(0.5 * loose, Math.max(0, (drive * 0.5) / maxLong)) : 0;

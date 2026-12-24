@@ -1,0 +1,211 @@
+import { Quaternion, Vector3 } from "../../babylon";
+import { CAMERA_QUERY, WHEEL_QUERY } from "../../physics/scenery";
+import type { PhysicsWorld } from "../../physics/world";
+import type { RenderContext } from "../../render/scene";
+import type { Vec2 } from "../../track/spline";
+import { buildBridges, riverMaterial } from "./bridges";
+import { Fengjie } from "./land";
+import type { MapData, Network, Road } from "./network";
+import { buildRoads } from "./roads";
+import { buildScenery } from "./scenery";
+import { buildRidges } from "./ridges";
+import { buildTerrain } from "./terrain";
+
+export function onRoad(road: Road, s: number, heading: number) {
+  const p = road.at(Math.min(road.length - 8, Math.max(8, s)));
+  const yaw = road.zone !== "roundabout" && Math.cos(p.yaw - heading) < 0 ? p.yaw + Math.PI : p.yaw;
+  // +Z is forward. In the right-handed scene local -X is the right lane.
+  const offset = road.half * (road.half >= 7 ? .25 : .45);
+  const position = new Vector3(p.x - offset * Math.cos(yaw), p.y + .55, p.z + offset * Math.sin(yaw));
+  return { position, yaw };
+}
+
+export type Arrival = ReturnType<typeof onRoad> & { fallback?: ReturnType<typeof onRoad> };
+
+export function inCounty({ x, z }: Vec2, margin = 0): boolean {
+  return x >= -8600 + margin && x <= 9600 - margin && z >= -7000 + margin && z <= 4300 - margin;
+}
+
+/** A wide map needs a little picking tolerance. At street scale, a tap
+ * beside the carriageway can target a particular clearing or courtyard. */
+export function onMap(map: Fengjie, { x, z }: Vec2, snap: number, level?: "deck" | "land") {
+  if (!inCounty({ x, z }, 15)) return;
+  const street = map.nearest(x, z, Infinity, level);
+  if (!street) return;
+  const { road, distance, yaw } = street;
+  const lane = onRoad(road, street.s, yaw);
+  if (level || distance <= Math.max(road.half + 2, snap) || road.zone === "roundabout" && distance <= 22) {
+    return { road, arrival: lane, reason: "" };
+  }
+  const y = map.ground(x, z, street);
+  if (map.shore(x, z) < 4 || y < 1) return { road, arrival: lane, reason: "水边" };
+  for (const dx of [-2.5, 0, 2.5]) {
+    for (const dz of [-2.5, 0, 2.5]) {
+      if (Math.abs(map.elevation(x + dx, z + dz) - y) > .41) {
+        return { road, arrival: lane, reason: "陡坡" };
+      }
+    }
+  }
+  const arrival: Arrival = {
+    position: new Vector3(x, y + .55, z), yaw: Math.atan2(street.x - x, street.z - z), fallback: lane,
+  };
+  return { road, arrival, reason: "" };
+}
+
+/** A tap on the crossing can refer to either floor. Only offer the
+ * switch when the two drivable surfaces are actually superimposed. */
+export function crossing(map: Network, { x, z }: Vec2) {
+  const deck = map.nearest(x, z, 12, "deck");
+  if (!deck) return;
+  const land = map.nearest(x, z, 12, "land");
+  if (!land || deck.y - land.y < 5) return;
+  return deck.distance <= deck.road.half ? "deck" : "land";
+}
+
+/** Drive towards the structure from the adjacent street, so both the
+ * upper deck and the space below it can be seen from the driver's seat. */
+export interface RoadStart {
+  name: string;
+  arrival: Arrival;
+  bridge?: Road;
+  level?: "deck" | "land";
+}
+
+export function roadStarts(map: Network) {
+  const starts: RoadStart[] = [];
+  function inbound(road: Road, atEnd: boolean, distance: number) {
+    const s = atEnd ? road.length - distance : distance;
+    return onRoad(road, s, road.at(s).yaw + (atEnd ? 0 : Math.PI));
+  }
+  for (const bridge of map.overpasses) {
+    const p = bridge.at(bridge.crossing);
+    starts.push({ name: bridge.name + " · 桥上", arrival: onRoad(bridge, 18, p.yaw), bridge, level: "deck" });
+    const lower = map.nearest(p.x, p.z, 24, "land");
+    if (lower) {
+      const { road, s } = lower;
+      const reverse = s <= road.length / 2;
+      const gap = reverse ? road.length - s : s;
+      let arrival = inbound(road, !reverse, road.length - gap + 117);
+      if (gap < 65) {
+        // A ramp junction can split the lower street a few metres away.
+        const end = reverse ? road.points.at(-1)! : road.points[0];
+        const adjacent = map.roads.find(r => r !== road && r.name === road.name &&
+          [r.points[0], r.points.at(-1)!].some(q => q.x === end.x && q.z === end.z));
+        if (adjacent) arrival = inbound(adjacent, adjacent.points[0].x !== end.x ||
+          adjacent.points[0].z !== end.z, 58-gap);
+      }
+      starts.push({ name: bridge.name + " · 桥下", arrival, bridge, level: "land" });
+    }
+  }
+  for (const bridge of map.viaducts) {
+    starts.push({ name: bridge.name, arrival: onRoad(bridge, 14, bridge.at(14).yaw) });
+  }
+  for (const island of map.islands) {
+    const near = (p: Vec2) => Math.hypot(p.x-island.x, p.z-island.z) < island.radius + 8;
+    const r = map.roads.find(r => r.zone !== "roundabout" && r.half >= 7 && r.length > 55 &&
+      (near(r.points[0]) || near(r.points.at(-1)!)));
+    if (r) starts.push({ name: island.name, arrival: inbound(r, near(r.points.at(-1)!), 51) });
+  }
+  return starts;
+}
+
+/** Check the streamed colliders on confirmation. A car must fit here
+ * and have ground under all four tyres. Never hit the player's old body. */
+function clearGround(phys: PhysicsWorld, { position: { x, y, z }, yaw }: Arrival) {
+  const { world, rapier } = phys;
+  const rotation = Quaternion.RotationYawPitchRoll(yaw, 0, 0);
+  if (world.intersectionWithShape({ x, y: y + .4, z }, rotation,
+    new rapier.Cuboid(1.45, 1.1, 3), undefined, CAMERA_QUERY)) return false;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const ray = new rapier.Ray({ x, y: y + 1, z }, { x: 0, y: -1, z: 0 });
+  for (const u of [-.9, .9]) {
+    for (const v of [-1.55, 1.55]) {
+      ray.origin.x = x + u * cos + v * sin;
+      ray.origin.z = z - u * sin + v * cos;
+      const hit = world.castRay(ray, 2, true, undefined, WHEEL_QUERY);
+      if (!hit || Math.abs(hit.timeOfImpact - 1.55) > .32) return false;
+    }
+  }
+  return true;
+}
+
+/** Choose a road approach, never the centre of a compound or a pier in
+ * the water. The two open plazas are entered directly from the roadside. */
+export function atPlace(map: Network, place: Network["places"][number]) {
+  const entry = place.kind === "tower" || place.name === "夔州古城"
+    ? map.places.find(p => p.kind === "gate")! : place;
+  const { road, s, x, y, z } = entry.access;
+  if (entry.kind === "gate" || entry.kind === "square") {
+    const yaw = Math.atan2(entry.x - x, entry.z - z);
+    const offset = (entry.kind === "gate" ? -1 : 1) * Math.max(0, road.half - 3);
+    return { position: new Vector3(x + offset * Math.sin(yaw), y + .55, z + offset * Math.cos(yaw)), yaw };
+  }
+  const reverse = s < road.length / 2;
+  const distance = Math.min(58, road.length * .36);
+  const p = road.at(s + (reverse ? distance : -distance));
+  return onRoad(road, p.s, p.yaw + (reverse ? Math.PI : 0));
+}
+
+/** Links can name a destination from the atlas. Never accept an arbitrary
+ * transform or height from the URL, especially at a multi-level crossing. */
+export function namedStart(map: Network, name: string | null): RoadStart | undefined {
+  if (!name) return;
+  const key = (s: string) => s.replace(/[·\s]/g, "").replace(/桥桥([上下])$/, "桥$1");
+  const wanted = key(name);
+  const place = map.places.find(p => key(p.name) === wanted);
+  if (place) return { name: place.name, arrival: atPlace(map, place) };
+  return roadStarts(map).find(p => key(p.name) === wanted || (p.level === "deck" && p.bridge?.name === wanted));
+}
+
+export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapData) {
+  const map = new Fengjie(data);
+  ctx.elevation = map.elevation;
+  ctx.setting = "county";
+  ctx.daylight.county = true;
+  ctx.landscape.setCounty(true);
+  for (const [i, deck] of map.overpasses.entries()) {
+    const p = deck.at(deck.length/2);
+    ctx.landscape.cover(i,p.x,p.y,p.z,p.yaw,deck.length/2,deck.arch ? 10.4 : 12,6);
+  }
+  const gate = map.sites.find(site => site.kind === "gate")!;
+  ctx.landscape.cover(2,gate.x,map.gate.access.y+6,gate.z,gate.yaw,3.1,9.7,4.2);
+  const material = riverMaterial(ctx);
+  const terrain = buildTerrain(ctx, phys, map);
+  const ridges = buildRidges(ctx, map, data.relief);
+  const streets = buildRoads(ctx, phys, map);
+  const bridges = buildBridges(ctx, phys, map, material);
+  const scenery = buildScenery(ctx, phys, map, material, terrain.shade);
+  const spawn = onRoad(map.bridge, 631, Math.PI);
+
+  function follow(p: Vec2, seconds: number, velocity?: Vec2) {
+    terrain.follow(p.x, p.z, velocity);
+    ridges.follow(p.x, p.z);
+    const site = scenery.update(p, seconds, velocity);
+    terrain.shade.update();
+    return site;
+  }
+  function reset(p: Vec2) {
+    scenery.reset();
+    follow(p, 0);
+    phys.world.updateSceneQueries();
+  }
+  function arrive(point: Arrival) {
+    reset(point.position);
+    if (!point.fallback || clearGround(phys, point)) return point;
+    reset(point.fallback.position);
+    return point.fallback;
+  }
+
+  return {
+    spawn, map, follow, reset, arrive, stream: scenery.stream,
+    dispose() {
+      scenery.dispose();
+      bridges.dispose();
+      streets.dispose();
+      ridges.dispose();
+      terrain.dispose();
+      material.dispose();
+      ctx.elevation = undefined;
+    },
+  };
+}

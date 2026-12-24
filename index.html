@@ -5,12 +5,95 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#b0bde9" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f4bfd0'/%3E%3Cpath d='M8 20h16l-3-8H11z' fill='%23352c4b'/%3E%3C/svg%3E" />
-    <title>RALLY DREAM // 梦境拉力</title>
+    <title>奉节县 · 梦境拉力 / RALLY DREAM</title>
     <link rel="stylesheet" href="/src/ui.css" />
+    <link rel="stylesheet" href="/src/controls.css" />
   </head>
   <body>
     <div id="app" data-mode="menu">
-      <canvas id="renderCanvas"></canvas>
+      <canvas id="renderCanvas" tabindex="-1" aria-label="重庆奉节县开放世界"></canvas>
+      <div id="loading" role="status">正在驶入奉节…</div>
+      <nav id="driveTools" aria-label="视角和设置">
+        <button type="button" id="cycleView" title="切换驾驶视角 (C)" aria-label="切换驾驶视角">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11c1 0 2 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm13 4 5-3v10l-5-3M7 3h5"/></svg>
+        </button>
+        <button type="button" id="openPhoto" title="自由摄影 (P)" aria-label="进入自由摄影">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11H2V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="12.5" r="4"/></svg>
+        </button>
+        <button type="button" id="openSettings" aria-label="画面和驾驶设置" title="画面和驾驶设置 (F2)" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4m4 0h10M3 16h10m4 0h4"/><circle cx="9" cy="8" r="2.3"/><circle cx="15" cy="16" r="2.3"/></svg>
+        </button>
+      </nav>
+      <section id="photoTools" aria-label="自由摄影" hidden>
+        <header>
+          <strong>自由摄影 <small id="photoLens"></small></strong>
+          <button id="leavePhoto" type="button" title="返回驾驶 (P / Esc)">返回驾驶　×</button>
+        </header>
+        <div class="photoPad" aria-label="移动相机">
+          <button data-key="KeyW" type="button" aria-label="前进">↑</button>
+          <button data-key="KeyA" type="button" aria-label="向左">←</button>
+          <button data-key="KeyS" type="button" aria-label="后退">↓</button>
+          <button data-key="KeyD" type="button" aria-label="向右">→</button>
+        </div>
+        <div class="photoLift">
+          <button data-key="KeyE" type="button" aria-label="升高">升</button>
+          <button data-key="KeyQ" type="button" aria-label="降低">降</button>
+        </div>
+        <footer>
+          <span class="photoHint">拖动环视 · 滚轮变焦 · WASD 移动 · Q/E 升降 · Shift 加速 · H 隐藏</span>
+          <nav aria-label="摄影操作">
+            <button id="photoSettings" type="button" title="画面和时间 (F2)" aria-label="调整画面和时间">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/><circle cx="12" cy="12" r="5"/></svg>
+            </button>
+            <button id="photoFocus" type="button" title="看向车辆 (F)" aria-label="看向车辆">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="4"/></svg>
+            </button>
+            <button id="capture" type="button" aria-label="保存照片" title="保存照片 (空格)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button id="zoomPhotoOut" type="button" aria-label="缩小画面" title="缩小画面">−</button>
+            <button id="zoomPhotoIn" type="button" aria-label="放大画面" title="放大画面">＋</button>
+          </nav>
+        </footer>
+        <span id="photoStatus" role="status"></span>
+      </section>
+      <dialog id="settings" aria-labelledby="settingsTitle">
+        <header>
+          <div><small>FENGJIE　/　DRIVE</small><h2 id="settingsTitle">画面与驾驶</h2></div>
+          <button type="button" id="closeSettings" aria-label="关闭设置" autofocus>×</button>
+        </header>
+        <fieldset><legend>画质</legend>
+          <div class="segments">
+            <label><input name="quality" type="radio" value="performance"><span>性能</span></label>
+            <label><input name="quality" type="radio" value="balanced"><span>均衡</span></label>
+            <label><input name="quality" type="radio" value="quality"><span>画质</span></label>
+          </div>
+          <p id="qualityHint"></p>
+        </fieldset>
+        <fieldset><legend>时间</legend>
+          <label class="autoHour"><input name="hour" type="radio" value="auto"><span>自动流转</span></label>
+          <div class="segments hours"></div>
+        </fieldset>
+        <fieldset><legend>天气</legend>
+          <div class="segments">
+            <label><input name="weather" type="radio" value="clear"><span>晴间多云</span></label>
+            <label><input name="weather" type="radio" value="mist"><span>江雾</span></label>
+            <label><input name="weather" type="radio" value="rain"><span>细雨</span></label>
+          </div>
+        </fieldset>
+        <fieldset><legend>驾驶视角 <kbd>C</kbd></legend>
+          <div class="segments views"></div>
+        </fieldset>
+        <label class="switch">边缘抗锯齿<small id="antialiasHint" aria-live="polite">刷新页面后生效</small><input id="antialias" type="checkbox"></label>
+        <label class="switch">减弱镜头动态<input id="steady" type="checkbox"></label>
+        <label class="switch">性能面板<kbd>F3</kbd><input id="showStats" type="checkbox"></label>
+        <button id="doneSettings" type="button">完成</button>
+      </dialog>
+      <aside id="performance" aria-label="实时性能" hidden>
+        <strong>PERFORMANCE <kbd>F3</kbd></strong>
+        <canvas width="360" height="42" aria-hidden="true"></canvas>
+        <pre></pre>
+      </aside>
       <div id="dreamVeil" aria-hidden="true"></div>
       <section id="hud" aria-label="驾驶仪表">
         <div class="meter">
@@ -19,26 +102,52 @@
           <div class="telemetry"><span>TRIP</span><b id="odometer">0.00 km</b></div>
           <div class="telemetry condition"><span>车况</span><i aria-hidden="true"></i><b id="condition">100%</b></div>
         </div>
-        <div class="race" hidden>
-          <div><span id="lap">LAP 1</span><b id="checkpoint">CP 1/4</b></div>
-          <div><span>本圈</span><b id="lapTime"></b></div>
-          <div><span>最佳</span><b id="bestTime"></b></div>
-        </div>
       </section>
       <div id="driveHints" class="keys" hidden>
         <span><kbd>WASD</kbd> 行驶</span><span><kbd>空格</kbd> 手刹</span>
-        <span><kbd>R</kbd> 重开</span><span><kbd>T</kbd> 菜单</span><span><kbd>M</kbd> 电台</span>
+        <span><kbd>R</kbd> 回到路面</span><span><kbd>G</kbd> 地图重生</span>
+        <span><kbd>C</kbd> 视角</span><span><kbd>P</kbd> 自由摄影</span>
+        <span><kbd>F2</kbd> 设置</span><span><kbd>T</kbd> 选车</span><span><kbd>M</kbd> 电台</span>
       </div>
       <section id="wreck" aria-labelledby="wreckTitle" hidden>
-        <span>END OF RUN</span>
-        <h2 id="wreckTitle" role="alert">车辆损毁，无法继续驾驶</h2>
+        <span>FENGJIE</span>
+        <h2 id="wreckTitle" role="alert">车辆损毁</h2>
         <div>
-          <button type="button" id="restartRun"><kbd>R</kbd>重新开始</button>
-          <button type="button" id="leaveRun"><kbd>T</kbd>返回菜单</button>
+          <button type="button" id="restartRun"><kbd>R</kbd>就近修复</button>
+          <button type="button" id="wreckMap"><kbd>G</kbd>地图重生</button>
+          <button type="button" id="leaveRun"><kbd>T</kbd>重新选车</button>
         </div>
       </section>
-      <div id="dreamCaption" aria-live="polite">这条路记得你 / THE ROAD REMEMBERS</div>
-      <div id="intrusiveCaption" role="status" aria-live="assertive" aria-atomic="true"></div>
+      <div id="dreamCaption" aria-live="polite"></div>
+      <button type="button" id="openMap" class="minimap" title="查看地图，选点重生 (G)" aria-label="查看奉节县地图" aria-haspopup="dialog">
+        <canvas id="compass" aria-hidden="true"></canvas>
+        <span id="streetName"></span>
+      </button>
+      <dialog id="atlas" aria-labelledby="atlasTitle">
+        <header>
+          <h2 id="atlasTitle">奉节县<span>FENGJIE</span></h2>
+          <select id="findPlace" aria-label="查找地标"></select>
+          <button id="closeMap" type="button" aria-label="收起地图" autofocus>返回驾驶 <span>×</span></button>
+        </header>
+        <div class="chart">
+          <canvas id="plan" aria-label="奉节县路网，北向上。拖动平移，点击道路、空地或地标选择重生点。"></canvas>
+          <div class="zoom">
+            <button type="button" id="zoomIn" aria-label="放大地图">＋</button>
+            <button type="button" id="zoomOut" aria-label="缩小地图">−</button>
+            <button type="button" id="recenter" aria-label="定位车辆">◎</button>
+          </div>
+          <div class="credits">
+            <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">© OpenStreetMap contributors</a>
+            · <a href="https://opendatacommons.org/licenses/odbl/1-0/" rel="noopener" target="_blank">ODbL</a>
+            · <a href="%BASE_URL%fengjie.json" download>地图数据</a>
+          </div>
+        </div>
+        <footer>
+          <span id="pin" role="status">点击地图选择重生点</span>
+          <button type="button" id="otherLevel" hidden></button>
+          <button type="button" id="travel" disabled>在此重生　→</button>
+        </footer>
+      </dialog>
 
       <div id="dreamRadio" role="group" aria-label="梦境电台">
         <button class="radioSignal" id="mixerToggle" type="button" aria-label="调整音量"
@@ -62,36 +171,6 @@
         </button>
       </div>
 
-      <div id="designHint">
-        <strong>画一条你记得的路</strong>
-        <span>轻点空地添加节点，拖动节点调整路线。</span>
-        <span class="desktopHint">滚轮缩放　·　Enter 出发　·　Esc 返回</span>
-      </div>
-
-      <section id="designPanel" aria-label="轨迹编辑">
-        <header><span>MEMORY MAP</span><button id="editorBack" type="button">← 返回</button></header>
-        <div id="designStats" role="status"></div>
-        <div class="trackOptions">
-          <label>线形
-            <select id="segmentMode">
-              <option value="curve">平滑曲线</option>
-              <option value="line">直线</option>
-            </select>
-          </label>
-          <label class="sliderLabel">平滑度 <output for="curveSlider" id="smoothness">65%</output>
-            <input id="curveSlider" type="range" min="0" max="100" value="65" />
-          </label>
-        </div>
-        <div class="trackFlags">
-          <label><input id="closedTrackToggle" type="checkbox" /> 闭合赛道</label>
-          <label><input id="editorHintToggle" type="checkbox" checked /> 操作提示</label>
-        </div>
-        <footer>
-          <button id="clearTrackBtn" type="button" disabled>清空</button>
-          <button id="startTrackBtn" type="button" disabled>开始驾驶　→</button>
-        </footer>
-      </section>
-
       <main id="menu" aria-labelledby="menuTitle">
         <div class="brand">
           <svg class="emblem" viewBox="0 0 68 46" aria-hidden="true">
@@ -101,18 +180,10 @@
           <span>RALLY DREAM<small>梦 境 拉 力</small></span>
         </div>
         <section class="selection">
-          <div class="step"></div>
-          <h1 id="menuTitle"></h1>
-          <div class="setting" role="group" aria-label="选择场景">
-            <button type="button" data-setting="valley" aria-pressed="true">
-              <svg aria-hidden="true" viewBox="0 0 32 24"><path d="M2 20 13 5l6 9 4-6 7 12H2ZM9 11l4 2 3-3"/><circle cx="24" cy="4" r="2"/></svg>山野
-            </button>
-            <button type="button" data-setting="county" aria-pressed="false">
-              <svg aria-hidden="true" viewBox="0 0 32 24"><path d="M2 21h28M5 21V8h10v13M4 8h12M10 8V2M7 3h6M19 21V5h8v16M17 5h12M8 12h4m-4 4h4m10-7h2m-2 4h2m-2 4h2"/></svg>旧县城
-            </button>
-          </div>
+          <div class="step">CHONGQING　/　FENGJIE</div>
+          <h1 id="menuTitle">重庆 · 奉节县</h1>
+          <p class="chooseHint">开放世界　/　选车出发</p>
           <div class="choices"></div>
-          <button class="backOpt" type="button" hidden>←　重新选车</button>
         </section>
         <aside class="carTag" aria-live="polite">
           <div class="carLine"><i></i> NO. <span class="modelIndex"></span></div>
@@ -120,8 +191,8 @@
           <div class="modelSpec"></div>
         </aside>
         <footer>
-          <div class="menuHints"><span><kbd>←</kbd><kbd>→</kbd> 场景</span><span><kbd>↑</kbd><kbd>↓</kbd> 切换</span><span><kbd>Enter</kbd> 确认</span><span><kbd>M</kbd> 电台</span></div>
-          <span class="signalTag">SIGNAL 07 <i></i> LILAC DUSK</span>
+          <div class="menuHints"><span><kbd>↑</kbd><kbd>↓</kbd> 选车</span><span><kbd>Enter</kbd> 出发</span><span><kbd>M</kbd> 电台</span></div>
+          <a class="source" href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">© OpenStreetMap contributors</a>
         </footer>
       </main>
 
@@ -139,8 +210,8 @@
         </div>
         <div class="mobileTopBar driveOnly">
           <button id="btnTilt" class="utilityBtn" aria-label="启用重力转向" aria-pressed="false">重力</button>
-          <button id="btnReset" class="utilityBtn" aria-label="从起点重新开始">重开</button>
-          <button id="btnMenu" class="utilityBtn" aria-label="菜单">菜单</button>
+          <button id="btnReset" class="utilityBtn" aria-label="回到路面">复位</button>
+          <button id="btnMenu" class="utilityBtn" aria-label="重新选车">选车</button>
         </div>
       </div>
     </div>

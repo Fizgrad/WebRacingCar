@@ -73,6 +73,7 @@ export function solidMesh(
   bodies: SceneryBodies,
   clearance?: RoadClearance,
   moving = false,
+  level = elevation,
 ): boolean {
   const pos = mesh.getVerticesData("position"),
     idx = mesh.getIndices();
@@ -90,7 +91,7 @@ export function solidMesh(
     if (!clearance && !Number.isNaN(heights[index])) return heights[index];
     const j = index * 3;
     Vector3.TransformCoordinatesFromFloatsToRef(pos[j], pos[j + 1], pos[j + 2], model, out);
-    if (Number.isNaN(heights[index])) heights[index] = out.y - elevation(out.x, out.z);
+    if (Number.isNaN(heights[index])) heights[index] = out.y - level(out.x, out.z);
     return heights[index];
   };
   for (let i = 0; i < idx.length; i += 3) {

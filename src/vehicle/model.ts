@@ -27,9 +27,13 @@ export function createCarModel(scene: Scene, daylight: Daylight, car: CarSpec) {
   });
   return {
     root, shell, wheels, shadow,
-    setLights(brake: boolean, reversing: boolean): void {
-      finish.setFloat("brake", brake ? 1 : 0);
-      projection.setFloat("brake", brake ? 1 : 0);
+    setMotion(speed: number, contact: number) {
+      finish.setFloat("rollSpeed", speed);
+      projection.setFloat("contact", contact);
+    },
+    setLights(brake: number, reversing: boolean): void {
+      finish.setFloat("brake", brake);
+      projection.setFloat("brake", brake);
       finish.setFloat("reversing", reversing ? 1 : 0);
     },
     dispose(): void {

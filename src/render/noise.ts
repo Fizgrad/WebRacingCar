@@ -33,6 +33,5 @@ export function createNoise(scene: Scene): RawTexture {
   const texture = RawTexture.CreateRGBATexture(new Uint8Array(pixels.buffer), size, size, scene, true, false);
   texture.name = "landscape.noise";
   texture.wrapU = texture.wrapV = RawTexture.WRAP_ADDRESSMODE;
-  texture.anisotropicFilteringLevel = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 ? 2 : 4;
   return texture;
 }
