@@ -1,60 +1,96 @@
 import type { SceneryBodies } from "../../physics/scenery";
+import { tint } from "../county/palette";
 import { Props, tau } from "../props";
-import type { Tint, Vertex } from "../sceneryMesh";
+import { Finish, type Tint, type Vertex } from "../sceneryMesh";
+import { footbridge, walkwayRadius } from "./footbridge";
+import { plantIsland, radial } from "./islandGarden";
+import type { Network } from "./network";
 
 const paint: Tint = [.97, .945, .822];
-const dark: Tint = [.17, .20, .22];
-const leaf: Tint = [.20, .37, .24];
-const blue: Tint = [.075, .34, .76];
+const dark: Tint = [.152, .177, .19];
+const stone: Tint = [.675,.659,.586];
+const zinc: Tint = [.49,.536,.565];
+const amber: Tint = [.919,.642,.18];
+const blue: Tint = [.075, .29, .675, Finish.enamel];
 
-/** A circular blue sign faces each approach. The white arrows and the
- * tangent arrows on the road both circulate anticlockwise. */
-function direction(g: Props, a: number, radius: number) {
-  const x = Math.sin(a), z = Math.cos(a);
-  const at = (u: number, v: number, r = radius): Vertex => [r*x + u*z, v, r*z - u*x];
-  const disc = (u: number, v: number, t: number): Vertex =>
-    at(u * Math.cos(t), 2.32 + u * Math.sin(t), radius + v);
-  g.beam(dark, at(0,.24), at(0,2.4), .102);
-  for (let i = 0; i < 24; ++i) {
-    const t = tau*i/24, end = tau*(i+1)/24;
-    g.quad(paint, disc(.81,0,t), disc(.81,0,end), disc(.745,0,end), disc(.745,0,t));
-    g.triangle(blue, at(0,2.32), disc(.748,0,t), disc(.748,0,end));
-  }
-  for (let i = 0; i < 3; i++) {
-    const t = tau * i / 3;
-    for (let j = 0; j < 6; j++) {
-      const u = t + j * .218, v = u + .218;
-      g.quad(paint, disc(.415,.018,u), disc(.536,.018,u), disc(.536,.018,v), disc(.415,.018,v));
+/** A pressed steel disc, with the clamps and mast entirely behind it.
+ * In local coordinates the face points toward the approaching car (+Z). */
+function direction(g: Props, r: number, a: number, near: boolean) {
+  g.place(...radial(r-.73,a,0),a,() => {
+    const center = r < 9 ? 2.04 : 2.21, scale = r < 9 ? .71 : .83;
+    const disc = (radius: number, angle: number, depth = .084): Vertex =>
+      [scale*radius*Math.cos(angle),center+scale*radius*Math.sin(angle),depth];
+    const count = near ? 36 : 20;
+    const metal: Tint = [.745,.772,.765,Finish.enamel];
+    g.turn(zinc,[0,0,-.084],[[.34,.074],[center+.35,.058]],"y",near ? 10 : 6);
+    if (near) {
+      g.turn(dark,[0,0,-.084],[[.33,.151],[.59,.151],[.66,.085]],"y",10);
+      for (const h of [center-.26,center+.26]) {
+        g.box(zinc,0,h,-.021,.91*scale,.063,.047);
+        g.box(dark,0,h,-.108,.167,.095,.124);
+      }
+      for (const h of [.75,1.03]) g.disc(amber,[0,h,-.084],.077,.118,"y",10);
     }
-    g.triangle(paint, disc(.29,.02,t+1.3), disc(.659,.02,t+1.3), disc(.453,.02,t+1.89));
+    for (let i=0; i<count; i++) {
+      const u = i*tau/count, v = (i+1)*tau/count;
+      g.triangle(zinc,[0,center,0],disc(.784,v,0),disc(.784,u,0));
+      g.quad(dark,disc(.784,u,0),disc(.784,v,0),disc(.784,v),disc(.784,u));
+      g.quad(metal,disc(.784,u),disc(.784,v),disc(.722,v),disc(.722,u));
+      g.triangle(blue,[0,center,.084],disc(.722,u),disc(.722,v));
+    }
+    for (let i=0; i<3; i++) {
+      const t = tau*i/3+.21;
+      const n = near ? 9 : 4;
+      for (let j=0; j<n; j++) {
+        const u = t+j*1.31/n, v = t+(j+1)*1.31/n;
+        g.quad(metal,disc(.38,u,.1),disc(.51,u,.1),disc(.51,v,.1),disc(.38,v,.1));
+      }
+      g.triangle(metal,disc(.241,t+1.309,.1),disc(.635,t+1.309,.1),disc(.46,t+1.91,.1));
+    }
+  });
+}
+
+/** The painted face and stone cap are strips of one cross-section.
+ * Gaps between the blocks reveal a narrow grout joint, never the road. */
+function kerb(g: Props, r: number, near: boolean) {
+  const count = r < 9 ? 32 : 64, width = r < 9 ? .4 : .55;
+  const mortar: Tint = [.325,.321,.294];
+  for (let i=0; i<count; i++) {
+    const start = i*tau/count, end = (i+1)*tau/count;
+    const cap = tint(stone,.92+.14*Math.abs(Math.sin(11*i)));
+    const face = i%2 ? amber : dark;
+    const block = (a: number, b: number, joint: boolean) => {
+      const band = (color: Tint, u: number, y: number, v: number, h: number) =>
+        g.quad(joint ? mortar : color,radial(r-u,a,y),radial(r-u,b,y),radial(r-v,b,h),radial(r-v,a,h));
+      if (near) {
+        band(dark,.022,-.1,0,.126);
+        band(face,0,.126,0,.307);
+        band(cap,0,.307,.04,.367);
+        band(cap,.04,.367,width-.04,.41);
+        band(mortar,width-.04,.41,width,.385);
+      } else {
+        band(face,0,-.1,0,.345);
+        band(cap,0,.345,width,.385);
+      }
+    };
+    const split = end-(near ? .022/r : 0);
+    block(start,split,false);
+    if (near) block(split,end,true);
   }
 }
 
 export function trafficIsland(
-  island: { x: number; y: number; z: number; radius: number }, entries: number[], bodies: SceneryBodies,
+  island: Network["islands"][number], entries: number[], bodies: SceneryBodies,
 ) {
-  const { x, y, z, radius: r } = island;
-  const g = new Props(), markings = new Props();
-  // The outer kerb is solid. Its collider leaves the entire ring clear,
-  // including the innermost lane of each approach.
+  const { x, y, z, radius: r, name } = island;
+  const markings = new Props();
+  const collision = name === "人和街转盘" ? new Props() : undefined;
   bodies.trunk(x, y - .3, z, r, .94);
-  g.disc(dark, [0,.04,0], r, .44, "y", 64);
-  g.disc(paint, [0,.27,0], r, .2, "y", 64);
-  g.disc(leaf, [0,.34,0], r-.52, .22, "y", 56);
-  for (let i = 0; i < 48; ++i) {
-    const a = i*tau/48;
-    const band = (radius: number, t: number, h: number): Vertex =>
-      [Math.sin(t)*radius, h, Math.cos(t)*radius];
-    const b = a + tau/48;
-    const color = i % 2 === 0 ? [.96,.69,.19] as const : dark;
-    g.quad(color, band(r+.02,a,.09), band(r+.02,a,.31), band(r+.02,b,.31), band(r+.02,b,.09));
-    if (i % 2 === 0) {
-      markings.quad(paint, band(r+5.87,a,.08), band(r+6.03,a,.08), band(r+6.03,b,.08), band(r+5.87,b,.08));
-    }
-    g.soft(i % 4 < 2 ? [.40,.54,.20] : [.85,.39,.28],
-      ...band(r-2.32,a,.55), 1.91, .72, 1.92, .72, 7, 3);
-  }
   entries.sort((a,b) => a-b);
+  for (let i=0; i<48; i+=2) {
+    const a = i*tau/48, b = (i+1)*tau/48;
+    markings.quad(paint,radial(r+5.87,a,.08),radial(r+6.03,a,.08),radial(r+6.03,b,.08),radial(r+5.87,b,.08));
+  }
   // Trace the kerb and leave open throats at the feeder roads.
   for (let i = 0; i < 96; i++) {
     const a = tau*i/96, b = tau*(i+1)/96;
@@ -65,8 +101,19 @@ export function trafficIsland(
     }
   }
   for (const [i, entry] of entries.entries()) {
-    direction(g, entry, r-.7);
     const a = (entry + (entries[i+1] ?? entries[0]+tau)) / 2;
+    if (collision) {
+      // Project the four walks into the existing transparent paint batch.
+      // The red channel stores coverage, tapering to zero on all sides.
+      markings.place(0,0,0,a,() => {
+        const corner = (i: number, j: number): Vertex => [
+          (i<2 ? -1 : 1)*(j ? 1.05 : 2.45),.081,
+          r+(i===0 || i===3 ? -.25+1.08*j : 13.85-1.3*j),
+        ];
+        markings.surface([1,0,0],4,1,corner,(_,j) => j);
+        markings.quad([1,0,0],corner(0,1),corner(1,1),corner(2,1),corner(3,1));
+      });
+    }
     for (const radius of [r+3.45, r+8.48]) {
       const at = (u: number, v: number): Vertex =>
         [(radius+v)*Math.sin(a) + u*Math.cos(a), .085, (radius+v)*Math.cos(a) - u*Math.sin(a)];
@@ -74,13 +121,22 @@ export function trafficIsland(
       markings.triangle(paint, at(.48,-.69), at(1.82,0), at(.48,.69));
     }
   }
-  const count = r > 10 ? 5 : 2;
-  for (let i = 0; i < count; ++i) {
-    const a = tau * i/count, h = 3.35 + (i%3)*.64;
-    const dx = Math.sin(a)*r*.42, dz = Math.cos(a)*r*.42;
-    g.disc([.34,.26,.21], [dx,h*.5,dz], .22, h, "y", 7);
-    g.soft([.12,.30,.21], dx,h+.4,dz, 5.3,3.28,5.1,.76,9,4);
-    g.soft([.24,.42,.24], dx+.43,h+1.56,dz-.44, 4.07,2.62,4.24,.8,8,4);
+
+  function build(near: boolean) {
+    const g = new Props();
+    // U distinguishes foliage from stone, V holds the overhead walkway radius.
+    const overhead = collision ? walkwayRadius(r) : 0;
+    kerb(g,r,near);
+    g.groupUV(0,overhead);
+    plantIsland(g,name,r,near);
+    g.groupUV(1,overhead);
+    for (const entry of entries) direction(g,r,entry,near);
+    g.groupUV(0,0);
+    if (collision) {
+      footbridge(g,entries,r,near ? collision : undefined);
+      g.groupUV(0,overhead);
+    }
+    return g;
   }
-  return { island: g, markings };
+  return { island: build(true), silhouette: build(false), markings, collision };
 }

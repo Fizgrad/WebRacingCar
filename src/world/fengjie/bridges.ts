@@ -12,12 +12,17 @@ import { qingShui } from "./qingshui";
 import { trafficIsland } from "./island";
 
 /** The far bank and bridge pylons stay legible beyond the street furniture. */
-export function riverMaterial({ scene, daylight }: RenderContext, markings = false) {
-  const mat = new ShaderMaterial(markings ? "fengjie.ringPaint" : "fengjie.riverfront", scene, {
+export function riverMaterial({ scene, daylight }: RenderContext, kind: "riverfront" | "ringPaint" | "garden" = "riverfront") {
+  const markings = kind === "ringPaint";
+  const mat = new ShaderMaterial("fengjie."+kind, scene, {
     vertexSource: `
       precision highp float;
       attribute vec3 position,normal;
       attribute vec4 color;
+      #ifdef GARDEN
+        attribute vec2 uv;
+        varying vec2 garden;
+      #endif
       uniform mat4 world;
       ${relativeGLSL}
       varying vec3 point,face;
@@ -26,6 +31,10 @@ export function riverMaterial({ scene, daylight }: RenderContext, markings = fal
         point = relativePoint(world,position);
         face = mat3(world)*normal;
         paint = color;
+        #ifdef GARDEN
+          float shade = 1.-smoothstep(.74,3.36,abs(length(position.xz)-uv.y));
+          garden = vec2(uv.x,step(.01,uv.y)*shade*(1.-smoothstep(1.2,5.5,position.y)));
+        #endif
         gl_Position = projectRelative(point);
       }`,
     fragmentSource: `
@@ -33,6 +42,10 @@ export function riverMaterial({ scene, daylight }: RenderContext, markings = fal
       ${daylightGLSL}
       ${valleyMistGLSL}
       uniform vec3 cameraPosition;
+      #ifdef GARDEN
+        uniform sampler2D noiseMap;
+        varying vec2 garden;
+      #endif
       varying vec3 point,face;
       varying vec4 paint;
       void main() {
@@ -47,11 +60,35 @@ export function riverMaterial({ scene, daylight }: RenderContext, markings = fal
           c+=paint.rgb*(.67+catchLight*.77)*dusk;
         }
         float dist = length(point);
+        #ifdef GARDEN
+          // Vary leaf and stone colour in world metres. Mips and the same
+          // light direction keep the two garden meshes visually aligned.
+          vec3 p = point+cameraPosition;
+          vec2 uv = p.xz + vec2(.52,-.74)*p.y;
+          vec4 m = texture2D(noiseMap,uv*.19);
+          vec4 fleck = texture2D(noiseMap,uv*.041);
+          float variation = .27*(m.r-.5)+.37*(m.g-.5)+.36*(fleck.b-.5)-.16*m.a;
+          c *= 1.+mix(.059,1.,garden.x)*variation*(1.-smoothstep(38.,91.,dist));
+          c *= 1.-.37*garden.y*climate.x;
+          c += paint.rgb*vec3(.631,.374,.148)*garden.y*dusk;
+          if (paint.a>1.5 && paint.a<2.5) c*=1.-.44*dusk;
+        #endif
         float fog = valleyMist(dist,point.y+cameraPosition.y);
         float opacity = ${markings ? "1.-smoothstep(136.,225.,dist)" : "1."};
+        #ifdef RING_PAINT
+          if (paint.g < .01) {
+            vec3 pool = mix(vec3(.034,.039,.062),vec3(.948,.633,.356),dusk);
+            gl_FragColor = vec4(pool,paint.r*mix(.46,.076,dusk)*opacity*(1.-fog));
+            return;
+          }
+        #endif
         gl_FragColor = vec4(mix(softHighlights(c),haze,fog),opacity);
       }`,
-  }, { attributes: ["position", "normal", "color"], uniforms: [...relativeUniforms], needAlphaBlending: markings });
+  }, {
+    attributes: ["position", "normal", "color", ...(kind === "garden" ? ["uv"] : [])], uniforms: [...relativeUniforms],
+    defines: kind === "garden" ? ["#define GARDEN"] : markings ? ["#define RING_PAINT"] : [],
+    needAlphaBlending: markings,
+  });
   daylight.bind(mat);
   mat.backFaceCulling = false;
   return mat;
@@ -97,20 +134,25 @@ export function buildBridges(ctx: RenderContext, phys: PhysicsWorld, map: Networ
   const bodies = new SceneryBodies(phys);
   // The white rings and turning arrows sit only 2 cm above the asphalt.
   // Match its slope bias so it cannot cover them from a grazing angle.
-  const ringPaint = riverMaterial(ctx,true);
+  const ringPaint = riverMaterial(ctx,"ringPaint");
+  const garden = riverMaterial(ctx,"garden");
   ringPaint.zOffset = ctx.landscape.road.zOffset;
   for (const p of map.islands) {
     const entries = map.roads.filter(r => r.zone === "roundabout")
       .map(r => r.points[0]).filter(q => Math.hypot(q.x-p.x, q.z-p.z) < p.radius + 10)
       .map(q => Math.atan2(q.x-p.x, q.z-p.z));
-    const { island, markings } = trafficIsland(p, entries, bodies);
-    for (const mesh of [island.mesh(ctx.scene, "fengjie.island", material),
-      markings.mesh(ctx.scene, "fengjie.ringPaint", ringPaint)]) {
+    const { island, silhouette, markings, collision } = trafficIsland(p, entries, bodies);
+    const model = island.mesh(ctx.scene, "fengjie.island", garden);
+    const far = silhouette.mesh(ctx.scene, "fengjie.island.far", garden);
+    far.parent = model;
+    model.addLODLevel(88, far);
+    for (const mesh of [model, markings.mesh(ctx.scene, "fengjie.ringPaint", ringPaint)]) {
       mesh.parent = root;
       mesh.position.set(p.x, p.y, p.z);
-      mesh.addLODLevel(235, null);
+      mesh.addLODLevel(mesh === model ? 354 : 235, null);
       mesh.freezeWorldMatrix();
     }
+    if (collision) bodies.mesh(model,...collision.collisionData());
   }
   for (const road of map.roads) {
     if (road.zone !== "bridge") continue;
@@ -179,6 +221,7 @@ export function buildBridges(ctx: RenderContext, phys: PhysicsWorld, map: Networ
       bodies.dispose();
       root.dispose(false, false);
       ringPaint.dispose();
+      garden.dispose();
     },
   };
 }

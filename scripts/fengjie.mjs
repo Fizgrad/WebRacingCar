@@ -631,9 +631,33 @@ function verifyStructures() {
     assert.equal(ring.length, island.name === "明良街转盘" ? 3 : 4);
     assert.equal(onMap(map, island, 4).road.zone, "roundabout");
     assert.ok(down(island, CAMERA_QUERY, 2), "island has no raised kerb");
+    const model = scene.meshes.find(m => m.name === "fengjie.island" && gap(m.position,island)<.01);
+    const far = model.getLODLevels().find(l => l.mesh)?.mesh;
+    assert.ok(far && far.getTotalIndices() < model.getTotalIndices()*.5, "missing garden LOD");
+    // Test the whole carriageway, including the inner line and the
+    // outside shoulder beneath each of the four Renhe walkways.
+    const ray = new rapier.Ray({ x: 0, y: island.y+.06, z: 0 }, { x: 0, y: 1, z: 0 });
+    for (let i=0; i<192; i++) {
+      const a = i*Math.PI/96;
+      for (const r of [.96,5.95,10.95]) {
+        ray.origin.x = island.x+(island.radius+r)*Math.sin(a);
+        ray.origin.z = island.z+(island.radius+r)*Math.cos(a);
+        const hit = world.castRay(ray,8,true,undefined,CAMERA_QUERY);
+        if (hit) {
+          assert.ok(hit.timeOfImpact>5.5, "obstructed ring lane on "+island.name);
+          assert.equal(island.name,"人和街转盘","unexpected footbridge coverage");
+        }
+      }
+    }
     const lap = [];
     const entries = [];
     for (const r of ring) {
+      if (island.name === "人和街转盘") {
+        const mid = r.at(r.length/2);
+        ray.origin.x = mid.x;
+        ray.origin.z = mid.z;
+        assert.ok(world.castRay(ray,8,true,undefined,CAMERA_QUERY), "missing walkway above arc "+r.id);
+      }
       for (let s = 0; s < r.length; ++s) lap.push(r.at(s));
       const arms = map.roads.filter(a => a.zone !== "roundabout" &&
         Math.min(gap(a.points[0], r.points[0]), gap(a.points.at(-1), r.points[0])) < .01);
