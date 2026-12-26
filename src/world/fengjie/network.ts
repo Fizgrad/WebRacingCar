@@ -4,7 +4,8 @@ type Zone = "city" | "hill" | "bank" | "bridge" | "roundabout";
 
 interface Place extends Vec2 {
   name: string;
-  kind: "square" | "station" | "school" | "tower" | "gate" | "quay" | "place";
+  kind: "square" | "station" | "school" | "tower" | "gate" | "quay" | "place"
+    | "countyHall" | "primary" | "experimental" | "hotel" | "yangyang";
 }
 
 /** Consecutive spans and total width in metres. Drop is the modelled

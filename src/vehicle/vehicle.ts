@@ -161,7 +161,7 @@ export function createVehicle(
   }
 
   // ── visual ──
-  const model = createCarModel(scene, daylight, spec);
+  const model = createCarModel(scene, daylight, spec, ctx.landscape?.shade);
   const { root, shadow } = model;
   const panels = new Crumple(model.shell);
   const damage = new Damage(world, body, (hit, loss) => panels.dent(hit, loss));

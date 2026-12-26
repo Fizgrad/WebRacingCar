@@ -3,6 +3,7 @@ import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
 import { random } from "../county/palette";
 import { Grove, forestShapes, crownRadius, windbreakTree, orchardTree, riverTree } from "./grove";
+import { insideHome } from "./housing";
 import { bridgeBanks } from "./bridgeBanks";
 import { crownAtlas } from "./crowns";
 import { leafSurface } from "../terrain";
@@ -76,17 +77,23 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
   const atlas = crownAtlas(ctx.scene);
   material.setTexture("branches",atlas);
   const banks = bridgeBanks(map, SIZE);
-  const shapes = forestShapes();
+  let tier = ctx.daylight.quality.tier;
+  let shapes = forestShapes(tier);
   const approach = map.roads.find(road => road.name === "奉利路");
   const middle = approach?.at(223);
   const forest = streamTiles(phys, jobs, SIZE, ctx.daylight.quality, "forest", (u, v, lod) => {
     const rng = random(tileSeed(u, v, 930137));
+    if (tier !== ctx.daylight.quality.tier) {
+      tier = ctx.daylight.quality.tier;
+      shapes = forestShapes(tier);
+    }
     const contacts = new NearbyContacts();
     const crowns: Crown[] = [];
     const g = new Grove(shapes[lod],shapes[lod+1]);
     const x0 = u * SIZE, z0 = v * SIZE;
     const high = ctx.daylight.quality.detail.foliage * (lod === 1 ? 1 : .8);
     function plant(x: number, y: number, z: number, h: number, type: number, angle: number) {
+      if (map.nearTown(x,z) && insideHome(map,x,z)) return;
       const sparse = lod > 0 && (tileSeed(Math.round(x*2),Math.round(z*2),291)&1023)/1024 >= high;
       g.plant(x - x0, y, z - z0, h, type, angle, sparse);
       if (!lod) {

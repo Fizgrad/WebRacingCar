@@ -5,9 +5,9 @@ import { drivingViews, viewNames, type FollowCamera } from "./camera";
 import type { DriveMonitor } from "./performance";
 
 const hints = {
-  performance: "优先流畅，减少植被和粒子数量",
-  balanced: "兼顾画面细节与流畅度",
-  quality: "优先清晰，保留更多街景细节",
+  performance: "原版楼面和植被，动态分辨率",
+  balanced: "立体窗台、阳台和分层树冠",
+  quality: "精细楼面、街景和林木，锁定高清分辨率",
 };
 
 function read(name: string) {

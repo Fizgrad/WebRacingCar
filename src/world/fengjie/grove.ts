@@ -22,7 +22,7 @@ type TreeVertex = [x: number, y: number, z: number, nx: number, ny: number, nz: 
   red: number, green: number, blue: number, u: number, v: number];
 const tau = 2 * Math.PI;
 
-function shape(type: number, lod: number, variant: number) {
+function shape(type: number, lod: number, variant: number, tier: number) {
   const bush = type === bankScrub || (type >= 5 && type < windbreakTree);
   const width = (bush ? .8 : crownRadius(type)) * (.956 + .057*variant);
   const leaf = palette[type];
@@ -33,7 +33,32 @@ function shape(type: number, lod: number, variant: number) {
     return vertices.length-1;
   };
 
-  if (!bush) {
+  const phase = variant*2.4;
+  if (!bush && tier === 2 && lod === 0) {
+    // Taper three forks into the foliage, keeping the same buried root
+    // and the same collider as the distant triangular trunk.
+    const ring = (x: number,y: number,z: number,r: number) => {
+      const start = vertices.length;
+      for (let i=0;i<5;i++) {
+        const a = phase+i*tau/5, s = Math.sin(a), c = Math.cos(a);
+        vertex(x+r*s,y,z+r*c,s,.14,c,.67+.11*Math.cos(a*2),trunk);
+      }
+      return start;
+    };
+    const connect = (a: number,b: number) => {
+      for (let i=0;i<5;i++) {
+        const j = (i+1)%5;
+        indices.push(a+i,a+j,b+i, a+j,b+j,b+i);
+      }
+    };
+    const root = ring(0,-.21,0,type === riverTree ? .055 : .037);
+    const split = ring(.008,.205,.01,.019);
+    connect(root,split);
+    for (let i=0;i<3;i++) {
+      const a = phase+i*tau/3;
+      connect(split,ring(width*.51*Math.sin(a),.49+.059*i,width*.51*Math.cos(a),.009));
+    }
+  } else if (!bush) {
     const stem = vertex(.018,.631,.012,.376,.911,.171,.854,trunk);
     for (let i=0; i<3; i++) {
       const a = i*tau/3, s = Math.sin(a), c = Math.cos(a);
@@ -90,7 +115,6 @@ function shape(type: number, lod: number, variant: number) {
     return { vertices, indices };
   }
 
-  const phase = variant*2.4;
   const base = bush ? -.26 : type===windbreakTree ? .23 : .156;
   const r = width*1.206;
   bough(0,phase,r,base,1.06,.61*width,0);
@@ -102,14 +126,42 @@ function shape(type: number, lod: number, variant: number) {
       bough(4,phase+.73,r*.74,base,.732,-.24*width,.49*width);
     }
   }
+  if (tier > 0 && (lod === 0 || tier === 2 && lod === 1)) {
+    // Overlapping side sprays close the dark gaps beneath the pitched
+    // crown. Each higher setting keeps the first two at identical angles.
+    const count = tier === 2 && !lod ? (bush ? 4 : 7) : 2;
+    for (let j=0;j<count;j++) {
+      const angle = phase+.41+j*2.4;
+      const t = .5+.5*Math.sin(j*4.2+type);
+      bough(j+5,angle,width*(.53+.14*t),base+.056+.21*t,.72+.23*t,
+        width*(.19-.33*t),width*(.55+.11*Math.sin(angle)));
+    }
+    if (type === orchardTree && tier === 2 && !lod) {
+      // Small groups of navel oranges hang low on the outside of the
+      // orchard canopy. Tangent leaves shelter the tops of the fruit.
+      const citrus: Tint = [.99,.519,.088];
+      for (let i=0; i<9; i++) {
+        const a = phase+i*2.4, s = Math.sin(a), c = Math.cos(a);
+        const x = width*.86*s, z = width*.86*c, y = .49+.15*Math.cos(2*a);
+        const top = vertex(x,y+.024,z,0,1,0,1.34,citrus);
+        const foot = vertex(x,y-.024,z,0,-1,0,.64,citrus);
+        for (let j=0;j<4;j++) {
+          const u = Math.sin(a+j*tau/4), v = Math.cos(a+j*tau/4);
+          const k = vertex(x+.023*u,y,z+.023*v,u,.08,v,1.16,citrus);
+          const next = j===3 ? k-3 : k+1;
+          indices.push(k,next,top, k,next,foot);
+        }
+      }
+    }
+  }
   return { vertices, indices };
 }
 
 type Tree = ReturnType<typeof shape>;
 
-export function forestShapes() {
+export function forestShapes(tier = 0) {
   return [0,1,2,3].map(lod => palette.map((_, type) =>
-    [0,1,2].map(variant => shape(type, lod, variant))));
+    [0,1,2].map(variant => shape(type, lod, variant,tier))));
 }
 
 interface Plant {

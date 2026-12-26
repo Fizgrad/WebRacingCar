@@ -4,17 +4,20 @@ import type { PhysicsWorld } from "../../physics/world";
 import { daylightGLSL } from "../../render/daylight";
 import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
 import type { RenderContext } from "../../render/scene";
-import { random, tint, tile, step } from "../county/palette";
+import { tint, tile, step } from "../county/palette";
 import { neighbourhood } from "../county/districts";
 import { homeId, houseOutline, parcelsIn, quarterOf } from "../county/residences";
-import { move, type Lot } from "../county/street";
+import type { RoadClearance } from "../../track/clearance";
+import { available, move, type Lot } from "../county/street";
 import type { TownBlock } from "../county/town";
 import { indexSamples } from "../nearby";
 import { Building } from "../county/signs";
 import { windowsGLSL } from "../county/windows";
 import { Finish, type Tint } from "../sceneryMesh";
+import { balconies, hillsidePlinth } from "./balconies";
 import type { Fengjie } from "./land";
-import { NearbyContacts, SEED, streamTiles, tileSeed } from "./stream";
+import { NearbyContacts, SEED, streamTiles } from "./stream";
+import { apartmentLots } from "./housing";
 
 const SIZE = 180;
 const paper: Tint = [.921,.911,.863];
@@ -74,7 +77,24 @@ function apartmentMaterial({ scene, daylight }: RenderContext) {
         vec3 N=normalize(n);
         if(dot(p,N)>0.)N=-N;
         vec3 color=paint.rgb*(.19+skyColor*(.72+.18*N.y)+sunColor*(.105+.65*max(dot(N,sunDir),0.)));
-        if(grid.x< -11.)color=windows(grid,paint.rgb,N,d);
+        if(grid.x< -11.){
+          color=windows(grid,paint.rgb,N,d);
+          // Quantise to the actual storey grid. The recessed top reveal
+          // and underside of each slab remain fixed as the camera turns.
+          if(horizonLimits.z>.5){
+            float revealFade=1.-smoothstep(85.,282.,d);
+            float reveal=smoothstep(.71,.965,fract(grid.y));
+            color*=1.-revealFade*(.17*reveal+.16*(1.-smoothstep(.1,2.3,grid.y)));
+            if(horizonLimits.z>1.5){
+              float bay=abs(fract(-grid.x)-.5);
+              float edge=smoothstep(.41,.495,bay);
+              float dusk=1.-smoothstep(.19,.78,climate.x);
+              // A narrow, softly sunlit return opposite the deep jamb.
+              vec3 jamb=mix(-.16*color,.115*sunColor,step(.5,fract(-grid.x)));
+              color+=revealFade*edge*jamb*(1.-dusk);
+            }
+          }
+        }
         if(paint.a>5.5)color=mix(color,paint.rgb,1.-smoothstep(.36,.74,skyColor.g));
         float fog=valleyMist(d,p.y+cameraPosition.y);
         gl_FragColor=vec4(mix(softHighlights(color),haze,fog),opacity);
@@ -103,7 +123,7 @@ function tiledCaps(g: Building, w: number, depth: number, height: number) {
 }
 
 function apartment(g: Building, w: number, depth: number, footing: number, floors: number,
-  style: number, wall: Tint, trim: Tint, lod: number) {
+  style: number, wall: Tint, trim: Tint, lod: number, tier: number) {
   const tall = floors >= 15;
   const h = floors*3.04, x = w/2, z = depth/2;
   const cap = style%4;
@@ -122,6 +142,7 @@ function apartment(g: Building, w: number, depth: number, footing: number, floor
     g.quad(paper,[-x,h,-z],[x,h,-z],[x,h,z],[-x,h,z]);
   } else {
     g.box(tint(step,.912),0,-footing/2,0,w+.66,footing+.27,depth+.66);
+    if (tier && !lod && footing>4.2) hillsidePlinth(g,w,depth,footing,tier);
     g.box(crown ? coffee : paper,0,h,0,w+.73,.61,depth+.84);
     if (tall) g.box(cap===3 ? edgeLight : trim,0,h-.58,0,w+.85,.22,depth+1.02);
   }
@@ -182,15 +203,17 @@ function apartment(g: Building, w: number, depth: number, footing: number, floor
       g.bays(wall,[-w*.067,0,front],[w*.067,0,front],h,1,floors);
     }
   }
+  if (tier && lod < 2) balconies(g,w,depth,floors,style,wall,trim,lod,tier);
 }
 
 export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
-  town: TownBlock[], owns: (block: TownBlock, lot: Lot) => boolean, jobs: StreamJobs) {
+  town: TownBlock[], owns: (block: TownBlock, lot: Lot) => boolean, clearance: RoadClearance, jobs: StreamJobs) {
   const material = apartmentMaterial(ctx);
   const nearby = indexSamples(town.map(b => b.center));
   const stream = streamTiles(phys, jobs, SIZE, ctx.daylight.quality, "skyline", (i, j, lod) => {
     const geometry = new Building();
     const contacts = new NearbyContacts();
+    const shadows: (Lot & { h: number })[] = [];
     const center = { x: (i+.5)*SIZE, z: (j+.5)*SIZE };
     let houses = 0;
     geometry.distant(() => {
@@ -199,14 +222,17 @@ export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
         if (Math.floor(block.center.x/SIZE) !== i || Math.floor(block.center.z/SIZE) !== j) continue;
         const { district, flip, offset } = neighbourhood(index, SEED);
         const n = parcelsIn(block.span), quarter = quarterOf(block);
-        for (let k=0; k<n; k++) {
-          const p = block.road.at(block.origin + (k+.5)*block.span/n);
-          for (const side of [-1,1]) {
-            if (side < 0 && block.riverside) continue;
+        // Claim inside-bend sites in the same order as their near models.
+        const occupied: Lot[] = [];
+        for (const side of [1,-1]) {
+          if (block.span <= 10 || (side < 0 && block.riverside)) continue;
+          for (let k=0; k<n; k++) {
+            const p = block.road.at(block.origin + (k+.5)*block.span/n);
             const front = move(p,side*(block.half+6.3));
             front.yaw += side*Math.PI/2;
             const lot = { ...move(front,0,4.5),w:12.18,d:9.22 };
-            if (map.reserved(lot.x,lot.z,7) || map.shore(lot.x,lot.z)<10 || !owns(block,lot)) continue;
+            if (!owns(block,lot) || !available(lot,clearance,occupied)) continue;
+            occupied.push(lot);
             const id = homeId(index,district*4+k,side===flip,offset,block);
             geometry.place(front.x,map.elevation(front.x,front.z),front.z,front.yaw,
               () => houseOutline(geometry,quarter,id));
@@ -215,51 +241,22 @@ export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
         }
       }
     });
-    // The closely spaced towers along the north bank share height,
-    // trim and orientation in small groups. Farther uphill the rows step
-    // down to the scale of the older neighbourhoods.
-    for (let u=0; u<5; u++) for (let v=0; v<5; v++) {
-      const a = i*5+u, b = j*5+v;
-      const rng = random(tileSeed(a,b,31204));
-      const x = a*36+15+6*rng(), z = b*36+15+6*rng();
-      if (!map.nearTown(x,z) || map.shore(x,z)<29 || map.reserved(x,z,15)) continue;
-      const road = map.nearest(x,z,214,"land");
-      if (!road || road.distance < 52 || road.road.zone === "hill" || road.road.zone === "bridge") continue;
-      if (road.road.zone === "bank" && z>road.z) continue;
-      const y = map.ground(x,z,road);
-      const group = random(tileSeed(Math.floor(a/4),Math.floor(b/3),815));
-      const cluster = Math.floor(group()*12) + (rng()<.19 ? 1 : 0);
-      const bank = road.road.zone === "bank" || (x < -1460 && z > -1050);
-      const tall = y < 147 && x < 3490 && (bank || cluster%4 !== 0) && rng() > (bank ? .08 : .23);
-      // Vary by estate, keeping groups on neighbouring terraces related.
-      const style = x > 6900 ? cluster%2*4 : !tall ? cluster
-        : x < -1650 ? [2,5,6,4,10,8][cluster%6]
-        : x < 1060 ? [0,1,4,5,8,2][cluster%6] : [3,7,8,11,5,4][cluster%6];
-      if (rng() < (bank ? .06 : .17)) continue;
-      const w = 17.2 + group()*4.1, d = 11.2 + group()*3.9;
-      const yaw = Math.round((road.yaw - Math.PI/2)*5)/5;
-      const cos = Math.cos(yaw), sin = Math.sin(yaw);
-      let low = y, high = y;
-      for (const dx of [-w/2,w/2]) for (const dz of [-d/2,d/2]) {
-        const ground = map.elevation(x + dx*cos + dz*sin, z - dx*sin + dz*cos);
-        low = Math.min(low,ground);
-        high = Math.max(high,ground);
-      }
-      if (high-low > 16 || low < 1) continue;
-      const base = .68*y + .32*high;
-      const footing = base - low + 2.8;
-      const floors = tall ? (bank ? 19 : 14) + Math.floor(group()*7 + rng()*3)
-        : 5 + Math.floor(group()*5 + rng()*3);
+    for (const lot of apartmentLots(map,i,j,SIZE)) {
+      const { x, z, w, d, yaw, base, footing, floors, style, tall, brightness } = lot;
       const palette = !tall ? walls[style%walls.length] : style%4===2 ? sandstone : walls[style%3];
-      const wall = tint(palette,.94+rng()*.079);
+      const wall = tint(palette,brightness);
       const trim = tall && style%4===2 ? coffee : trims[style%trims.length];
-      geometry.place(x,base,z,yaw,() => apartment(geometry,w,d,footing,floors,style,wall,trim,lod));
+      geometry.place(x,base,z,yaw,() => apartment(geometry,w,d,footing,floors,style,wall,trim,lod,ctx.daylight.quality.tier));
       const height = floors*3.04 + footing;
       houses++;
-      if (!lod) contacts.add(x, z, bodies => bodies.box(x,base-footing+height/2,z,w,height,d,yaw));
+      if (!lod) {
+        contacts.add(x, z, bodies => bodies.box(x,base-footing+height/2,z,w,height,d,yaw));
+        shadows.push({x,z,w,d,yaw,h:floors*3.04});
+      }
     }
     if (!houses) return;
     const mesh = geometry.mesh(ctx.scene,"fengjie.apartments",material);
+    for (const block of shadows) ctx.landscape.shade.add(mesh,block);
     mesh.alphaIndex = -10;
     mesh.freezeWorldMatrix();
     return { mesh, contacts };

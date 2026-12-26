@@ -130,6 +130,7 @@ export function buildStreets(
   // assigns each plot to its own section of road and stores no lot history.
   const reserved = new Map<number, Lot[]>();
   const bank = new Map<string, Mesh>();
+  const facades = new Map<Mesh, (near: boolean) => Building>();
   const level = stage ? () => 0 : ctx.elevation ?? elevation;
   const mobile = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
   function applyDistances(proto: Mesh) {
@@ -156,6 +157,7 @@ export function buildStreets(
       proto.addLODLevel(plan ? large ? 168 : 94 : detail ? 254 : 163, null);
       applyDistances(proto);
       bank.set(key, proto);
+      if (plan && key.startsWith("shop.")) facades.set(proto, make);
     }
     return proto;
   };
@@ -208,6 +210,7 @@ export function buildStreets(
     };
     const addBody = (plot: Lot, h: number) => {
       const { x, z, w, d, yaw } = plot;
+      if (plan && w>9 && d>7) ctx.landscape.shade.add(section, { ...plot, h });
       bodies?.box(x, level(x, z) + h * 0.5 - 0.51, z, w, h + 1.02, d, yaw);
     };
     const place = (a: Frame, side: number, off: number) => {
@@ -334,7 +337,7 @@ export function buildStreets(
             Object.assign(parcel, move(front, 0, 2.63));
           } else if (!classic) {
             const id = homeId(index, rank, side === flip, offset, block);
-            put(prefab("shop." + quarter + id, near => shopHouse(quarter,id,near), true), front);
+            put(prefab("shop." + quarter + id, near => shopHouse(quarter,id,near,daylight.quality.tier), true), front);
             height = homeHeight(quarter,id);
           } else {
             const id = (rank * 5 + (side === flip ? 1 : 0) + offset) % classic.variants;
@@ -509,6 +512,16 @@ export function buildStreets(
     const delta = Math.hypot(p.x - lastX, p.z - lastZ);
     if (tier !== daylight.quality.tier) {
       tier = daylight.quality.tier;
+      // Refresh the shared facade in place. The street, its instances and
+      // any already damaged objects keep their transforms and contacts.
+      for (const [proto, make] of facades) {
+        const replacement = make(true).mesh(scene, "county.next", finish.material);
+        proto.releaseSubMeshes();
+        proto.geometry?.releaseForMesh(proto,true);
+        replacement.geometry!.applyToMesh(proto);
+        replacement.dispose();
+        for (const instance of proto.instances) instance.refreshBoundingInfo();
+      }
       for (const proto of bank.values()) applyDistances(proto);
     }
     if ((!plan && !route.length) || delta < 6) return;
@@ -578,6 +591,7 @@ export function buildStreets(
       for (const b of blocks.values()) b.bodies?.dispose();
       blocks.clear();
       bank.clear();
+      facades.clear();
       reserved.clear();
       root.dispose(false, false);
       shadeMaterial?.dispose();

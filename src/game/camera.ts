@@ -21,6 +21,8 @@ export class FollowCamera {
   view: DrivingView = "chase";
   reducedMotion = false;
   private yaw = 0;
+  private arrivalYaw?: number;
+  private arrivalTilt = 0;
   private grade = 0;
   private pull = 0;
   private push = 0;
@@ -53,7 +55,9 @@ export class FollowCamera {
     return this.view;
   }
 
-  reset() {
+  reset(viewYaw?: number) {
+    this.arrivalYaw = this.reducedMotion || this.view === "hood" || this.view === "bumper" ? undefined : viewYaw;
+    this.arrivalTilt = this.arrivalYaw === undefined ? 0 : .091;
     this.initialized = false;
     this.reach = 1;
     this.impulse = this.pull = this.push = 0;
@@ -75,7 +79,9 @@ export class FollowCamera {
     const braking = reducedMotion ? 0 : (chassis?.brake ?? 0)*ease(speed / 12);
     const slip = Math.atan2(lateral, Math.max(8, along));
     const lead = ease((along-4)/10) * clamp(slip * (reducedMotion ? .24 : .62), -.38, .38);
-    const heading = yaw + lead * (mounted ? .23 : 1);
+    if (speed > .65) this.arrivalYaw = undefined;
+    if (this.arrivalYaw === undefined && this.arrivalTilt) this.arrivalTilt *= Math.exp(-6*dt);
+    const heading = this.arrivalYaw ?? yaw + lead * (mounted ? .23 : 1);
     if (this.initialized) {
       const delta = heading - this.yaw;
       this.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * blend(mounted ? 26 : 8.5, dt);
@@ -115,7 +121,7 @@ export class FollowCamera {
     const aspect = camera.getEngine().getAspectRatio(camera);
     const length = (far ? 10.45 : 6.85) + this.pull * (far ? 1.42 : 1.04) - .33*this.push - kick*.43;
     const distance = Math.max(length, 2.2 + 3.5/aspect);
-    const pitch = (far ? .216 : .164) + .75*this.grade + .011*this.push;
+    const pitch = (far ? .216 : .164) + .75*this.grade + .011*this.push - this.arrivalTilt;
     let height = (far ? 3.62 : 2.07) + .38*this.pull + .26*(distance-length) + .041*this.push;
     if (aspect < 1) {
       const margin = Math.min(.31, 180 / Math.max(1, window.innerHeight));

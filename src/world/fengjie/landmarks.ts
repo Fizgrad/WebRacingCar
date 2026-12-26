@@ -12,6 +12,9 @@ import { move } from "../county/street";
 import { Props, steel } from "../props";
 import { pagoda, promenade, yidouGate } from "./riverTowers";
 import { hospital, museum } from "./institutions";
+import { primarySchool, experimentalSchool } from "./campuses";
+import { fengjieHotel, yangyang } from "./downtown";
+import { countyHall } from "./countyHall";
 import { laiweiGate } from "./laiwei";
 import { runningTrack } from "./west";
 import type { Fengjie } from "./land";
@@ -68,11 +71,24 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
     };
     if (kind === "field") {
       put(runningTrack());
-    } else if (kind === "museum" || kind === "hospital" || kind === "yidou") {
-      const make = kind === "museum" ? museum : kind === "hospital" ? hospital : yidouGate;
+    } else if (kind === "museum" || kind === "hospital" || kind === "yidou" ||
+      kind === "primary" || kind === "experimental" || kind === "countyHall" || kind === "hotel" || kind === "yangyang") {
+      const make = { museum, hospital, yidou: yidouGate, primary: primarySchool,
+        experimental: experimentalSchool, countyHall, hotel: fengjieHotel, yangyang }[kind];
       const { model, collision } = make(true);
       const mesh = put(model, town, site, kind === "yidou" ? y + 3.4 : y, 1, make(false).model);
       bodies.mesh(mesh, ...collision);
+      if (kind === "hotel" || kind === "yangyang" || kind === "countyHall" ||
+          kind === "primary" || kind === "experimental") {
+        const [w,d,h] = kind === "countyHall" ? [63,14,22] : kind === "hotel" ? [32,14,31] :
+          kind === "yangyang" ? [29,13,32] : [40,12,19];
+        ctx.landscape.shade.add(mesh, { ...move(site,0,d/2), w,d,h });
+      }
+      if (kind === "countyHall") {
+        for (const side of [-1,1]) {
+          for (const d of [-22,-14,-6]) plant(side*30,d);
+        }
+      }
     } else if (kind === "station" || kind === "school") {
       const make = kind === "station" ? coachStation : school;
       const { model, collision } = make(true);

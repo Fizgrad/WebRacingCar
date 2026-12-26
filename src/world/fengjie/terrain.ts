@@ -48,7 +48,7 @@ function clearance(y: number, step: number, street: Projection, other?: Projecti
 
 /** One mesh with concentric grids. Collapse alternate outer vertices onto
  * the next coarser edge so no slit opens between resolutions on a slope. */
-function terrainGrid(campus?: Vec2) {
+function terrainGrid(campus?: Vec2, arcade?: Vec2) {
   const vertices: number[] = [], indices: number[] = [];
   const neighbours: number[] = [], spans: number[] = [];
   const levels: Level[] = [];
@@ -142,7 +142,8 @@ function terrainGrid(campus?: Vec2) {
           : 1 - ease(8, 27, street.distance - street.road.half)) : 0;
       // The school faces a rural road, beyond the regular town paving.
       const yard = campus ? 1 - ease(15**2,19**2,(x-campus.x)**2 + (z-campus.z)**2) : 0;
-      paving[slot] = Math.max(apron, yard, map.plaza(x, z), map.courtyard(x, z));
+      const shops = arcade ? 1 - ease(21**2,29**2,(x-arcade.x)**2 + (z-arcade.z)**2) : 0;
+      paving[slot] = Math.max(apron, yard, shops, map.plaza(x, z), map.courtyard(x, z));
     }
     return slot;
   }
@@ -219,7 +220,8 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const { scene, landscape, daylight } = ctx;
   const { world, rapier } = phys;
   const campus = map.sites.find(site => site.kind === "school");
-  const { positions, indices, uvs, cuts, normals, ranges, update, prefetch, warm } = terrainGrid(campus);
+  const arcade = map.sites.find(site => site.kind === "yangyang");
+  const { positions, indices, uvs, cuts, normals, ranges, update, prefetch, warm } = terrainGrid(campus,arcade);
   const mesh = new Mesh("fengjie.terrain", scene);
   const shade = canopyShade(mesh, daylight, positions.length / 3, NEAR, STEP);
   mesh.material = landscape.ground;

@@ -55,3 +55,45 @@ export function crownAtlas(scene: Scene) {
   atlas.name = "fengjie.branches";
   return atlas;
 }
+
+/** A repeatable patch of folded, overlapping broad leaves for the verge.
+ * R/G store the side of the central vein, B its brightness, A its age.
+ * Mips average the folds back into a solid colour as branches recede. */
+export function leafVeins(scene: Scene) {
+  const existing = scene.getTextureByName("fengjie.leafVeins");
+  if (existing) return existing;
+  const side = 256;
+  const pixels = new Uint8ClampedArray(side*side*4);
+  const rng = random(49783);
+  for (let i=0;i<pixels.length;i+=4) {
+    pixels[i] = pixels[i+1] = 128;
+    pixels[i+2] = 74;
+  }
+  for (let spray=0;spray<453;spray++) {
+    const x = rng()*side, y = rng()*side, dir = rng()*Math.PI*2;
+    for (let j=0;j<7;j++) {
+      const along = j*2.38;
+      const a = dir+(j%2 ? -1 : 1)*(.54+.91*rng());
+      const s = Math.sin(a), c = Math.cos(a), length = 4+4.51*rng();
+      const ox = x+along*Math.cos(dir)+length*c, oy = y+along*Math.sin(dir)+length*s;
+      const tone = 88+59*rng()+j*7.6;
+      for (let v=Math.ceil(oy-length);v<=oy+length;v++) {
+        for (let u=Math.ceil(ox-length);u<=ox+length;u++) {
+          const t = ((u-ox)*c+(v-oy)*s)/length;
+          const w = ((v-oy)*c-(u-ox)*s)/length;
+          if (Math.abs(w)>.42*(1-t*t)) continue;
+          const i = ((u&255)+(v&255)*side)*4;
+          const tilt = w<0 ? -66 : 66;
+          pixels[i] = 128-s*tilt;
+          pixels[i+1] = 128+c*tilt;
+          pixels[i+2] = tone+(Math.abs(w)<.047 ? 27 : -19*Math.abs(w));
+          pixels[i+3] = 74+23*j;
+        }
+      }
+    }
+  }
+  const atlas = RawTexture.CreateRGBATexture(new Uint8Array(pixels.buffer),side,side,scene,true,false);
+  atlas.name = "fengjie.leafVeins";
+  atlas.wrapU = atlas.wrapV = RawTexture.WRAP_ADDRESSMODE;
+  return atlas;
+}

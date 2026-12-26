@@ -11,6 +11,7 @@ import { buildLandmarks } from "./landmarks";
 import { buildGuardrails } from "./guardrails";
 import { buildWoods } from "./woods";
 import { buildSkyline } from "./skyline";
+import { openSpace, roomForTerrace } from "./housing";
 import { StreamQueue } from "../streamQueue";
 import { SEED } from "./stream";
 import type { canopyShade } from "./canopy";
@@ -70,6 +71,8 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   // generated in either order without both claiming the inside of a bend.
   function owns(block: TownBlock, plot: Lot) {
     const { w, d } = plot;
+    if (w>9 && d>7 && openSpace(plot.x,plot.z)) return false;
+    if (w>15 && d>10 && !roomForTerrace(map,plot.x,plot.z)) return false;
     const y = map.elevation(plot.x, plot.z);
     for (const u of [-.5, .5]) {
       for (const v of [-.5, .5]) {
@@ -85,10 +88,11 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
 
   const seed = SEED;
   const queue = new StreamQueue();
-  const skyline = buildSkyline(ctx, phys, map, town, owns, queue.layer());
+  const clearance = new PlotClearance(map, false);
+  const skyline = buildSkyline(ctx, phys, map, town, owns, clearance, queue.layer());
   const bridge = map.bridge;
   const north = bridge.at(74), south = bridge.at(bridge.length - 74);
-  const streets = buildStreets(ctx, phys, new PlotClearance(map, false), seed, { layout: {
+  const streets = buildStreets(ctx, phys, clearance, seed, { layout: {
     blocks: town, owns, jobs: queue.layer(),
     directions: [
       { ...north, yaw: north.yaw + Math.PI, half: bridge.half, left: "诗城路", right: "滨江路" },

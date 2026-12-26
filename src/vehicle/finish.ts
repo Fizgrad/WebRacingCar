@@ -1,5 +1,6 @@
 import { MeshBuilder, Scene, ShaderMaterial } from "../babylon";
 import { cloudGLSL, Daylight, daylightGLSL, moonGLSL } from "../render/daylight";
+import { streetShadeGLSL, type StreetShade } from "../render/streetShade";
 import type { CarSpec } from "./cars";
 
 const vertexSource = `
@@ -22,6 +23,9 @@ const fragmentSource = `
 precision highp float;
 ${daylightGLSL}
 ${moonGLSL}
+#ifdef STREET_SHADE
+${streetShadeGLSL}
+#endif
 #ifdef MOVING_CLOUDS
 ${cloudGLSL}
 #endif
@@ -191,16 +195,25 @@ void main() {
     vec3 ring = (.207+.046*sin(54.*radius))*(.24+skyColor*.84+sunColor*.22);
     c = mix(c,ring,.84*spinning);
   }
+  #ifdef STREET_SHADE
+    if (finish<3.5 || wheel) c *= 1.-vec3(.326,.27,.19)*streetShadow(vWorld.xz);
+  #endif
   gl_FragColor = vec4(softHighlights(c),1.);
 }
 `;
 
-export function carFinish(scene: Scene, daylight: Daylight): ShaderMaterial {
+export function carFinish(scene: Scene, daylight: Daylight, shade?: StreetShade): ShaderMaterial {
+  const defines = daylight.noise ? ["#define MOVING_CLOUDS"] : [];
+  if (shade) defines.push("#define STREET_SHADE");
   const mat = new ShaderMaterial("car.finish", scene, { vertexSource, fragmentSource }, {
     attributes: ["position", "normal", "color"],
-    defines: daylight.noise ? ["#define MOVING_CLOUDS"] : [],
+    defines,
     uniforms: ["world", "worldViewProjection", "cameraPosition"],
   });
+  if (shade) {
+    mat.setTexture("shadeMask",shade.texture);
+    mat.setVector3("shadeFrame",shade.frame);
+  }
   mat.backFaceCulling = false;
   mat.setFloat("brake", 0);
   mat.setFloat("reversing", 0);

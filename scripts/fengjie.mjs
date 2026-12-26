@@ -17,7 +17,7 @@ const [
   { Daylight }, { createLandscape }, { grassPatch }, { grassSurface },
   { buildFengjie, onRoad, onMap, crossing, roadStarts, atPlace, namedStart }, { createVehicle }, { CARS }, { planMarkings },
   { Building }, { homeHeight, shopHouse, houseOutline },
-  { cullStaticScenery },
+  { cullStaticScenery }, { apartmentLots, insideHome, openSpace },
 ] = await Promise.all([
   "game/minimap", "game/courses", "game/race",
   "game/performance", "world/streamQueue", "render/resolution", "render/quality", "game/camera",
@@ -25,7 +25,7 @@ const [
   "render/daylight", "render/landscape", "world/foliage", "world/terrain",
   "world/fengjie/world", "vehicle/vehicle", "vehicle/cars", "world/fengjie/junctions",
   "world/county/signs", "world/county/residences",
-  "render/visibility",
+  "render/visibility", "world/fengjie/housing",
 ].map(name => server.ssrLoadModule("/src/" + name + ".ts"))).finally(() => server.close());
 
 const engine = new NullEngine(), scene = new Scene(engine);
@@ -77,6 +77,11 @@ function verifyGraph() {
       }
       prev = p;
     }
+  }
+  const street = map.places.find(p => p.kind === "countyHall").access.road;
+  assert.equal(street.name, "县政路");
+  for (const end of [street.points[0],street.points.at(-1)]) {
+    assert.ok(endpoint(end).links.length >= 3, "broken county hall access");
   }
   const reached = new Set([endpoint(map.bridge.points[0])]);
   for (const node of reached) for (const other of node.links) reached.add(other);
@@ -866,7 +871,11 @@ function verifyHouses() {
   };
   for (const quarter of ["lane", "avenue", "river"]) {
     for (let id = 0; id < 16; ++id) {
-      const close = inspect(shopHouse(quarter,id,true));
+      const close = inspect(shopHouse(quarter,id,true,0));
+      const medium = inspect(shopHouse(quarter,id,true,1));
+      const high = inspect(shopHouse(quarter,id,true,2));
+      assert.ok(close.triangles < medium.triangles && medium.triangles < high.triangles);
+      assert.ok(Math.abs(close.top-medium.top)<.01 && Math.abs(close.top-high.top)<.01);
       const mid = inspect(shopHouse(quarter,id,false));
       const outline = new Building();
       houseOutline(outline,quarter,id);
@@ -876,7 +885,27 @@ function verifyHouses() {
       assert.ok(far.triangles <= 10 && mid.triangles < close.triangles, "expensive distant house");
     }
   }
-  console.log("48 shop houses retain their signs, windows and floor count across detail levels");
+  // Same square kilometre in Yongan, streamed with two unrelated grids.
+  const sample = size => {
+    const ids = [];
+    for (let i=Math.floor(-700/size);i*size<300;i++) for (let j=Math.floor(-650/size);j*size<350;j++) {
+      for (const {x,z,w,d,yaw} of apartmentLots(map,i,j,size)) {
+        if (x< -700 || x>=300 || z< -650 || z>=350) continue;
+        assert.ok(!openSpace(x,z) && insideHome(map,x,z));
+        const p = map.nearest(x,z,225,"land");
+        const angle = p.yaw-yaw;
+        const reach = (w*Math.abs(Math.cos(angle))+d*Math.abs(Math.sin(angle)))/2;
+        assert.ok(p.distance-p.road.half-reach>=18, "apartment too close to a shopfront");
+        ids.push(x + "/" + z);
+      }
+    }
+    assert.equal(ids.length, new Set(ids).size);
+    return ids.sort();
+  };
+  const blocks = sample(180);
+  assert.deepEqual(sample(144),blocks);
+  assert.ok(blocks.length>500 && blocks.length<700);
+  console.log("48 shop houses across all presets,",blocks.length,"Yongan apartment footprints per sample km²");
 }
 
 function settleAt(p) {
@@ -978,12 +1007,27 @@ async function verifyAllRoads() {
 }
 
 function verifyPlaces() {
-  assert.equal(map.places.length, 13);
+  assert.equal(map.places.length, 18);
   for (const place of map.places) {
     const start = atPlace(map, place);
     county.reset(start.position);
     const { x, z } = start.position;
     assert.ok(map.nearest(x, z, place.access.road.half), place.name + " off the road");
+    if (["countyHall","primary","experimental","hotel","yangyang"].includes(place.kind)) {
+      const model = scene.getMeshByName("fengjie." + place.kind);
+      const far = scene.getMeshByName(model.name + ".far");
+      assert.ok(far && far.getTotalIndices()<model.getTotalIndices(), place.name+" missing LOD");
+      assert.ok(model.getVerticesData("uv").some((v,i) => i%2===0 && v>0), place.name+" missing sign");
+      assert.ok(Number.isFinite(start.viewYaw) && !down(start.position,CAMERA_QUERY,1));
+      const camera = new FollowCamera(scene,phys);
+      camera.reset(start.viewYaw);
+      const q = Quaternion.RotationYawPitchRoll(start.yaw,0,0);
+      camera.update(0,start.position,q,{x:0,z:0});
+      assert.equal(camera.camera.rotation.y,start.viewYaw);
+      for (let i=0;i<60;i++) camera.update(1/60,start.position,q,{x:2,z:0});
+      assert.ok(Math.cos(camera.camera.rotation.y-start.yaw)>.999);
+      camera.camera.dispose();
+    }
     if (place.kind === "gate") {
       const floor = map.elevation(place.x, place.z);
       for (const across of [-2.2, -1.7, -.8, 0, .8, 1.7, 2.2]) {

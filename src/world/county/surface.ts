@@ -111,10 +111,15 @@ void main(){
  }
  float rough=(grit.r-.5)*.24+(wear.g-.5)*.112+(stain.g-.5)*.206;
  float chip=smoothstep(.54,.79,.64*wear.a+.14*leaks.a+.25*grit.g+.18*stain.b);
+ // Enamel lettering is sealed. Porous plaster ages more visibly.
+ float weathering=printed ? .09 : horizonLimits.z<.5 ? 1. : .56;
+ run*=weathering;
+ chip*=weathering;
+ rough*=weathering;
  float patina=1.-.28*run-.23*chip;
  if(finish<1.5) {
    float peel=smoothstep(.57,.63,damp+.13*grit.g+.09*wear.a);
-   dye=mix(dye,vec3(.424,.387,.343),.56*peel);
+   dye=mix(dye,vec3(.424,.387,.343),.56*peel*weathering);
    dye*=1.-.1*run;
 
  }else if(finish<2.5&&!printed){

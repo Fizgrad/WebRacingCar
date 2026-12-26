@@ -39,7 +39,9 @@ if (!appRoot) throw new Error("#app not found");
 if (!menuEl) throw new Error("#menu not found");
 
 async function loadMap(): Promise<MapData> {
-  const response = await fetch(import.meta.env.BASE_URL + "fengjie.json");
+  // New routes refer to specific road indices. Use the same map revision
+  // as the preload, including when returning from a cached Pages build.
+  const response = await fetch(document.querySelector<HTMLLinkElement>("#mapData")!.href);
   if (!response.ok) throw new Error("地图加载失败 " + response.status);
   return response.json();
 }
@@ -268,7 +270,7 @@ function startDrive(car: CarSpec, raceStart?: Arrival): void {
   driveElapsed = journeyDistance = hudDue = nextChapter = nextSky = 0;
   memoryMood = 1;
   pose = { x: start.position.x, y: start.position.y, z: start.position.z, yaw: start.yaw };
-  followCam.reset();
+  followCam.reset(start.viewYaw);
   ctx.scene.activeCamera = followCam.camera;
   setMobileDrivingControlsVisible(true);
   if (!raceStart) showDreamCaption("重庆 · 奉节县　/　" + departure.name, 6);
@@ -283,7 +285,7 @@ function relocate(point: Arrival) {
   pose = { x: spawn.position.x, y: spawn.position.y, z: spawn.position.z, yaw: spawn.yaw };
   // A water recovery can happen after this frame's physics and render sync.
   vehicle.syncRender();
-  followCam.reset();
+  followCam.reset(spawn.viewYaw);
   followCam.update(0, vehicle.root.position, vehicle.root.rotationQuaternion!, vehicle.body.linvel());
   ctx.landscape.aim(pose.x, pose.z, pose.yaw);
   tireEffects.clear();

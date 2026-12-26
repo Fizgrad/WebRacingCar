@@ -39,7 +39,10 @@ export class DrivingResolution {
     this.reset();
   }
 
-  get native() { return Math.min(this.dpr(), this.quality.pixels); }
+  get native() {
+    const density = this.quality.preset === "quality" ? Math.max(1.4, this.dpr()) : this.dpr();
+    return Math.min(density, this.quality.pixels);
+  }
   get density() { return this.scale; }
 
   select(preset: Quality) {
@@ -70,14 +73,14 @@ export class DrivingResolution {
   sample(dt: number, load: FrameLoad) {
     if (dt <= 0 || dt > .18) return;
     const quality = this.quality;
-    const premium = quality.preset === "quality";
+    if (quality.preset === "quality") return;
     const pending = load.gpuPending ?? 0;
     this.resizeCooldown = Math.max(0, this.resizeCooldown - dt);
     // A late timer result alone can be a driver quirk. Only act when
     // the last valid timing was also expensive at a fast frame cadence.
     // React once per query, before a long command queue stalls the page.
     if (pending >= 6 && load.gpu > 0) this.slowQuery = true;
-    if (pending === 8 && dt < .023 && !premium && !this.resizeCooldown && load.gpu > 11.5) {
+    if (pending === 8 && dt < .023 && !this.resizeCooldown && load.gpu > 11.5) {
       const floor = quality.preset === "performance" ? .68 : .76;
       const ratio = Math.max(.77, Math.min(.88, Math.sqrt(10.5 / load.gpu)));
       const next = Math.max(floor, this.scale * ratio);
@@ -108,7 +111,7 @@ export class DrivingResolution {
     this.restingWindows = this.moving ? 0 : this.restingWindows + 1;
     this.clearWindow();
 
-    const floor = Math.min(this.native, premium ? .9 : quality.preset === "performance" ? .68 : .76);
+    const floor = Math.min(this.native, quality.preset === "performance" ? .68 : .76);
     // Several mobile browsers deliver one callback every 33 ms. At that
     // cadence physics advances twice per frame, even on empty roads.
     const capped = (fps > 28.8 || (mostlyThirty && fps > 25))
@@ -116,15 +119,15 @@ export class DrivingResolution {
     const cpuBound = sim > 7 || (cpu > 14 && (gpu ? cpu > gpu * 1.25 : cpu > 19));
     // A saturated GPU can queue seconds of work while the CPU still
     // submits 60 frames per second. Leave headroom for compositing.
-    const saturated = gpu > (premium ? 29 : 15.25) && fps < 65;
+    const saturated = gpu > 15.25 && fps < 65;
     // Replacing the WebGL drawing buffer can itself cost several frames.
     // Keep full detail through a 46–50 fps stretch with headroom on both
     // processors. Below that, test for a compositor bottleneck after two
     // slow windows. Heavy GPU and simulation loads still react immediately.
-    const spareGpu = gpu > 0 && gpu < (premium ? 19 : 11);
-    const targetFps = premium ? 30 : spareGpu && !cpuBound ? 45.5 : 50;
+    const spareGpu = gpu > 0 && gpu < 11;
+    const targetFps = spareGpu && !cpuBound ? 45.5 : 50;
     const busy = !capped && (saturated || fps < targetFps);
-    const uncertain = busy && spareGpu && !cpuBound && fps >= (premium ? 26 : 30);
+    const uncertain = busy && spareGpu && !cpuBound && fps >= 30;
     this.uncertainWindows = uncertain ? this.uncertainWindows + 1 : 0;
     const probe = !gpu || spareGpu;
     if (!probe) this.blocked = false;
@@ -136,21 +139,21 @@ export class DrivingResolution {
     if (busy) {
       this.fastWindows = 0;
       if (uncertain && this.uncertainWindows < 2) return;
-      if ((cpuBound && (!saturated || quality.tier > 0)) || this.blocked || this.scale <= floor + .01) {
-        if (quality.tier > 0) quality.pressure++;
+      if ((cpuBound && (!saturated || quality.rangeTier > 0)) || this.blocked || this.scale <= floor + .01) {
+        if (quality.rangeTier > 0) quality.pressure++;
       } else {
         this.previousFps = probe ? fps : 0;
         this.previousScale = this.scale;
         // Resizing reallocates the WebGL drawing buffer. Aim for the
         // necessary pixel count in one cut instead of several small ones.
-        const target = premium ? 25 : 12.35;
+        const target = 12.35;
         const ratio = gpu > target ? Math.min(.92, Math.max(.77, Math.sqrt(target/gpu)))
           : fps < 30 ? .81 : .89;
         this.resize(Math.max(floor, this.scale * ratio));
       }
       return;
     }
-    const headroom = (fps > (premium ? 43 : 55) && gpu < (premium ? 19 : 11.4) && cpu < 13)
+    const headroom = (fps > 55 && gpu < 11.4 && cpu < 13)
       || (capped && fps >= 29.5 && gpu < 17 && cpu < 16 && sim < 12);
     this.fastWindows = headroom && !slowQuery ? this.fastWindows + 1 : 0;
     // A brief view of the sky between two dense blocks is a poor

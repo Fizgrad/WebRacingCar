@@ -74,16 +74,25 @@ export const COL = 512,
 export const W = COL * 4,
   H = ROW * 16;
 // The vertical shop signs only sample the middle 108 px of their cells.
-// Reuse the ends of row 14 for four local inscriptions, without a new atlas.
+// Both ends of each cell in the last two rows can hold inscriptions.
 const tablets = {
   gate: [0, "門威來", "#c8c4af", "#282a28"],
   museum: [1, "夔州博物馆", "#f0e5cb", "#885118"],
   hospital: [2, "奉节县人民医院", "#e6efe6", "#007765"],
   tower: [3, "耀奎塔", "#ecdfbc", "#813718"],
+  primary: [4, "重庆市奉节师范学校附属小学", "#f7ecd8", "#941b15"],
+  experimental: [5, "奉节县实验初级中学", "#f4ebdb", "#922017"],
+  hotel: [6, "奉节饭店", "#e3e3e9", "#bd6114"],
+  hotelEntry: [7, "奉节饭店", "#9b141b", "#ffd88a"],
+  roofHotel: [8, "FENG JIE HOTEL", "#30303b", "#f5ce8c"],
+  yangyang: [9, "洋洋百货", "#b01c37", "#fff6bf"],
+  countyHall: [10, "奉节县人民政府", "#fdf8e9", "#261d18"],
+  countyRoad: [11, "县政路 88 号", "#215977", "#f8f5e4"],
 } as const;
 type Tablet = keyof typeof tablets;
-const tabletU = (column: number) => (column + 1) * COL - 100;
-const tabletV = 14 * ROW + ROW / 2;
+const tabletU = (slot: number) => slot % 4 * COL + (slot % 8 < 4 ? COL - 100 : 100);
+const tabletV = (slot: number) => (14 + Math.floor(slot / 8)) * ROW + ROW / 2;
+const verticalTablet = (id: number) => id === tablets.tower[0] || id === tablets.hotel[0] || id === tablets.countyHall[0];
 const paint = [
   ["#9e3222", "#fff2b4"],
   ["#e1d3ad", "#ad271c"],
@@ -178,17 +187,20 @@ export function signAtlas(scene: Scene) {
           c.fillRect(x + 2 + rand() * 502, y + 2 + rand() * 55, rand() * 5, 0.6 + rand() * 2.5);
         }
       });
-      for (const [column, name, paper, ink] of Object.values(tablets)) {
-        const u = tabletU(column), advance = 168 / name.length;
+      for (const [slot, name, paper, ink] of Object.values(tablets)) {
+        const u = tabletU(slot), v = tabletV(slot), advance = 168 / name.length;
         c.fillStyle = paper;
-        c.fillRect(u - 94, tabletV - 32, 188, 64);
+        c.fillRect(u - 94, v - 32, 188, 64);
         c.fillStyle = ink;
-        c.font = name === tablets.hospital[1] ? '900 41px "Noto Sans CJK SC", sans-serif' :
+        c.font = slot === tablets.hospital[0] || slot >= 6 ? '900 41px "Noto Sans CJK SC", sans-serif' :
           'bold 47px "Kaiti SC", "KaiTi", "Noto Serif CJK SC", serif';
         for (const [i, glyph] of Array.from(name).entries()) {
           c.save();
-          c.translate(u + advance * (i - (name.length - 1) / 2), tabletV + 1);
-          if (name === tablets.tower[1]) c.rotate(-Math.PI / 2);
+          c.translate(u + advance * (i - (name.length - 1) / 2), v + 1);
+          if (verticalTablet(slot)) {
+            c.rotate(-Math.PI / 2);
+            c.scale(1, Math.min(1, advance/45));
+          }
           c.fillText(glyph, 0, 0, advance * .95);
           c.restore();
         }
@@ -266,11 +278,12 @@ export class Building extends Props {
   }
 
   tablet(key: Tablet, x: number, y: number, z: number, w: number, h: number) {
-    const u = tabletU(tablets[key][0]), v = tabletV;
+    const slot = tablets[key][0], u = tabletU(slot), v = tabletV(slot);
     const a: Vertex = [x+w/2,y-h/2,z], b: Vertex = [x-w/2,y-h/2,z];
     const c: Vertex = [x-w/2,y+h/2,z], d: Vertex = [x+w/2,y+h/2,z];
-    const pigment: Tint = [1,1,1,key === "hospital" ? Finish.lamp : Finish.enamel];
-    if (key === "tower") this.quad(pigment,d,a,b,c);
+    const lit = key === "hospital" || key === "hotelEntry" || key === "roofHotel" || key === "yangyang";
+    const pigment: Tint = [1,1,1,lit ? Finish.lamp : Finish.enamel];
+    if (verticalTablet(slot)) this.quad(pigment,d,a,b,c);
     else this.quad(pigment,a,b,c,d);
     this.mapLastQuad((u-89)/W, (v-30)/H, (u+89)/W, (v+30)/H);
   }

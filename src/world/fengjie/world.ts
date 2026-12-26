@@ -21,7 +21,7 @@ export function onRoad(road: Road, s: number, heading: number) {
   return { position, yaw };
 }
 
-export type Arrival = ReturnType<typeof onRoad> & { fallback?: ReturnType<typeof onRoad> };
+export type Arrival = ReturnType<typeof onRoad> & { fallback?: ReturnType<typeof onRoad>; viewYaw?: number };
 
 export function inCounty({ x, z }: Vec2, margin = 0): boolean {
   return x >= -8600 + margin && x <= 9600 - margin && z >= -7000 + margin && z <= 4300 - margin;
@@ -82,6 +82,11 @@ export function scenicStart(map: Network): RoadStart {
   return { name: "奉利路 · 南岸江景", arrival: onRoad(bank, s, bank.at(s).yaw + Math.PI) };
 }
 
+function inbound(road: Road, atEnd: boolean, distance: number) {
+  const s = atEnd ? road.length - distance : distance;
+  return onRoad(road, s, road.at(s).yaw + (atEnd ? 0 : Math.PI));
+}
+
 export function roadStarts(map: Network) {
   const starts: RoadStart[] = [scenicStart(map), {
     name: map.bridge.name, arrival: bridgeStart(map),
@@ -90,10 +95,6 @@ export function roadStarts(map: Network) {
   for (const [name, x, z] of [["盘山公路", -1519, -2669], ["清水桥西口", -1416, -754]] as const) {
     const p = map.nearest(x, z, 8);
     if (p) starts.push({ name, arrival: onRoad(p.road, p.s, p.yaw) });
-  }
-  function inbound(road: Road, atEnd: boolean, distance: number) {
-    const s = atEnd ? road.length - distance : distance;
-    return onRoad(road, s, road.at(s).yaw + (atEnd ? 0 : Math.PI));
   }
   // Arrive on the hillside with room to see the bend before the bridge.
   for (const name of ["梅溪河大桥", "九流子大桥"]) {
@@ -158,10 +159,26 @@ function clearGround(phys: PhysicsWorld, { position: { x, y, z }, yaw }: Arrival
 
 /** Choose a road approach, never the centre of a compound or a pier in
  * the water. The two open plazas are entered directly from the roadside. */
-export function atPlace(map: Network, place: Network["places"][number]) {
+export function atPlace(map: Network, place: Network["places"][number]): Arrival {
   const entry = place.kind === "tower" || place.name === "夔州古城"
     ? map.places.find(p => p.kind === "gate")! : place;
   const { road, s, x, y, z } = entry.access;
+  // Turn only the chase camera towards the landmark. The car remains
+  // aligned with its lane and can pull away without steering first.
+  const overlook = (start: Arrival) => ({ ...start,
+    viewYaw: Math.atan2(entry.x-start.position.x, entry.z-start.position.z) });
+  if (entry.kind === "yangyang") {
+    // Across the roundabout the sign is visible between the stair towers.
+    const ring = map.islands.find(p => p.name === "人和街转盘");
+    const south = ring && map.roads.find(r => r.name === "少陵路" &&
+      Math.hypot(r.points[0].x-ring.x,r.points[0].z-ring.z) < ring.radius+8);
+    if (south) return overlook(inbound(south, false, 28));
+  }
+  if (entry.kind === "hotel" || entry.kind === "primary" || entry.kind === "experimental" || entry.kind === "countyHall") {
+    const offset = entry.kind === "countyHall" ? -12 : entry.kind === "hotel" ? 3 : 9;
+    const p = road.at(s+offset);
+    return overlook(onRoad(road,p.s,p.yaw + (offset > 0 ? Math.PI : 0)));
+  }
   if (entry.kind === "gate" || entry.kind === "square") {
     const yaw = Math.atan2(entry.x - x, entry.z - z);
     const offset = (entry.kind === "gate" ? -1 : 1) * Math.max(0, road.half - 3);
@@ -212,13 +229,14 @@ export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapDa
     ridges.follow(p.x, p.z);
     scenery.update(p, seconds, velocity);
     terrain.shade.update();
+    ctx.landscape.shade.update(p);
   }
   function reset(p: Vec2) {
     scenery.reset();
     follow(p, 0);
     phys.world.updateSceneQueries();
   }
-  function arrive(point: Arrival) {
+  function arrive(point: Arrival): Arrival {
     reset(point.position);
     if (!point.fallback || clearGround(phys, point)) return point;
     reset(point.fallback.position);

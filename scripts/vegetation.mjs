@@ -248,12 +248,13 @@ for (const distance of ["near","medium","far"]) {
 assert.deepEqual(manual, auto, "same view distance should stream the same cells in either mode");
 console.table(manual);
 
-// The load controller can still reduce detail while a manual horizon is
-// pinned. Switching back to automatic should immediately follow the load.
+// Simulate pressure with a manual horizon pinned. Only the automatic
+// horizon should respond, and model geometry stays at the selected tier.
 quality.preset = "quality";
 assert.deepEqual(atRest("far").cells, manual.far);
 quality.pressure = 2;
-assert.equal(quality.tier, 0);
+assert.equal(quality.tier, 2);
+assert.equal(quality.rangeTier, 0);
 assert.deepEqual(atRest("far").cells, manual.far);
 quality.viewDistance = "auto";
 assert.deepEqual(atRest("near").cells, auto.near);

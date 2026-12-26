@@ -1,4 +1,5 @@
 import { coverGLSL, roadSurfaceGLSL } from "./roadSurface";
+import { streetShade, streetShadeGLSL } from "./streetShade";
 import { roadPaintGLSL } from "./roadPaint";
 import { forestCover, forestGLSL, mountainProjectionGLSL } from "./forest";
 import { elevationGLSL } from "../world/elevation";
@@ -83,6 +84,7 @@ ${groundMistGLSL}
 uniform vec3 turf, asphalt, lineColor;
 uniform float county;
 uniform vec4 carPose;
+${streetShadeGLSL}
 varying float overhead;
 uniform vec4 vFogInfos;
 varying vec3 toSurface;
@@ -137,6 +139,7 @@ vec3 aerial(vec3 color, float dist) {
 // Project the low beams onto the same asphalt and verge as the daylight.
 // The soft far cutoff and weak spill keep the centre line legible at dusk.
 vec3 lowBeams(vec3 surface) {
+  surface *= 1.-vec3(.36,.31,.21)*streetShadow(toSurface.xz+cameraPosition.xz);
   surface *= mix(vec3(1.),vec3(.465,.524,.64),overhead*(.48+.52*climate.x));
   float dusk = max(overhead*.82,max(.45*climate.z,1. - smoothstep(.25,.748,climate.x)));
   if (dusk < .005) return surface;
@@ -479,6 +482,7 @@ void main() {
 `;
 
 export function createLandscape(scene: Scene, light: Daylight) {
+  const shade = streetShade(scene, light);
   const pose = [0, 0, 0, 0];
   const covers = Array<number>(24).fill(0);
   function bindCovers(mat: ShaderMaterial) {
@@ -492,6 +496,8 @@ export function createLandscape(scene: Scene, light: Daylight) {
       uniforms: [...relativeUniforms],
     });
     light.bind(mat);
+    mat.setTexture("shadeMask",shade.texture);
+    mat.setVector3("shadeFrame",shade.frame);
     mat.setArray4("carPose", pose);
     bindCovers(mat);
     mat.setColor3("turf", light.ground);
@@ -522,5 +528,5 @@ export function createLandscape(scene: Scene, light: Daylight) {
     halfLength: number, halfWidth: number, fade: number) {
     covers.splice(index*8, 8, x,y,z,fade,Math.sin(yaw),Math.cos(yaw),halfLength,halfWidth);
   }
-  return { ground, road, crowns, aim, setCounty, cover, bindCovers };
+  return { ground, road, crowns, shade, aim, setCounty, cover, bindCovers };
 }

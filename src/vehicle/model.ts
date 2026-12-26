@@ -1,5 +1,6 @@
 import { Scene, TransformNode } from "../babylon";
 import type { Daylight } from "../render/daylight";
+import type { StreetShade } from "../render/streetShade";
 import type { CarSpec } from "./cars";
 import { buildBody } from "./bodywork";
 import { carFinish, carShadow } from "./finish";
@@ -7,9 +8,9 @@ import { buildWheel } from "./wheels";
 
 /** Preview and race share all geometry. In a race the wheels are moved in
  * world space by the four suspension rays, independently of body roll. */
-export function createCarModel(scene: Scene, daylight: Daylight, car: CarSpec) {
+export function createCarModel(scene: Scene, daylight: Daylight, car: CarSpec, shade?: StreetShade) {
   const root = new TransformNode(`${car.id}.root`, scene);
-  const finish = carFinish(scene, daylight);
+  const finish = carFinish(scene, daylight, shade);
   const shell = buildBody(car).mesh(`${car.id}.body`, scene, finish);
   shell.parent = root;
   const { shadow, projection } = carShadow(scene, car, daylight);

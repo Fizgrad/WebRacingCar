@@ -20,7 +20,7 @@ const itineraries: Itinerary[] = [
   { id: "kuimen", name: "夔门飞渡", via: "夔门长江大桥 · 北岸至南岸", kind: "直线冲刺",
     edges: [91], start: 24, runout: 138 },
   { id: "old-town", name: "夔州穿城", via: "人和街转盘 · 政通桥 · 明良街转盘", kind: "城区技巧",
-    edges: [36,213,210,39,191,42,47,50,52,215,216,54,56], start: 38, runout: 92 },
+    edges: [36,221,213,210,39,191,42,47,50,52,215,216,54,56], start: 38, runout: 92 },
   // Pass under the outbound deck on Shicheng First Road, then climb
   // the west ramp. The penultimate gate belongs on the lower level.
   { id: "qingshui", name: "清水桥环线", via: "清水桥 · 三号桥 · 夔州路转盘 · 诗城一路 · 西侧匝道", kind: "环线一圈",

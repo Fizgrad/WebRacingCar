@@ -3,9 +3,9 @@ export type ViewDistance = "auto" | "near" | "medium" | "far";
 
 const levels = ["performance", "balanced", "quality"] as const;
 const profiles = [
-  { pixels: 1, foliage: .5, facade: 42, props: 73, particles: .5, budget: 1.5 },
-  { pixels: 1.5, foliage: .75, facade: 59, props: 94, particles: .75, budget: 2.2 },
-  { pixels: 2, foliage: 1, facade: 73, props: 111, particles: 1, budget: 2.8 },
+  { pixels: 1, foliage: .75, facade: 59, props: 94, particles: .75, budget: 2.2 },
+  { pixels: 1.5, foliage: .9, facade: 84, props: 112, particles: .9, budget: 3.2 },
+  { pixels: 2, foliage: 1, facade: 117, props: 144, particles: 1, budget: 4.8 },
 ] as const;
 
 // Distances in metres. Only automatic mode follows changes in load.
@@ -23,9 +23,12 @@ export class RenderQuality {
   viewDistance: ViewDistance = "auto";
   pressure = 0;
 
-  get tier() { return Math.max(0, levels.indexOf(this.preset) - this.pressure); }
+  // A slow frame can shorten the automatic horizon without changing
+  // the building geometry immediately in front of the driver.
+  get tier() { return levels.indexOf(this.preset); }
+  get rangeTier() { return Math.max(0, this.tier - this.pressure); }
   get detail() { return profiles[this.tier]; }
-  get range() { return ranges[this.viewDistance === "auto" ? automatic[this.tier] : this.viewDistance]; }
-  get pixels() { return profiles[levels.indexOf(this.preset)].pixels; }
+  get range() { return ranges[this.viewDistance === "auto" ? automatic[this.rangeTier] : this.viewDistance]; }
+  get pixels() { return this.detail.pixels; }
   get particles() { return this.detail.particles; }
 }

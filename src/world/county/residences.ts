@@ -3,6 +3,7 @@ import { balcony, cooling, shop } from "./facades";
 import { cream, jade, pane, plaster, slate, step, tile, tint, zinc } from "./palette";
 import { atrium, bayWindows, gallery, laneShops, marquee, walkup, type Front, type House } from "./rowhouses";
 import { Building } from "./signs";
+import { houseDetails } from "./shopDetails";
 import type { TownBlock } from "./town";
 
 export type Quarter = "lane" | "avenue" | "river";
@@ -157,7 +158,7 @@ function shops(g: Building, id: number, near: boolean, quarter: Quarter) {
   }
 }
 
-export function shopHouse(quarter: Quarter, id: number, near: boolean) {
+export function shopHouse(quarter: Quarter, id: number, near: boolean, tier = 0) {
   const g = new Building();
   const house = homes[quarter][id];
   const { height: h, lobby, floors, wall, trim, front } = house;
@@ -202,6 +203,7 @@ export function shopHouse(quarter: Quarter, id: number, near: boolean) {
   else if (front === "tile") tiled(g,house,near,old,river);
   else if (front === "walkup") walkup(g,house,near);
   else gallery(g,house,near);
+  if (near && tier > 0) houseDetails(g, house, quarter, tier);
   return g;
 }
 

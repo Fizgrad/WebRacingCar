@@ -159,7 +159,7 @@ export class DriveMonitor {
       row("Triangles", Math.round(this.scene.getActiveIndices() / 300) / 10 + " k"),
       row("Active mesh", this.scene.getActiveMeshes().length),
       row("Resolution", this.engine.getRenderWidth() + "×" + this.engine.getRenderHeight()),
-      row("Detail", ["Performance", "Balanced", "Quality"][this.quality.tier]),
+      row("Detail", ["Low", "Medium", "High"][this.quality.tier]),
       row("Tiles / wait", this.stream.loaded + " / " + this.stream.pending),
       row("Colliders", this.phys.world.colliders.len()),
       row("Speed", Math.round(speed) + " km/h"),

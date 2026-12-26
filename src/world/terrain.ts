@@ -3,6 +3,7 @@ import { Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
 import { riverHazeGLSL } from "../render/forest";
 import { coverageGLSL, relativeGLSL, relativeUniforms, valleyMistGLSL } from "../render/relative";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
+import { leafVeins } from "./fengjie/crowns";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
  * canopy tint; full-size stems and soil need no separate texture assets. */
@@ -13,6 +14,10 @@ attribute vec4 color;
 #ifdef GROVE
   attribute vec2 uv, uv2;
   varying vec2 branchUV;
+#endif
+#ifdef VERGE
+  uniform vec3 horizonLimits;
+  varying float trunk;
 #endif
 #ifdef INSTANCES
   attribute vec4 world0, world1, world2, world3;
@@ -40,6 +45,12 @@ void main() {
                + .54*sin((relative.z+cameraPosition.z)*.162 + wind.z*1.43);
     relative.xz += vec2(.019,.009)*uv.y*branch*gust;
   #elif defined(VERGE)
+    float tier = horizonLimits.z;
+    trunk = float(color.a > 4.5 && color.a < 5.5);
+    if (color.a > 6.5 && tier<1.5) {
+      gl_Position = vec4(2.,2.,2.,1.);
+      return;
+    }
     float flush = sin(model[3].x*.741 + model[3].z*1.931);
     rgb *= vec3(1.+.184*flush,1.+.056*flush,1.-.104*flush);
     float gust = sin(model[3].x*.165+wind.z*.996)+.43*sin(wind.z*1.42+model[3].z*.34);
@@ -79,6 +90,9 @@ const canopySource = `${shared}
 #ifdef GROVE
   varying vec2 branchUV;
   uniform sampler2D branches;
+#else
+  varying float trunk;
+  uniform sampler2D veins;
 #endif
 void main() {
   vec3 worldPos = p+cameraPosition;
@@ -99,6 +113,15 @@ void main() {
     float sun = smoothstep(-.34,.96,dot(N,sunDir));
     vec3 sky = skyColor*(.69+.14*N.y);
     vec3 c = rgb*(sky+.05+sunColor*(.135+.57*sun))*shade;
+    if (horizonLimits.z>.5 && branchUV.x>=0.) {
+      // Backlighting is strongest in the thin outer leaves, while the
+      // underside of each bough takes cool light from the shadowed valley.
+      float wrap = pow(max(0.,dot(normalize(p),sunDir)),4.);
+      float lit = smoothstep(.65,1.21,shade);
+      float sunward = sun*.51+.49*lit;
+      c *= mix(vec3(.77,.831,.947),vec3(1.12,1.06,.98),sunward);
+      c += sunColor*rgb*wrap*lit*(.22+.129*horizonLimits.z);
+    }
   #else
     float opacity = 1.-smoothstep(107.,151.,d);
     if (opacity<=0.) discard;
@@ -119,6 +142,32 @@ void main() {
     vec3 direct = sunColor*(.184+.494*sun+.177*young);
     vec3 edge = sunColor*leaves*height*back*back*(.23+.31*young);
     vec3 c = rgb*(sky+direct+edge)*mottling*(.71+.29*height);
+    if (horizonLimits.z>.5) {
+      // Use the undeformed model coordinates so the surface moves with
+      // each gust and stays in register while the vehicle passes.
+      vec2 branch = local.xz + local.y*vec2(.43,-.61);
+      vec2 crossBranch = local.xy + local.z*vec2(-.59,-.36);
+      vec4 speckle = mix(texture2D(noiseMap,branch*.343),texture2D(noiseMap,crossBranch*.41),.45);
+      float lit = smoothstep(.21,.85,speckle.g*.57+wash.b*.43);
+      float crest = smoothstep(-.32,.61,N.y);
+      float soft = .61+.24*crest+.32*lit;
+      vec3 tip = vec3(1.16,1.09,.86)*(sun+.33*back);
+      c *= mix(vec3(1.),mix(vec3(.79,.91,1.12),vec3(1.)+.14*tip,crest)*soft,leaves);
+      if (trunk>.5) {
+        float lime = 1.-smoothstep(1.14,1.205,local.y+.062*(speckle.g-.5));
+        vec3 coat = vec3(.704,.695,.642)*(sky+direct)*(.71+.29*height);
+        c = mix(c,coat,lime*(.64+.32*speckle.b));
+      }
+      if (horizonLimits.z>1.5) {
+        vec4 fleck = mix(texture2D(veins,branch*.345),texture2D(veins,crossBranch*.374),.44);
+        float spray = smoothstep(.26,.81,fleck.b);
+        float fold = dot(fleck.rg-.5,sunDir.xz);
+        float rim = 1.-abs(dot(N,normalize(p)));
+        float shine = (.2+.28*rim)*lit*spray*(1.+fold);
+        c += rgb*leaves*sunColor*tip*shine;
+        c *= 1.+leaves*(.48*(spray-.48)+.27*fold+.17*(fleck.a-.5));
+      }
+    }
   #endif
   gl_FragColor = vec4(mix(c,haze,valleyMist(d,worldPos.y)),opacity);
 }
@@ -215,8 +264,10 @@ export function waterSurface(scene: Scene, light: Daylight, river = false) {
 }
 
 export function leafSurface(scene: Scene, light: Daylight, grove = false) {
-  return terrainSurface(scene, light, grove ? "fengjie.leaves" : "verge.leaf", canopySource,
+  const material = terrainSurface(scene, light, grove ? "fengjie.leaves" : "verge.leaf", canopySource,
     grove ? ["#define GROVE"] : ["#define VERGE"]);
+  if (!grove) material.setTexture("veins",leafVeins(scene));
+  return material;
 }
 
 export function terrainMaterials(scene: Scene, light: Daylight) {

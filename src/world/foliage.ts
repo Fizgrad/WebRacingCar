@@ -1,5 +1,5 @@
 import type { Scene, ShaderMaterial } from "../babylon";
-import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
+import { Finish, SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 function generator(seed: number) {
   return () => {
@@ -9,6 +9,7 @@ function generator(seed: number) {
 }
 
 const bark: Tint = [.345, .247, .193];
+const streetBark: Tint = [.345, .247, .193, Finish.wood];
 const tau = 2*Math.PI;
 
 /** Tapered, buried base and a crooked leader shared by both detail levels. */
@@ -16,7 +17,7 @@ function stem(g: SceneryMesh, conifer: boolean, sides: number, thickness = 1) {
   const trunk = conifer
     ? [[-.25,.138,0], [.55,.097,0], [2.55,.082,.043], [5.03,.026,.022]]
     : [[-.25,.346,0], [.39,.184,.024], [1.68,.16,.124], [3.91,.068,-.191]];
-  g.surface(bark,sides,3,(i,k) => {
+  g.surface(conifer || thickness < 1 ? bark : streetBark,sides,3,(i,k) => {
     const [y,w,bend] = trunk[k], a = tau*i/sides;
     const r = w*thickness*(k ? 1 : i%2 ? .73 : 1.25);
     return [r*Math.sin(a)+bend,y,r*Math.cos(a)+bend*.55];
@@ -104,6 +105,19 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
     const n = young ? 6 : shrub ? 7 : 8;
     near.surface(leaf,n,4,(j,k) => point(tau*j/n+a+(k%2)*Math.PI/n,radii[k],rise[k]),
       (j,k) => .622+.143*k+.045*Math.sin(j*4.82+a));
+    // Small secondary crowns grow out of the lower boughs. They are
+    // tucked into the main mass before the distance switch. Finish.hide
+    // identifies these close details in the shared instanced leaf shader.
+    if (!shrub && !young && i < 6) {
+      const tuft: Tint = [.27+.12*tone,.398+.14*tone,.175+.063*tone,Finish.hide];
+      const [u,v,w] = point(a+.37,.81,.26);
+      const edge = (j: number): Vertex =>
+        [u+.48*r*Math.sin(a+j*Math.PI/2),v+.046*r*Math.cos(j*Math.PI),w+.48*r*Math.cos(a+j*Math.PI/2)];
+      for (let j=0;j<4;j++) {
+        near.triangle(tuft,edge(j),edge(j+1),[u,v+.29*r,w],.98,1.13);
+        near.triangle(tuft,edge(j+1),edge(j),[u,v-.33*r,w],.98,.56);
+      }
+    }
     // Keep the outer shoulders and the top, simplifying the overlapping centre.
     if (type === "orchard" || (i%2 && (young || i>=3))) continue;
     const sides = shrub || young ? 4 : 6;

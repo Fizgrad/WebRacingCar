@@ -31,6 +31,7 @@ export class Fengjie extends Network {
   readonly square: Network["places"][number];
   readonly gate: Network["places"][number];
   private readonly fieldHeight: number;
+  private readonly hall: { x: number; z: number; y: number; sin: number; cos: number };
   readonly sites: {
     kind: Network["places"][number]["kind"] | "field" | "museum" | "hospital" | "yidou";
     x: number; z: number; yaw: number; radius: number;
@@ -49,6 +50,9 @@ export class Fengjie extends Network {
     this.banks = data.banks;
     this.square = this.places.find(p => p.kind === "square")!;
     this.gate = this.places.find(p => p.kind === "gate")!;
+    const hall = this.places.find(p => p.kind === "countyHall")!;
+    this.hall = { x: hall.x, z: hall.z, y: hall.access.y + 5,
+      sin: Math.sin(hall.access.yaw), cos: Math.cos(hall.access.yaw) };
     this.sites = [];
     for (const { kind, name, x, z, access } of this.places) {
       const yaw = Math.atan2(x - access.x, z - access.z);
@@ -57,7 +61,16 @@ export class Fengjie extends Network {
       const facing = (distance: number, angle = 0) => ({
         x: access.x + distance * Math.sin(yaw), z: access.z + distance * Math.cos(yaw), yaw: yaw + angle,
       });
-      if (name === "夔州博物馆") {
+      if (kind === "countyHall") {
+        this.sites.push({ kind, x, z, yaw, radius: 52 });
+      } else if (kind === "primary" || kind === "experimental") {
+        this.sites.push({ kind, ...facing(12), radius: 28 });
+      } else if (kind === "hotel") {
+        this.sites.push({ kind, ...facing(12.5), radius: 25 });
+      } else if (kind === "yangyang") {
+        // The curved entrance faces the north-east foot of the circular bridge.
+        this.sites.push({ kind, x, z, yaw: 2.5, radius: 24 });
+      } else if (name === "夔州博物馆") {
         this.sites.push({ kind: "museum", ...facing(26, -.6), radius: 40 });
       } else if (name === "奉节县人民医院") {
         this.sites.push({ kind: "hospital", ...facing(29, -.39), radius: 47 });
@@ -110,8 +123,9 @@ export class Fengjie extends Network {
     }
     // The car faces across the street at Laiwei Gate. Leave the opposite
     // verge clear for the chase camera, including its longer portrait boom.
-    const entry = this.gate.access;
-    if ((entry.x - x) ** 2 + (entry.z - z) ** 2 < (entry.road.half + 10 + radius) ** 2) return true;
+    const entry = this.gate.access, plaza = this.square.access;
+    if ((entry.x - x) ** 2 + (entry.z - z) ** 2 < (entry.road.half + 10 + radius) ** 2 ||
+        (plaza.x-x)**2 + (plaza.z-z)**2 < (plaza.road.half + 12 + radius)**2) return true;
     return this.sites.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.radius + radius) ** 2);
   }
 
@@ -187,6 +201,15 @@ export class Fengjie extends Network {
     for (const p of this.islands) {
       const d2 = (x-p.x)**2 + (z-p.z)**2;
       if (d2 < (p.radius + 21)**2) natural += (p.y - natural) * (1 - ease(11, 21, Math.sqrt(d2) - p.radius));
+    }
+    // Cut one terrace for the former government compound. Its steps land
+    // on the sloping pavement, so keep the street and both shoulders intact.
+    const h = this.hall, dx = x-h.x, dz = z-h.z;
+    if (Math.abs(dx) < 78 && Math.abs(dz) < 78) {
+      const side = Math.abs(dx*h.sin + dz*h.cos);
+      const back = dx*h.cos - dz*h.sin;
+      const weight = (1-ease(36,67,side)) * ease(-37,-22,back) * (1-ease(20,55,back));
+      natural += (h.y - natural)*weight;
     }
     const court = this.courtyard(x, z);
     const flat = court || this.plaza(x, z);

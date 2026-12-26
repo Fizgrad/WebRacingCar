@@ -145,7 +145,7 @@ export function streamTiles(phys: PhysicsWorld, jobs: StreamJobs, size: number,
           const mid = 213 + tier * 37 + (area?.lod === 1 ? 37 : 0);
           const lod = d < near ? 0 : d < mid ? 1 : 2;
           if (area?.lod === 0 && d <= 132) area.tile?.contacts.follow(phys, x, z);
-          if (area && area.lod === lod && (area.tier === tier || lod === 0)) continue;
+          if (area && area.lod === lod && area.tier === tier) continue;
           const replace = () => {
             if (area) release(area);
             const next = { u, v, tier, lod, tile: build(u, v, lod) };
