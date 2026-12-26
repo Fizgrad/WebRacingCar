@@ -113,6 +113,11 @@ export class Fengjie extends Network {
     }
   }
 
+  behindHall(x: number, z: number) {
+    const h = this.hall;
+    return (x-h.x)*h.cos - (z-h.z)*h.sin > 23;
+  }
+
   reserved(x: number, z: number, radius: number) {
     if (planted(x, z, radius) || fieldEdge(x, z) < radius + 6) return true;
     if (this.islands.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.radius + 18 + radius) ** 2)) return true;

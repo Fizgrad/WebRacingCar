@@ -1017,6 +1017,10 @@ function verifyPlaces() {
       const model = scene.getMeshByName("fengjie." + place.kind);
       const far = scene.getMeshByName(model.name + ".far");
       assert.ok(far && far.getTotalIndices()<model.getTotalIndices(), place.name+" missing LOD");
+      if (place.kind!=="countyHall") {
+        assert.equal(far.material,model.material);
+        assert.ok(far.getVerticesData("uv").some((v,i) => i%2===0 && v>0), place.name+" lost its distant sign");
+      }
       assert.ok(model.getVerticesData("uv").some((v,i) => i%2===0 && v>0), place.name+" missing sign");
       assert.ok(Number.isFinite(start.viewYaw) && !down(start.position,CAMERA_QUERY,1));
       const camera = new FollowCamera(scene,phys);

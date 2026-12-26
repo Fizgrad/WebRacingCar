@@ -3,7 +3,7 @@ import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
 import { random } from "../county/palette";
 import { Grove, forestShapes, crownRadius, windbreakTree, orchardTree, riverTree } from "./grove";
-import { insideHome } from "./housing";
+import { insideHome, park } from "./housing";
 import { bridgeBanks } from "./bridgeBanks";
 import { crownAtlas } from "./crowns";
 import { leafSurface } from "../terrain";
@@ -99,6 +99,24 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
       if (!lod) {
         contacts.add(x, z, bodies => bodies.trunk(x, y - .5, z, .024 * h, .57 * h + .5));
         crowns.push({ x,z,h,r: h*crownRadius(type) });
+      }
+    }
+    // The ordinary forest pass excludes town cells. Restore tree cover
+    // in Taibai Park and on steep banks, keeping the playing fields open.
+    if (x0<200 && x0+SIZE> -240 && z0< -80 && z0+SIZE> -620) {
+      const trees = random(tileSeed(u,v,71151));
+      for (let i=0;i<20;i++) for (let j=0;j<20;j++) {
+        const x = x0+(i+.14+.72*trees())*SIZE/20;
+        const z = z0+(j+.14+.72*trees())*SIZE/20;
+        const ridge = ((x+114)/91)**2 + ((z+137)/58)**2 < 1;
+        // The hall reserves a whole block for the plaza on its south
+        // side. On the north side the office wall ends at depth 14 m.
+        const behindHall = ridge && map.behindHall(x,z);
+        if (!behindHall && (!park(x,z) || map.reserved(x,z,4))) continue;
+        const road = map.nearest(x,z,38);
+        if (road && road.distance<road.road.half+(ridge ? 18 : 9)) continue;
+        const h = 6.8+trees()*5.5;
+        plant(x,map.ground(x,z,road),z,h,trees()<.27 ? 9 : trees()<.5 ? 1 : 0,trees()*6.28);
       }
     }
     orchards(map, u, v, plant);

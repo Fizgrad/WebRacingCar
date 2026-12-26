@@ -42,6 +42,8 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
     const root = new TransformNode("fengjie.places", ctx.scene);
     const bodies = new SceneryBodies(phys);
     const { kind, x, z, yaw } = site;
+    const historic = kind === "yangyang" || kind === "hotel" || kind === "countyHall" ||
+      kind === "primary" || kind === "experimental";
     const y = map.elevation(x, z);
     const plant = (across: number, along: number) => {
       const p = move(site, across, along);
@@ -61,7 +63,8 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
       mesh.rotation.y = p.yaw;
       mesh.scaling.setAll(scale);
       if (outline) {
-        const far = outline.mesh(ctx.scene, "fengjie." + kind + ".far", river);
+        // Preserve the window grids and sign atlas on the five old town outlines.
+        const far = outline.mesh(ctx.scene, "fengjie." + kind + ".far", historic ? town : river);
         far.parent = mesh;
         mesh.addLODLevel(121, far);
       }
@@ -71,15 +74,13 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
     };
     if (kind === "field") {
       put(runningTrack());
-    } else if (kind === "museum" || kind === "hospital" || kind === "yidou" ||
-      kind === "primary" || kind === "experimental" || kind === "countyHall" || kind === "hotel" || kind === "yangyang") {
+    } else if (kind === "museum" || kind === "hospital" || kind === "yidou" || historic) {
       const make = { museum, hospital, yidou: yidouGate, primary: primarySchool,
         experimental: experimentalSchool, countyHall, hotel: fengjieHotel, yangyang }[kind];
       const { model, collision } = make(true);
       const mesh = put(model, town, site, kind === "yidou" ? y + 3.4 : y, 1, make(false).model);
       bodies.mesh(mesh, ...collision);
-      if (kind === "hotel" || kind === "yangyang" || kind === "countyHall" ||
-          kind === "primary" || kind === "experimental") {
+      if (historic) {
         const [w,d,h] = kind === "countyHall" ? [63,14,22] : kind === "hotel" ? [32,14,31] :
           kind === "yangyang" ? [29,13,32] : [40,12,19];
         ctx.landscape.shade.add(mesh, { ...move(site,0,d/2), w,d,h });

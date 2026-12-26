@@ -67,7 +67,8 @@ void main(){
  if(dot(V,N)<0.)N=-N;
  if (st.x < -11.) {
    vec3 facade=windows(st,paint.rgb,N,dist);
-   gl_FragColor=vec4(mix(softHighlights(facade),haze,.37*smoothstep(34.,168.,dist)+.064),1.);
+   float mist=max(.37*smoothstep(34.,168.,dist)+.064,valleyMist(dist,p.y+cameraPosition.y));
+   gl_FragColor=vec4(mix(softHighlights(facade),haze,mist),1.);
    return;
  }
  vec2 uv=vec2(local.x+.93*local.z,local.y);

@@ -99,7 +99,7 @@ export function primarySchool(near: boolean) {
   }
   g.box(porcelain,0,4.4,.58,13.98,1.43,2.26);
   g.box(jade,0,5.19,.54,14.16,.22,2.54);
-  if (near) g.tablet("primary",0,4.4,-.594,11.21,1.33);
+  g.tablet("primary",0,4.4,-.594,11.21,1.33);
   solid.box(tile,0,4.42,.59,14,1.68,2.27);
   return { model:g, collision:solid.collisionData() };
 }
@@ -133,8 +133,8 @@ export function experimentalSchool(near: boolean) {
   g.box(slate,0,4.17,.31,15.59,.16,2.72);
   solid.box(tile,0,5.23,.4,15.65,2.31,2.63);
   solid.box(tile,-10.11,1.92,1.88,6.54,3.14,3.67);
+  g.tablet("experimental",0,5.23,-.757,12.09,1.61);
   if (near) {
-    g.tablet("experimental",0,5.23,-.757,12.09,1.61);
     for (let i=-2;i<=2;i++) g.box(zinc,-10.11+1.19*i,2.22,-.19,.086,1.46,.12);
     for (let i=-3;i<=3;i++) g.box(amber,i*2.04,4.05,-.79,1.07,.11,.17);
   }

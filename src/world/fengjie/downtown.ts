@@ -1,21 +1,11 @@
 import { Building } from "../county/signs";
-import { amber, cream, pane, red, slate, step, tile, tint, zinc } from "../county/palette";
+import { amber, cream, pane, red, slate, step, tile, zinc } from "../county/palette";
 import { Finish, type Tint, type Vertex } from "../sceneryMesh";
 
 const pearl: Tint = [.871,.861,.826,Finish.enamel];
 const bronze: Tint = [.74,.485,.209,Finish.metal];
 const cobalt: Tint = [.163,.293,.417,Finish.enamel];
 const ruby: Tint = [.638,.077,.133,Finish.enamel];
-
-/** Local +X is on the viewer's left. These are street elevations, with the
- * foundations extended below the pavement to meet sloping side streets. */
-function windows(g: Building, near: boolean, color: Tint, a: Vertex, b: Vertex, height: number,
-  columns: number, floors: number, glazed = false) {
-  if (near) g.bays(color,a,b,height,columns,floors,glazed ? "curtain" : false);
-  else {
-    g.quad(glazed ? cobalt : tint(color,.79),a,b,[b[0],b[1]+height,b[2]],[a[0],a[1]+height,a[2]]);
-  }
-}
 
 /** The rounded tiled wing faces Renhe Street. The shorter bays descend
  * in two-storey steps from the central guest rooms to the shopping arcade. */
@@ -38,14 +28,14 @@ export function fengjieHotel(near: boolean) {
     solid.box(step,x-width/2,(roof-5)/2,(15+Math.min(z,d))/2,width,roof+5,15-Math.min(z,d));
     g.quad(step,left(roof),right(roof),[end,roof,15],[x,roof,15]);
     g.quad(step,[x,-5,15],[end,-5,15],[end,0,15],[x,0,15]);
-    windows(g,near,pearl,[x,0,15],[end,0,15],roof,bays || 2,n+2);
+    g.bays(pearl,[x,0,15],[end,0,15],roof,bays || 2,n+2);
     if (n>next) {
       g.quad(pearl,right(height(next)),right(roof),[end,roof,15],[end,height(next),15]);
     }
     band(step,-5,.46);
     band(i===5 ? pane : cobalt,.46,base);
     band(pearl,base-.65,base,-.1);
-    if (bays) windows(g,near,pearl,left(base),right(base),roof-base,bays,n,true);
+    if (bays) g.bays(pearl,left(base),right(base),roof-base,bays,n,"curtain");
     else band(pearl,base,roof);
     band(cream,roof,roof+.33);
     band(amber,roof-.19,roof,-.09);
@@ -61,7 +51,7 @@ export function fengjieHotel(near: boolean) {
   }
   for (const [x,z,n] of [rows[0],rows[rows.length-1]]) {
     g.quad(step,[x,-5,z],[x,0,z],[x,0,15],[x,-5,15]);
-    windows(g,near,tile,[x,0,z],[x,0,15],height(n),5,n+2);
+    g.bays(tile,[x,0,z],[x,0,15],height(n),5,n+2);
   }
   // The arrival canopy projects in a shallow arc. Its columns sit within
   // the entrance plinth, which doubles as a simple, solid collision shape.
@@ -86,6 +76,7 @@ export function fengjieHotel(near: boolean) {
     if (near) g.beam(bronze,point(i,6.96),point(i,7.91),.072);
   }
   for (const x of [-5.28,5.28]) g.box(cream,x,7.41,2.42,.09,1.5,3.95);
+  g.tablet("hotel",13.26,24.86,-.09,3.07,14.19);
   if (near) {
     for (const x of [-2.12,2.12]) {
       g.turn(red,[x,5.72,.54],[[-.49,.18],[-.32,.52],[0,.619],[.32,.52],[.49,.18]],"y",12);
@@ -93,7 +84,6 @@ export function fengjieHotel(near: boolean) {
       g.disc(amber,[x,5.21,.54],.205,.12,"y",8);
       g.disc(bronze,[x,5.03,.54],.062,.3,"y",6);
     }
-    g.tablet("hotel",13.26,24.86,-.09,3.07,14.19);
     // The open ring above the vertical inscription.
     const arc = (i: number,r: number): Vertex =>
       [13.26+r*Math.cos(.27+i*.32),33.28+r*Math.sin(.27+i*.32),-.106];
@@ -138,7 +128,7 @@ export function yangyang(near: boolean) {
     strip(step,-6,.24);
     strip(pane,.24,3.92);
     strip(ruby,3.92,6.14);
-    windows(g,near,cream,a(6.14),b(6.14),8.98,1,2,true);
+    g.bays(cream,a(6.14),b(6.14),8.98,1,2,"curtain");
     strip(cream,15.12,roof);
     g.quad(slate,a(roof),b(roof),[right,roof,15],[left,roof,15]);
     for (const [level,extent,h,color] of [[3.92,1.06,.29,bronze],[10.41,.26,.42,cream],[15.52,.47,.31,ruby]] as const) {
@@ -178,7 +168,7 @@ export function yangyang(near: boolean) {
   for (const side of [-1,1]) {
     const x = side*w;
     g.quad(step,[x,-6,z],[x,-6,15],[x,0,15],[x,0,z]);
-    windows(g,near,cream,[x,0,z],[x,0,15],roof,4,3,true);
+    g.bays(cream,[x,0,z],[x,0,15],roof,4,3,"curtain");
     g.box(ruby,x,5.03,(z+15)/2,.23,2.22,15-z);
     if (near) g.place(x+side*.15,5.03,(z+15)/2,-side*Math.PI/2,()=>{
       g.tablet("yangyang",0,0,0,8.2,1.86);
@@ -187,7 +177,7 @@ export function yangyang(near: boolean) {
   g.quad(step,[w,-6,15],[-w,-6,15],[-w,roof,15],[w,roof,15]);
   g.box(ruby,0,5.56,-.4,14.74,3.19,1.26);
   g.box(bronze,0,7.22,-.47,14.9,.17,1.27);
-  if (near) g.tablet("yangyang",0,5.56,-1.073,13.86,2.89);
+  g.tablet("yangyang",0,5.56,-1.073,13.86,2.89);
   // A stepped roof and tiled vertical bays above the retail levels.
   const top = 38.38;
   const tower = (x: number,d: number,w: number,h: number,bays: number) => {
@@ -196,11 +186,11 @@ export function yangyang(near: boolean) {
     solid.box(step,x,y,(d+14.75)/2,w,h-roof,14.75-d);
     g.box(tile,x,h-.058,(d+14.75)/2,w+.32,.38,15.07-d);
     for (const z of [d-.052,14.802]) {
-      windows(g,near,tile,[x-w/2,roof,z],[x+w/2,roof,z],h-roof-.35,bays,Math.round((h-roof)/3.24));
+      g.bays(tile,[x-w/2,roof,z],[x+w/2,roof,z],h-roof-.35,bays,Math.round((h-roof)/3.24));
     }
     for (const side of [-1,1]) {
       const u=x+side*(w/2+.05);
-      windows(g,near,cream,[u,roof,d],[u,roof,14.75],h-roof-.35,4,Math.round((h-roof)/3.24));
+      g.bays(cream,[u,roof,d],[u,roof,14.75],h-roof-.35,4,Math.round((h-roof)/3.24));
       g.box(bronze,x+side*(w/2-.17),y,d-.08,.21,h-roof,.24);
     }
   };

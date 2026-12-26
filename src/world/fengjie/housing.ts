@@ -4,12 +4,16 @@ import { tileSeed } from "./stream";
 
 // The valley narrows east of Yongan. Distances here use the same local
 // metre grid as the pedestrian bridge, schools and riverside square.
+export function park(x: number, z: number) {
+  return ((x+34)/75)**2 + ((z+457)/151)**2 < 1 ||
+    ((x-147)/42)**2 + ((z+179)/81)**2 < 1;
+}
+
 export function openSpace(x: number, z: number) {
   if (x < -920 || x > 1000 || z < -790 || z > 345) return false;
   // Taibai Park, the strip by the Renhe roundabout, and the playing
   // fields south of Shaoling Road. Leave the school frontage on the road.
-  return ((x+34)/75)**2 + ((z+457)/151)**2 < 1 ||
-    ((x-147)/42)**2 + ((z+179)/81)**2 < 1 ||
+  return park(x,z) ||
     ((x+532)/72)**2 + ((z-200)/62)**2 < 1 ||
     ((x+415)/92)**2 + ((z-193)/75)**2 < 1 ||
     ((x+749)/100)**2 + ((z+275)/63)**2 < 1;
