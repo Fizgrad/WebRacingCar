@@ -1,3 +1,4 @@
+import { createTrials } from "./game/trials";
 import { createPhotography } from "./game/photo";
 import { createSettings, readAntialias } from "./game/settings";
 import { Quaternion } from "./babylon";
@@ -7,7 +8,7 @@ import { createWeather } from "./render/weather";
 import { buildHorizon } from "./render/horizon";
 import { MemoryAtmosphere } from "./render/memoryAtmosphere";
 import { createPhysicsWorld } from "./physics/world";
-import { buildFengjie, inCounty, namedStart, onRoad, type Arrival } from "./world/fengjie/world";
+import { buildFengjie, inCounty, namedStart, onRoad, scenicStart, type Arrival } from "./world/fengjie/world";
 import type { MapData } from "./world/fengjie/network";
 import { createVehicle, type Vehicle } from "./vehicle/vehicle";
 import { APEX_RS, type CarSpec } from "./vehicle/cars";
@@ -53,8 +54,9 @@ const drivingResolution = new DrivingResolution(ctx.engine, ctx.daylight.quality
 const horizon = buildHorizon(ctx);
 const memoryAtmosphere = new MemoryAtmosphere();
 const world = buildFengjie(ctx, phys, data);
-const departure = namedStart(world.map, new URLSearchParams(location.search).get("start"));
-if (departure) menuEl.querySelector(".chooseHint")!.textContent = "出发地　/　" + departure.name;
+const requestedStart = namedStart(world.map, new URLSearchParams(location.search).get("start"));
+const departure = requestedStart ?? scenicStart(world.map);
+menuEl.querySelector("#roamStart")!.textContent = departure.name;
 const weather = createWeather(ctx);
 const monitor = new DriveMonitor(ctx.engine, ctx.scene, phys, world.stream, ctx.daylight.quality);
 const input = new Input();
@@ -81,7 +83,7 @@ function syncRadioUi(): void {
   if (musicToggle) {
     const label = playing ? "暂停电台" : "播放电台";
     musicToggle.setAttribute("aria-label", label);
-    musicToggle.title = label + " (M)";
+    musicToggle.title = label + " (G)";
     musicToggle.setAttribute("aria-pressed", playing ? "true" : "false");
   }
   if (musicStatus) {
@@ -165,7 +167,6 @@ let pose: MapPose | undefined;
 let driveElapsed = 0;
 let journeyDistance = 0;
 let captionUntil = 0;
-let lastSiteCaption: string | undefined;
 let memoryMood = 2;
 let nextSky = 0, nextChapter = 0;
 let chapter = "FAMILIAR AFTERNOON";
@@ -183,10 +184,25 @@ const settings = createSettings(ctx.daylight, memoryAtmosphere, drivingResolutio
       monitor.reset();
     }
   }, text => showDreamCaption(text, 2));
+const trials = createTrials(ctx.scene, chart, {
+  pause: suspend,
+  currentCar: () => mode === "menu" ? menu.car : selectedCar,
+  launch(car, arrival) {
+    if (mode === "menu") menu.close();
+    input.clear();
+    vehicle?.dispose();
+    tireEffects.clear();
+    wreck.hidden = true;
+    dreamCaption?.classList.remove("visible");
+    startDrive(car, arrival);
+  },
+  park: recover,
+});
 const atlas = createAtlas(chart, () => pose, suspend, (spawn, name) => {
+  if (trials.run) trials.clear();
   const arrived = relocate(spawn);
   showDreamCaption(arrived === spawn ? name : "落点有障碍，已在附近道路重生", 4);
-});
+}, trials);
 
 const photo = createPhotography(followCam.camera, canvas, {
   enter() {
@@ -201,7 +217,7 @@ const photo = createPhotography(followCam.camera, canvas, {
     if (vehicle) followCam.update(0, vehicle.root.position, vehicle.root.rotationQuaternion!, vehicle.body.linvel(), vehicle);
   },
   settings: settings.toggle,
-  blocked: () => settings.visible || atlas.visible,
+  blocked: () => settings.visible || atlas.visible || trials.visible,
   ground: (x,z) => world.map.ground(x,z,world.map.nearest(x,z,38,"land")),
 });
 
@@ -222,6 +238,7 @@ function setMobileDrivingControlsVisible(v: boolean): void {
 }
 
 function showMenu(): void {
+  if (trials.run) trials.clear();
   mode = "menu";
   appRoot!.dataset.mode = mode;
   vehicle?.dispose();
@@ -233,18 +250,16 @@ function showMenu(): void {
   wreck.hidden = true;
   setMobileDrivingControlsVisible(false);
   world.reset(world.spawn.position);
-  memoryAtmosphere.reset();
   memoryMood = 2;
   nextSky = 0;
-  appRoot!.style.removeProperty("--memory-haze-opacity");
   sound.stop();
   menu.show(selectedCar);
   syncRadioUi();
 }
 
-function startDrive(car: CarSpec): void {
+function startDrive(car: CarSpec, raceStart?: Arrival): void {
   selectedCar = car;
-  const start = departure ? world.arrive(departure.arrival) : world.spawn;
+  const start = world.arrive(raceStart ?? departure.arrival);
   vehicle = createVehicle(ctx, phys, start, selectedCar);
   phys.world.updateSceneQueries();
   monitor.reset();
@@ -252,13 +267,11 @@ function startDrive(car: CarSpec): void {
   appRoot!.dataset.mode = mode;
   driveElapsed = journeyDistance = hudDue = nextChapter = nextSky = 0;
   memoryMood = 1;
-  haze = -1;
-  lastSiteCaption = undefined;
   pose = { x: start.position.x, y: start.position.y, z: start.position.z, yaw: start.yaw };
   followCam.reset();
   ctx.scene.activeCamera = followCam.camera;
   setMobileDrivingControlsVisible(true);
-  showDreamCaption("重庆 · 奉节县　/　" + (departure?.name ?? "夔门长江大桥"), 6);
+  if (!raceStart) showDreamCaption("重庆 · 奉节县　/　" + departure.name, 6);
 }
 
 function relocate(point: Arrival) {
@@ -287,6 +300,7 @@ function recover() {
 }
 
 const onGlobalKeyDown = (e: KeyboardEvent): void => {
+  if (trials.visible || e.defaultPrevented) return;
   if (e.code === "F3" && !e.altKey && !e.metaKey && !e.ctrlKey) {
     e.preventDefault();
     if (!e.repeat) { monitor.toggle(); settings.sync(); }
@@ -306,15 +320,18 @@ const onGlobalKeyDown = (e: KeyboardEvent): void => {
     dreamRadio.start();
     syncRadioUi();
   }
-  if (e.code === "KeyP" && mode === "drive" && !atlas.visible) {
+  if ((e.code === "KeyJ" || (trials.run && e.code === "Escape")) && !atlas.visible) {
+    e.preventDefault();
+    trials.open();
+  } else if (e.code === "KeyP" && mode === "drive" && !atlas.visible) {
     photo.toggle();
   } else if (e.code === "KeyC" && mode === "drive" && !atlas.visible) {
     settings.cycle();
-  } else if (e.code === "KeyG" && mode === "drive") {
+  } else if (e.code === "KeyM" && mode === "drive") {
     atlas.toggle();
   } else if (e.code === "KeyT" && mode === "drive" && !atlas.visible) {
     showMenu();
-  } else if (e.code === "KeyM") {
+  } else if (e.code === "KeyG") {
     dreamRadio.toggle();
     radioAutoStart = dreamRadio.isPlaying;
     syncRadioUi();
@@ -343,6 +360,9 @@ window.addEventListener("pointerdown", onFirstPointerDown);
 
 showMenu();
 loading.hidden = true;
+const trialId = new URLSearchParams(location.search).get("trial");
+const firstCourse = trials.courses.find(c => c.info.id === trialId);
+if (firstCourse) trials.open(firstCourse);
 
 const tmpQ = new Quaternion();
 let last = performance.now();
@@ -352,12 +372,23 @@ const onVisibilityChange = () => {
   if (document.hidden) input.clear();
 };
 document.addEventListener("visibilitychange", onVisibilityChange);
-let hudDue = 0, haze = -1, sceneryTime = 0;
+let hudDue = 0, sceneryTime = 0;
 
 function drive(car: Vehicle, dt: number) {
-  if (input.consumeReset()) recover();
+  const run = trials.run;
+  if (input.consumeReset()) {
+    if (run) return trials.retry();
+    recover();
+  }
   const beforePhysics = performance.now();
-  phys.step(dt, fixed => car.update(fixed, input.state));
+  if (run && run.countdown > 0) {
+    run.countdown = Math.max(0,run.countdown - dt);
+  } else {
+    phys.step(dt, fixed => car.update(fixed, input.state),
+      run && !car.wrecked ? fixed => {
+        if (!car.wrecked) run.advance(car.body.translation(),fixed);
+      } : undefined);
+  }
   monitor.physics = performance.now() - beforePhysics;
   car.syncRender();
   const impact = car.takeImpact();
@@ -376,11 +407,13 @@ function drive(car: Vehicle, dt: number) {
   // Water is below every street, including the approaches to the bridges.
   // The relief has a generous off-road margin beyond the outermost roads.
   if (y < .3 || !inCounty(pose)) {
+    if (run) return trials.retry();
     recover();
     showDreamCaption("已回到附近道路", 3);
     return;
   }
-  if (car.wrecked && wreck.hidden) {
+  if (run) trials.frame();
+  if (car.wrecked && wreck.hidden && !run?.complete) {
     wreck.hidden = false;
     setMobileDrivingControlsVisible(false);
     dreamCaption?.classList.remove("visible");
@@ -389,44 +422,32 @@ function drive(car: Vehicle, dt: number) {
   const beforeStream = performance.now();
   const velocity = car.body.linvel();
   weather.velocity.set(velocity.x, velocity.y, velocity.z);
-  const site = world.follow(pose, driveElapsed, velocity);
+  world.follow(pose, driveElapsed, velocity);
   monitor.streaming = performance.now() - beforeStream;
-  const intensity = site ? Math.max(0, 1 - Math.hypot(site.dx, site.dz) / 57) * .55 : 0;
   if (driveElapsed >= nextChapter) {
     const atmosphere = memoryAtmosphere.update(driveElapsed);
     memoryMood = atmosphere.mood;
     chapter = atmosphere.chapterName;
     nextChapter = driveElapsed + 1/16;
-    if (!car.wrecked && driveElapsed > 30 && driveElapsed > captionUntil + 12) {
-      if (atmosphere.caption) showDreamCaption(atmosphere.caption);
-      else if (site?.caption && site.caption !== lastSiteCaption && Math.hypot(site.dx, site.dz) <= 23) {
-        showDreamCaption(site.caption);
-        lastSiteCaption = site.caption;
-      }
-    }
   }
   if (driveElapsed > captionUntil) dreamCaption?.classList.remove("visible");
-  const opacity = Math.round(intensity * 280);
-  if (opacity !== haze) {
-    appRoot!.style.setProperty("--memory-haze-opacity", (opacity / 1000).toString());
-    haze = opacity;
-  }
 
   const kmh = car.speedKmh(), speed = kmh / 3.6;
   followCam.update(dt, car.root.position, tmpQ, velocity, car, impact);
   ctx.landscape.aim(x, z, yaw);
-  minimap.draw(pose, speed, dt);
   tireEffects.update(car, yaw, speed, dt, selectedCar, impact);
   const dusk = 1 - ctx.daylight.climate.x;
-  sound.update(car, selectedCar, speed, yaw, dusk, intensity, site);
+  sound.update(car, selectedCar, speed, dusk);
   const status = dreamRadio.isPlaying ? chapter : "DREAM RADIO";
   if (musicStatus && musicStatus.textContent !== status) musicStatus.textContent = status;
   hudDue -= dt;
   if (hudDue <= .001 || car.wrecked) {
+    if (run) trials.hud(pose,speed);
     updateHud(kmh, car.gear, car.rpm / selectedCar.redline,
-      journeyDistance, !car.wrecked && !isTouchDevice && driveElapsed < 9, car.damage);
+      journeyDistance, !run && !requestedStart && !car.wrecked && !isTouchDevice && driveElapsed < 9, car.damage);
     hudDue = 1/25 + Math.min(0, hudDue);
   }
+  minimap.draw(pose, speed, dt);
 }
 
 ctx.engine.runRenderLoop(() => {
@@ -434,8 +455,12 @@ ctx.engine.runRenderLoop(() => {
   const elapsed = (now - last) / 1000;
   last = now;
   input.update();
-  if (atlas.visible || document.hidden) {
+  if (atlas.visible || trials.visible || document.hidden) {
     input.consumeReset();
+    if (!document.hidden) {
+      const target = atlas.visible ? atlas.destination : trials.destination;
+      if (target) world.prepare(target);
+    }
     return;
   }
   monitor.begin(now, elapsed);
@@ -455,6 +480,7 @@ ctx.engine.runRenderLoop(() => {
       } else followCam.update(0, vehicle.root.position, vehicle.root.rotationQuaternion!, velocity, vehicle);
       world.follow(pose, driveElapsed, velocity);
     } else if (settings.visible || world.stream.pending) world.follow(world.spawn.position, 0);
+    else world.prepare(departure.arrival.position);
     monitor.streaming = performance.now()-start;
   }
 
@@ -488,6 +514,7 @@ import.meta.hot?.dispose(() => {
   btnTilt?.removeEventListener("click", onMobileTiltClick);
   musicTrack?.removeEventListener("change", onMusicTrackChange);
   musicToggle?.removeEventListener("click", onMusicToggle);
+  trials.dispose();
   atlas.dispose();
   settings.dispose();
   photo.dispose();

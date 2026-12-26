@@ -47,7 +47,7 @@ export class Daylight {
       current.mist + (next.mist-current.mist)*mix + fog,
       rain,
     );
-    const { skyline, forest } = this.quality.detail;
+    const { skyline, forest } = this.quality.range;
     if (this.noise) this.noise.anisotropicFilteringLevel = 1 << this.quality.tier;
     this.horizonLimits.set(skyline-29, forest-31, this.quality.tier);
     if (fog > 0) {

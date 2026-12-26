@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
+import { Ray } from "@babylonjs/core/Culling/ray.core.js";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 
 const data = JSON.parse(await readFile(new URL("../public/fengjie.json", import.meta.url), "utf8"));
@@ -10,7 +11,7 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false, ws: false, watch: null },
 });
 const [
-  { clipBanks },
+  { clipBanks }, { buildCourses }, { TrialRun, crossingFraction, bestSplits, formatTime },
   { FrameHistory }, { StreamQueue }, { DrivingResolution }, { RenderQuality }, { FollowCamera },
   { Scene, Vector3, Quaternion, FreeCamera }, { createPhysicsWorld }, { WHEEL_QUERY, CAMERA_QUERY },
   { Daylight }, { createLandscape }, { grassPatch }, { grassSurface },
@@ -18,7 +19,7 @@ const [
   { Building }, { homeHeight, shopHouse, houseOutline },
   { cullStaticScenery },
 ] = await Promise.all([
-  "game/minimap",
+  "game/minimap", "game/courses", "game/race",
   "game/performance", "world/streamQueue", "render/resolution", "render/quality", "game/camera",
   "babylon", "physics/world", "physics/scenery",
   "render/daylight", "render/landscape", "world/foliage", "world/terrain",
@@ -85,7 +86,18 @@ function verifyGraph() {
   assert.ok(steep > 20000 && peak > .12, "missing mountain climbs");
   assert.ok(map.shore(spawn.position.x, spawn.position.z) < -35);
   assert.ok(map.shore(0, 0) > 0);
-  assert.equal(map.roads.filter(r => r.zone === "bridge" && !r.crossing && !r.viaduct).length, 3);
+  const riverBridges = map.roads.filter(r => r.zone === "bridge" && !r.crossing && !r.viaduct);
+  assert.equal(riverBridges.length, 3);
+  // Decorative piers have no Rapier collider. Probe the rendered structure
+  // along the centre line, from above the car down to the asphalt.
+  for (const road of riverBridges) {
+    const structure = scene.getMeshByName("fengjie." + road.name);
+    for (let s = 0; s < road.length; s += 2) {
+      const { x, y, z } = road.at(s);
+      const ray = new Ray(new Vector3(x, y + 3, z), Vector3.Down(), 3 - .06);
+      assert.ok(!ray.intersectsMesh(structure, true).hit, road.name + " protrusion at " + s + " m");
+    }
+  }
   assert.deepEqual(map.overpasses.map(r => r.name).sort(), ["政通桥", "清水桥"].sort());
   assert.equal(map.deadEnds.size, 8);
   const north = map.bridge.at(150);
@@ -153,6 +165,72 @@ function verifyTerrainSeams() {
     assert.ok(shared > 500);
   }
   console.log("Mountain LOD rings meet at every shared vertex");
+}
+
+// Change both the stream centre and the player's range. The near edge
+// must remain welded, and shared vertices must keep their lighting too.
+function verifyForestRidges() {
+  const mesh = scene.getMeshByName("fengjie.ridges");
+  const trees = scene.getMeshByName("fengjie.treeline");
+  const ground = scene.getMeshByName("fengjie.terrain");
+  assert.ok(mesh.material.hasTexture(ctx.landscape.crowns) && ctx.landscape.ground.hasTexture(ctx.landscape.crowns));
+  assert.ok(trees.material.hasTexture(ctx.landscape.crowns));
+  const quality = daylight.quality, saved = quality.viewDistance;
+  const key = (x,z) => x+32768*z;
+  const reference = new Map(), counts = [];
+  let shared = 0;
+  const start = {x:-6228,z:-385};
+  for (const [distance,delta] of [["near",0],["medium",0],["far",0],["far",48],["far",384]]) {
+    quality.viewDistance = distance;
+    county.reset({x:start.x,z:start.z+delta});
+    const triangles = mesh.getTotalIndices()/3;
+    assert.ok(trees.isVisible && trees.position.equals(mesh.position));
+    assert.ok(triangles+trees.getTotalIndices()/3 <= 52000 && mesh.subMeshes[0].indexCount===triangles*3);
+    assert.equal(trees.subMeshes[0].indexCount,trees.getTotalIndices());
+    if (!delta) counts.push(triangles);
+    assert.ok(mesh.position.equals(ground.position));
+    const p = mesh.getVerticesData("position"), n = mesh.getVerticesData("normal");
+    const slopes = mesh.getVerticesData("color");
+    const heights = new Map();
+    const v = ground.getVerticesData("position"), normal = ground.getVerticesData("normal");
+    const rim = new Map();
+    const radius = v[v.length-3];
+    for (let i=0;i<v.length;i+=3) {
+      if (Math.max(Math.abs(v[i]),Math.abs(v[i+2]))===radius) rim.set(key(v[i],v[i+2]),i);
+    }
+    let joined = 0;
+    for (let i=0;i<p.length;i+=3) {
+      const u = p[i], w = p[i+2];
+      assert.ok(Math.max(Math.abs(u),Math.abs(w))>=radius);
+      const j = rim.get(key(u,w));
+      if (j !== undefined) {
+        assert.equal(p[i+1],v[j+1],"ridge seam height");
+        assert.ok(Math.abs(n[i]-normal[j])<.00001 && Math.abs(n[i+2]-normal[j+2])<.00001,"ridge seam lighting");
+        joined++;
+      }
+      const id = key(mesh.position.x+u,mesh.position.z+w);
+      heights.set(key(u,w),p[i+1]);
+      const s = i/3*4;
+      const prev = reference.get(id);
+      if (prev) {
+        assert.ok(prev[0]===p[i+1] && prev[1]===n[i] && prev[2]===n[i+2], "moving ridge " + id);
+        for (let h=0;h<4;h++) assert.equal(prev[h+3],slopes[s+h],"moving ridge lighting " + id);
+        shared++;
+      } else reference.set(id,[p[i+1],n[i],n[i+2],...slopes.subarray(s,s+4)]);
+    }
+    const line = trees.getVerticesData("position");
+    for (let i=0;i<trees.getTotalIndices()/6;i++) {
+      for (const j of [12*i,12*i+3]) {
+        assert.equal(heights.get(key(line[j],line[j+2])),line[j+1],"detached ridge canopy");
+        assert.ok(line[j+7]>line[j+1] && line[j+7]-line[j+1]<10, "invalid canopy height");
+      }
+    }
+    assert.ok(joined===rim.size && joined>=64, "incomplete mountain seam");
+  }
+  assert.ok(counts[0]<counts[1] && counts[1]<counts[2] && shared>10000);
+  quality.viewDistance = saved;
+  county.reset(start);
+  console.log(shared,"matching mountain samples, triangles per distance:",counts.join("/"));
 }
 
 // Terrain casts must agree with both halves of the visible grid. Testing
@@ -280,6 +358,54 @@ function driveTurn(name, start, route, target = 5.1) {
   vehicle.dispose();
 }
 
+function verifyMeixiTurn() {
+  const bridge = map.roads[175], road = map.roads[176];
+  const join = bridge.at(bridge.length);
+  const at = d => d < 0 ? bridge.at(bridge.length + d) : road.at(d);
+  assert.ok(gap(join, at(0)) < .001 && Math.abs(join.y - at(0).y) < .001);
+  // The heading used to change by 109 degrees at a single vertex.
+  const turn = (a, b) => Math.atan2(Math.sin(b.yaw-a.yaw), Math.cos(b.yaw-a.yaw));
+  assert.ok(turn(join, at(34)) < -Math.PI/2, "missing bend onto Wuda Road");
+  for (let d = 0; d <= 34; d++) {
+    const angle = turn(at(d-1), at(d));
+    assert.ok(angle > -.26 && angle < .04, "abrupt or reversed Meixi turn at " + d);
+  }
+
+  // Count asphalt intersections, including any duplicate junction disc.
+  // Keep the probes off shared triangle edges and check tyre height too.
+  const faces = [];
+  for (const mesh of scene.meshes) {
+    if (mesh.name !== "fengjie.street" || gap(mesh.position, join) > 300) continue;
+    const xyz = mesh.getVerticesData("position"), indices = mesh.getIndices();
+    const vertex = i => Vector3.FromArray(xyz, 3 * indices[i]).addInPlace(mesh.position);
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = vertex(i);
+      if (gap(a, join) < 48) faces.push([a, vertex(i+1), vertex(i+2)]);
+    }
+  }
+  world.updateSceneQueries();
+  const probe = (d, yaw) => {
+    const p = at(d);
+    for (const w of [-4.61, -1.73, 1.73, 4.61]) {
+      const q = new Vector3(p.x + w*Math.cos(yaw), p.y, p.z - w*Math.sin(yaw));
+      // With Babylon's default tolerance the adjacent triangle can
+      // also be counted when a probe passes close to a shared edge.
+      const ray = new Ray(q.add(Vector3.Up()), Vector3.Down(), 2, 0);
+      const hits = faces.filter(face => ray.intersectsTriangle(...face));
+      assert.equal(hits.length, 1, "Meixi asphalt gap or overlap at " + d + ", " + w);
+      const hit = down(q, WHEEL_QUERY);
+      assert.ok(hit && Math.abs(hit.timeOfImpact-2.94) < .08, "Meixi wheel contact at " + d + ", " + w);
+    }
+  };
+  // Test within 2 cm of each side of the joint on the same tangent.
+  for (const d of [-.02, .02]) probe(d, join.yaw);
+  for (let d = -6.23; d < 30; d += .5) probe(d, at(d).yaw);
+  const path = Array.from({ length: 111 }, (_, i) => at(i-42));
+  driveTurn("Meixi to Wuda", onRoad(bridge, bridge.length-42, join.yaw), path, 6);
+  driveTurn("Wuda to Meixi", onRoad(road, 68, at(68).yaw + Math.PI), path.reverse(), 6);
+  console.log("Meixi bridge seam and both directions through the bend passed");
+}
+
 function verifyWestExit() {
   const [one, two, three] = [map.overpasses.find(r => r.name === "清水桥"), ...map.viaducts];
   assert.deepEqual(map.viaducts.map(r => r.name), ["二号桥", "三号桥"]);
@@ -327,8 +453,58 @@ function verifyWestExit() {
   console.log("West exit clearances and two 1 km drives over all three bridges passed");
 }
 
+function verifyQingshuiMarkings(paint) {
+  // The first right exit serves traffic heading towards the bridge.
+  // The next one serves drivers coming back from the bridge.
+  for (const [before, after, west, east, forwardExit] of [
+    [31,196,201,204,true], [196,197,202,205,false],
+  ]) {
+    const a = map.roads[before], b = map.roads[after];
+    const p = a.points.at(-1);
+    assert.equal(gap(p,b.points[0]),0);
+    const forward = paint.get(a).end, reverse = paint.get(b).start;
+    assert.ok(forward.seam && reverse.seam, "missing continuous Qingshui carriageway");
+    assert.deepEqual(forward.seam,reverse.seam,"unequal Qingshui cross-sections");
+    const crossed = new Set();
+    for (const [arm, road, exit] of [[forward,a,forwardExit],[reverse,b,!forwardExit]]) {
+      assert.equal(arm.inset,0);
+      assert.ok(arm.merge > 0 && arm.merge < road.length/2, "invalid merge length");
+      assert.equal(arm.paint,exit ? 5 : 1, "only the right exit gets a branch arrow");
+      assert.equal(arm.fork,exit);
+      // A narrow ramp starts inside the trunk. The edge can be clear
+      // for several metres before the branch actually crosses it.
+      for (let d = 0; d < Math.min(35,road.length/2); d += .25) {
+        const s = road === a ? road.length-d : d;
+        const q = road.at(s);
+        for (const sign of [-1,1]) {
+          const w = sign * (road.half-.22);
+          const x = q.x+w*Math.cos(q.yaw), z = q.z-w*Math.sin(q.yaw);
+          const other = map.nearest(x,z,12,q.y,{road,s});
+          if (!other || other.distance > other.road.half || Math.abs(other.y-q.y)>1) continue;
+          if (other.road.id !== (sign < 0 ? west : east)) continue;
+          crossed.add(other.road.id);
+          assert.ok(d < arm.merge, "solid edge across ramp " + other.road.id + " at " + d);
+        }
+      }
+    }
+    assert.deepEqual(crossed,new Set([west,east]),"both ramps must cross their respective edges");
+    const {nx,nz} = forward.seam;
+    for (const [id,side] of [[west,-1],[east,1]]) {
+      const ramp = map.roads[id];
+      assert.equal(gap(p,ramp.points[0]),0);
+      const q = ramp.at(12);
+      assert.ok(side*((q.x-p.x)*nx+(q.z-p.z)*nz)>0, "ramp on wrong side " + id);
+      assert.equal(ramp.oneWay,forwardExit ? -side : side, "reversed Qingshui ramp " + id);
+      if (ramp.oneWay < 0) assert.equal(paint.get(ramp).start.paint,25,"yield and merge ahead on " + id);
+    }
+  }
+  assert.equal(map.roads[207].oneWay,-1);
+  assert.equal(map.roads[208].oneWay,1);
+}
+
 function verifyMarkings() {
   const paint = planMarkings(map);
+  verifyQingshuiMarkings(paint);
   const approaches = [...paint.values()].flatMap(({ start, end }) => [start, end]);
   for (const deck of [...map.overpasses, ...map.viaducts]) {
     const { start, end } = paint.get(deck);
@@ -347,7 +523,10 @@ function verifyMarkings() {
       const p = a === start ? road.points[0] : road.points.at(-1);
       const id = p.x + "/" + p.z;
       if (!byNode.has(id)) byNode.set(id,[]);
-      byNode.get(id).push({ road, code });
+      const outgoing = road.oneWay === (a === start ? 1 : -1);
+      byNode.get(id).push({ road, code, outgoing });
+      if (outgoing) assert.equal(code,0,"wrong-way paint on ramp " + road.id);
+      else if (road.oneWay) assert.equal(code >> 3,3,"missing yield on ramp " + road.id);
       if (code & 7) assert.ok(space >= 14.8, "clipped arrow on " + road.name);
       if (code >> 3 === 3) assert.ok(space >= 4.65, "clipped yield marking on " + road.name);
       if (code < 8 || code >= 24) continue;
@@ -370,8 +549,8 @@ function verifyMarkings() {
     }
   }
   for (const arms of byNode.values()) if (arms.length > 2) {
-    for (const { road, code } of arms) {
-      if (road.zone !== "roundabout") assert.ok(code, "unmarked approach on road " + road.id);
+    for (const { road, code, outgoing } of arms) {
+      if (road.zone !== "roundabout" && !outgoing) assert.ok(code, "unmarked approach on road " + road.id);
     }
   }
   assert.ok(paint.get(map.bridge).end.fork);
@@ -433,7 +612,15 @@ function verifyStructures() {
   for (const r of [west, local.road, ...map.roads.filter(r => r.name === "清水桥匝道")]) {
     for (const sign of [-1,1]) {
       const s = sign > 0 ? 8 : r.length - 8;
-      const start = onRoad(r, s, r.at(s).yaw + (sign < 0 ? Math.PI : 0));
+      const p = r.at(s), heading = p.yaw + (sign < 0 ? Math.PI : 0);
+      const start = onRoad(r, s, heading);
+      if (r.oneWay) {
+        assert.ok(gap(start.position,p)<.001, "off-centre spawn on ramp " + r.id);
+        assert.ok(Math.cos(start.yaw-p.yaw)*r.oneWay>.999, "wrong-way spawn on ramp " + r.id);
+        // Deliberately stress the physical ribbon in both directions after
+        // checking that normal gameplay always spawns in the legal direction.
+        start.yaw = heading;
+      }
       driveTurn(r.name + " " + r.id + "/" + sign, start,
         Array.from({ length: Math.floor(r.length) - 8 }, (_, k) => r.at(s + sign*k)));
     }
@@ -467,7 +654,25 @@ function verifyStructures() {
       driveTurn(island.name + " exit " + (i+1), start, [...path].reverse().concat(arc,exit));
     }
   }
-  assert.equal(roadStarts(map).length, 9);
+  assert.equal(roadStarts(map).length, 15);
+  for (const [name, id, s] of [["盘山公路",120,3988.55],["清水桥西口",31,249.48]]) {
+    const {position, yaw} = namedStart(map,name).arrival;
+    const spot = map.nearest(position.x,position.z);
+    assert.equal(spot.road.id,id);
+    assert.ok(Math.abs(spot.s-s)<1 && Math.cos(yaw-spot.yaw)>.99, name + " approach");
+  }
+  for (const [name, approach] of [["梅溪河大桥", "武大线"], ["九流子大桥", "甘钦线"]]) {
+    const {position, yaw} = namedStart(map, name).arrival;
+    const {road, s, yaw: heading} = map.nearest(position.x, position.z);
+    assert.equal(road.name, approach);
+    const remaining = Math.cos(heading-yaw) > 0 ? road.length-s : s;
+    assert.ok(Math.abs(remaining-49) < .1, "must face " + name);
+  }
+  const scenery = namedStart(map, "奉利路 · 南岸江景").arrival;
+  const bank = map.nearest(scenery.position.x, scenery.position.z, 12);
+  assert.equal(bank.road.name, "奉利路");
+  assert.ok(Math.cos(bank.yaw - scenery.yaw) < -.99, "must face Kuimen Bridge");
+  assert.deepEqual(namedStart(map, "夔门长江大桥").arrival, spawn);
   for (const { arrival } of roadStarts(map)) {
     assert.equal(county.arrive(arrival), arrival);
     assert.ok(!down(arrival.position, CAMERA_QUERY, 1), "blocked landmark start");
@@ -665,7 +870,10 @@ function settleAt(p) {
 }
 
 async function verifyStreaming() {
-  const places = [{ x: 620, z: -390 }, { x: -1497, z: -2479 }, { x: 4350, z: 2855 }, spawn.position];
+  const village = map.roads[190].at(715);
+  const verge = map.roads[182].at(350);
+  const places = [{ x: 620, z: -390 }, { x: -1497, z: -2479 }, { x: 4350, z: 2855 },
+    verge, village, spawn.position];
   const marks = new Map(), sizes = new Map();
   for (let round = 0; round < 3; ++round) {
     for (const p of round === 1 ? [...places].reverse() : places) {
@@ -673,6 +881,23 @@ async function verifyStreaming() {
       settleAt(p);
       const visible = scene.meshes.filter(m => m.isEnabled() && m.isVisible &&
         /^(county\.|roadside\.|guard\.panel|fengjie\.(apartments|grove))/.test(m.name));
+      assert.ok(!visible.some(m => /^roadside\.(relic|clock|platform)|^county\.(cinema|hall|lost-floor|hotel|mill)/.test(m.name)),
+        "legacy roadside set in Fengjie");
+      if (p === verge) {
+        for (const plant of ["meadow-grass", "sapling", "tree"]) {
+          assert.ok(visible.some(m => m.name.startsWith("roadside." + plant + ".proto.")),
+            "missing " + plant + " on the open verge at Fengli Road");
+        }
+      }
+      if (p === village) {
+        const homes = visible.filter(m => /^roadside\.(kouqian|hefeng)\./.test(m.name));
+        assert.ok(homes.length, "no village houses");
+        for (const m of homes) {
+          const { x, y, z } = m.position;
+          const probe = new rapier.Ray({ x, y: y + 12, z }, { x: 0, y: -1, z: 0 });
+          assert.ok(world.castRay(probe, 10, true, undefined, CAMERA_QUERY), m.name + " missing roof collider");
+        }
+      }
       if (p === places[0]) {
         assert.ok(visible.some(m => m.name.startsWith("county.shop.avenue")), "no Kuizhou Road storefronts");
         assert.ok(!visible.some(m => /^county\.(shed|ruin)/.test(m.name)));
@@ -729,7 +954,7 @@ async function verifyAllRoads() {
 }
 
 function verifyPlaces() {
-  assert.equal(map.places.length, 12);
+  assert.equal(map.places.length, 13);
   for (const place of map.places) {
     const start = atPlace(map, place);
     county.reset(start.position);
@@ -743,6 +968,24 @@ function verifyPlaces() {
         const hit = world.castRay(new rapier.Ray(point, { x: 0, y: 1, z: 0 }), 7, true, undefined, CAMERA_QUERY);
         const expected = 2.48 + Math.sqrt(2.4**2 - across**2);
         assert.ok(hit && Math.abs(hit.timeOfImpact + 1 - expected) < .035, "gate soffit " + across);
+      }
+    }
+    if (place.kind === "school" || place.kind === "station") {
+      const site = map.sites.find(s => s.kind === place.kind);
+      const mesh = scene.getMeshByName("fengjie." + place.kind);
+      const outer = scene.getMeshByName(mesh.name + ".far");
+      assert.ok(outer && outer.getTotalIndices() < mesh.getTotalIndices(), "missing entrance LOD");
+      const high = mesh.getBoundingInfo().boundingBox.maximum.y;
+      assert.equal(outer.getBoundingInfo().boundingBox.maximum.y, high);
+      // Check the centre of the main slab and the raised stair tower
+      // independently. Both buildings have a low, drive-up canopy.
+      const spans = place.kind === "school" ? [[0,5,18.61],[-10.87,0,high]] : [[0,5,high]];
+      const c = Math.cos(site.yaw), s = Math.sin(site.yaw);
+      for (const [u,v,top] of spans) {
+        const ray = new rapier.Ray({ x: site.x+v*s+u*c, y: map.elevation(site.x,site.z)+top+1,
+          z: site.z+v*c-u*s }, { x: 0, y: -1, z: 0 });
+        const hit = world.castRay(ray, 2, true, undefined, CAMERA_QUERY);
+        assert.ok(hit && Math.abs(hit.timeOfImpact-1) < .002, "wrong roof height at " + place.name);
       }
     }
     if (place.kind === "gate" || place.kind === "square") {
@@ -778,7 +1021,12 @@ function verifyPlaces() {
 }
 
 try {
-  if (process.argv.includes("--bench")) {
+  if (process.argv.includes("--trials")) {
+    const { verifyTimeTrials } = await import("./timeTrialDrive.mjs");
+    for (const car of process.argv.includes("--all-cars") ? CARS : [CARS[0]]) {
+      await verifyTimeTrials({ county, createVehicle, ctx, phys, car, onRoad, buildCourses, TrialRun });
+    }
+  } else if (process.argv.includes("--bench")) {
     const { benchmark } = await import("./fengjieDrive.mjs");
     await benchmark({ county, createVehicle, ctx, phys, car: CARS[0], onRoad,
       approach: process.argv.includes("--approach") });
@@ -790,12 +1038,18 @@ try {
     verifyCamera({ FollowCamera, scene, phys, Vector3, Quaternion });
     verifyPackedGeometry(scene);
     verifyVisibility({ scene, county, FreeCamera, Vector3, cullStaticScenery });
+    const { verifyTiming } = await import("./timing.mjs");
+    verifyTiming({ map, buildCourses, TrialRun, crossingFraction, bestSplits, formatTime });
     verifyGraph();
     verifySurfaces();
+    const { verifyJunctions } = await import("./junctions.mjs");
+    verifyJunctions({ map, scene });
     verifyMarkings();
+    verifyMeixiTurn();
     verifyWestExit();
     verifyStructures();
     verifyTerrainSeams();
+    verifyForestRidges();
     verifyTerrainContact();
     verifyHillStart();
     verifyDrive();

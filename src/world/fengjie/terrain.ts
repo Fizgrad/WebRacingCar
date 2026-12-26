@@ -8,8 +8,13 @@ import { SceneryMesh } from "../sceneryMesh";
 import { planted } from "./west";
 import { ease, type Fengjie } from "./land";
 import { canopyShade } from "./canopy";
+import type { Projection } from "./network";
 
-const STEP = 3, SNAP = 48, NEAR = 144;
+const STEP = 3, NEAR = 144;
+export const SNAP = 48, RIDGE_JOIN = 576;
+// Roads begin to sink into the fog at 441 m. Keep the 12 m grid until
+// then instead of excavating big notches in the 24 m mountainside.
+const ROAD_RING = 504;
 // Keep the cell count a power of two. The height field addresses grid
 // edges in normalized coordinates. At 1/48 a vertical wheel ray could
 // fall through a shared vertex because of floating-point rounding.
@@ -23,18 +28,34 @@ interface Level {
   keys: Int32Array;
   height: Float32Array;
   paving: Float32Array;
+  cuts: Float32Array;
+}
+
+// A terrain triangle can reach across one shoulder and into a lower
+// approach, especially between the Qingshui ramps. Keep the ordinary
+// 3 m road bed intact. Taper the cut over the diagonal of a grid cell.
+function clearance(y: number, step: number, street: Projection, other?: Projection) {
+  const edge = street.distance - street.road.half;
+  const weight = 1 - ease(step, step * 1.5, edge);
+  const limit = Math.min(3, step * Math.max(.15, step / 48));
+  const primary = Math.min(limit, Math.max(0, y - street.y)) * weight;
+  // Preserve the core of the upper road and the terrain anchoring a deck.
+  const secondary = other && other.y < y ? Math.min(limit, y - other.y) *
+    (1 - ease(step, step * 1.5, other.distance - other.road.half)) * ease(-step, -step/2, edge) : 0;
+  // Extra clearance for interpolation over bends on the coarser rings.
+  return Math.max(primary, secondary) + (step === STEP ? 0 : step / 75 * weight);
 }
 
 /** One mesh with concentric grids. Collapse alternate outer vertices onto
  * the next coarser edge so no slit opens between resolutions on a slope. */
-function terrainGrid() {
+function terrainGrid(campus?: Vec2) {
   const vertices: number[] = [], indices: number[] = [];
   const neighbours: number[] = [], spans: number[] = [];
   const levels: Level[] = [];
   let inner = 0;
   // Every spacing divides SNAP, so even the far crest stays fixed in
   // world space as the car moves. The old 96 m grid shifted half a cell.
-  for (const [step, radius] of [[STEP, NEAR], [6, 240], [12, 384], [24, 768]]) {
+  for (const [step, radius] of [[STEP, NEAR], [6, 240], [12, ROAD_RING], [SNAP/2, RIDGE_JOIN]]) {
     const first = vertices.length / 3;
     const span = 2 * radius / step + 1;
     const index: number[] = [];
@@ -70,7 +91,9 @@ function terrainGrid() {
       neighbours.push(at(-1, 0), at(1, 0), at(0, -1), at(0, 1), at(-x, z), at(x, -z));
       // Include the camera boom and half a snap in the margin on both
       // sides. The coarser ring cannot start morphing a shared edge.
-      spans.push(Math.max(inner + 36, radius - 76), radius - 36);
+      const start = radius === ROAD_RING ? radius - 60 : Math.max(inner + 36, radius - 76);
+      // The outer ring has only three rows and an already welded rim.
+      spans.push(start, Math.max(start + 24, radius - 36));
     }
     // A rolling grid retains the overlap after the centre moves. Its stride
     // covers the whole ring, so live samples never evict one another.
@@ -81,12 +104,14 @@ function terrainGrid() {
       keys: new Int32Array(stride * stride).fill(-2147483648),
       height: new Float32Array(stride * stride),
       paving: new Float32Array(stride * stride),
+      cuts: new Float32Array(stride * stride * 2),
     });
     inner = radius;
   }
 
   const positions = Float32Array.from(vertices);
   const uvs = new Float32Array(positions.length / 3 * 2);
+  const cuts = new Float32Array(uvs.length);
   const normals = new Float32Array(positions.length);
   const ranges = Float32Array.from(spans);
   const adjacent = Uint32Array.from(neighbours);
@@ -99,10 +124,25 @@ function terrainGrid() {
       const street = map.nearest(x, z, 38, "land");
       keys[slot] = key;
       height[slot] = map.ground(x, z, street);
+      // Only parent vertices contribute to the next LOD. The outer
+      // boundary meets the unmodified mountain mesh beyond the roads.
+      const parent = unit * 2 < SNAP / 2 && x % (unit * 2) === 0 && z % (unit * 2) === 0;
+      const span = parent ? 2 * unit : unit;
+      const k = 2 * slot;
+      if (unit < SNAP / 2 && street && street.distance < 1.5 * span + 9) {
+        const other = street.distance > street.road.half - span ?
+          map.nearest(x, z, 1.5 * span + 9, "land", street) : undefined;
+        level.cuts[k] = clearance(height[slot], unit, street, other);
+        level.cuts[k+1] = parent ? clearance(height[slot], unit * 2, street, other) : 0;
+      } else {
+        level.cuts[k] = level.cuts[k+1] = 0;
+      }
       const apron = street && street.road.zone !== "hill" && street.road.zone !== "bridge"
         ? (planted(x, z, 8) ? 1 - ease(.4, 4.9, street.distance - street.road.half)
           : 1 - ease(8, 27, street.distance - street.road.half)) : 0;
-      paving[slot] = Math.max(apron, map.plaza(x, z), map.courtyard(x, z));
+      // The school faces a rural road, beyond the regular town paving.
+      const yard = campus ? 1 - ease(15**2,19**2,(x-campus.x)**2 + (z-campus.z)**2) : 0;
+      paving[slot] = Math.max(apron, yard, map.plaza(x, z), map.courtyard(x, z));
     }
     return slot;
   }
@@ -116,13 +156,19 @@ function terrainGrid() {
     if (Math.min(tx, tz) > 1.45) return;
     const x = cx + (tx <= tz + .2 ? Math.sign(v.x)*SNAP : 0);
     const z = cz + (tz <= tx + .2 ? Math.sign(v.z)*SNAP : 0);
+    warm(x, z, map, .78);
+  }
+
+  // Also run in short slices while the player considers a destination.
+  // Only the sample cache changes until the relocation is confirmed.
+  function warm(x: number, z: number, map: Fengjie, budget: number) {
     if (x !== nextX || z !== nextZ) {
       nextX = x;
       nextZ = z;
       ring = cursor = 0;
     }
     if (ring >= levels.length) return;
-    const until = performance.now() + .78;
+    const until = performance.now() + budget;
     while (ring < levels.length) {
       const level = levels[ring];
       for (; cursor < level.end; cursor++) {
@@ -140,6 +186,8 @@ function terrainGrid() {
         const slot = sample(x, z, level, map);
         positions[i * 3 + 1] = level.height[slot];
         uvs[i * 2] = level.paving[slot];
+        cuts[i * 2] = level.cuts[slot * 2];
+        cuts[i * 2 + 1] = level.cuts[slot * 2 + 1];
       }
     }
     // Central differences give the same normal on both triangles at a
@@ -150,17 +198,28 @@ function terrainGrid() {
       normals[i] = (positions[a + 1] - positions[b + 1]) / Math.max(1, positions[b] - positions[a]);
       normals[i + 1] = 1;
       normals[i + 2] = (positions[c + 1] - positions[d + 1]) / Math.max(1, positions[d + 2] - positions[c + 2]);
+      // Identical lighting on both copies of the seam, including the
+      // edge vertices which collapse onto the same 48 m coordinates.
+      if (Math.max(Math.abs(positions[i]),Math.abs(positions[i+2])) === RIDGE_JOIN) {
+        const x = cx+positions[i], z = cz+positions[i+2];
+        normals[i] = (map.elevation(x-SNAP,z)-map.elevation(x+SNAP,z))/(2*SNAP);
+        normals[i+2] = (map.elevation(x,z-SNAP)-map.elevation(x,z+SNAP))/(2*SNAP);
+      }
       const l = adjacent[k + 4] * 3, r = adjacent[k + 5] * 3;
       uvs[k / 3 + 1] = (positions[l + 1] + positions[r + 1]) * .5 - positions[i + 1];
+      // Interpolate the same two parent samples as the height morph.
+      // Parent vertices point to themselves, so their values stay intact.
+      cuts[k / 3 + 1] = (cuts[adjacent[k+4]*2+1] + cuts[adjacent[k+5]*2+1]) * .5;
     }
   }
-  return { positions, indices, uvs, normals, ranges, update, prefetch };
+  return { positions, indices, uvs, cuts, normals, ranges, update, prefetch, warm };
 }
 
 export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie) {
   const { scene, landscape, daylight } = ctx;
   const { world, rapier } = phys;
-  const { positions, indices, uvs, normals, ranges, update, prefetch } = terrainGrid();
+  const campus = map.sites.find(site => site.kind === "school");
+  const { positions, indices, uvs, cuts, normals, ranges, update, prefetch, warm } = terrainGrid(campus);
   const mesh = new Mesh("fengjie.terrain", scene);
   const shade = canopyShade(mesh, daylight, positions.length / 3, NEAR, STEP);
   mesh.material = landscape.ground;
@@ -196,11 +255,13 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       data.indices = indices;
       data.uvs = uvs;
       data.uvs2 = ranges;
+      data.uvs3 = cuts;
       data.normals = normals;
       data.applyToMesh(mesh, true);
     } else {
       mesh.updateVerticesData("position", positions);
       mesh.updateVerticesData("uv", uvs);
+      mesh.updateVerticesData("uv3", cuts);
       mesh.updateVerticesData("normal", normals);
       world.removeCollider(collider, false);
     }
@@ -220,6 +281,10 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   }
   return {
     follow, shade,
+    prepare(p: Vec2) {
+      const x = Math.round(p.x/SNAP)*SNAP, z = Math.round(p.z/SNAP)*SNAP;
+      if (x !== mesh.position.x || z !== mesh.position.z) warm(x,z,map,1.6);
+    },
     dispose() {
       world.removeRigidBody(body);
       mesh.dispose();

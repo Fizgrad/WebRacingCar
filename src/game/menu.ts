@@ -3,39 +3,52 @@ import { createCarPreview } from "./carPreview";
 import type { RenderContext } from "../render/scene";
 import type { Vector3 } from "../babylon";
 
-/** Each choice drives straight onto the same bridge shown in the preview. */
+/** A single live car preview serves both the river drive and the grid. */
 export function createMenu(
   ctx: RenderContext,
   menu: HTMLElement,
   spawn: { position: Vector3; yaw: number },
   start: (car: CarSpec) => void,
 ) {
-  const choices = menu.querySelector<HTMLElement>(".choices")!;
-  const modelName = menu.querySelector<HTMLElement>(".modelName")!;
-  const modelSpec = menu.querySelector<HTMLElement>(".modelSpec")!;
-  const modelIndex = menu.querySelector<HTMLElement>(".modelIndex")!;
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  const modes = Array.from(menu.querySelectorAll<HTMLButtonElement>(".choices button"));
+  const picker = menu.querySelector<HTMLSelectElement>("#menuCar")!;
+  const name = menu.querySelector<HTMLElement>(".modelName")!;
+  const description = menu.querySelector<HTMLElement>(".modelSpec")!;
+  const index = menu.querySelector<HTMLElement>(".modelIndex")!;
+  const choice = menu.querySelector<HTMLElement>("#carChoice")!;
+  const stats = menu.querySelector<HTMLElement>("#carStats")!;
   let preview: ReturnType<typeof createCarPreview> | undefined;
-  let active = 0;
-  const number = (i: number) => String(i + 1).padStart(2, "0");
+  let mode = 0;
+  picker.replaceChildren(...CARS.map(car => new Option(car.label, car.id)));
 
-  function focusItem(i: number, focus: boolean) {
-    active = (i + CARS.length) % CARS.length;
-    buttons.forEach((button, idx) => button.classList.toggle("current", active === idx));
-    const car = CARS[active];
+  function selectCar(i: number) {
+    picker.selectedIndex = (i + CARS.length) % CARS.length;
+    const car = CARS[picker.selectedIndex];
     preview?.select(car);
-    modelName.textContent = car.label;
-    modelSpec.textContent = car.description;
-    modelIndex.textContent = number(active);
-    if (focus) buttons[active].focus({ preventScroll: true });
+    choice.textContent = name.textContent = car.label;
+    description.textContent = car.description;
+    index.textContent = String(picker.selectedIndex + 1).padStart(2, "0");
+    stats.textContent = car.powerPS + " PS　/　" + car.mass + " KG";
+  }
+
+  function highlight(i: number) {
+    mode = (i + modes.length) % modes.length;
+    modes.forEach((button, idx) => button.classList.toggle("current", mode === idx));
   }
 
   function onKey(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
-    if (e.target instanceof Element && e.target.closest("#dreamRadio, dialog, #driveTools, a")) return;
+    if (e.target instanceof Element && e.target.closest("#dreamRadio, dialog, #driveTools, select, a")) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      focusItem(active + (e.key === "ArrowDown" ? 1 : -1), true);
+      highlight(mode + (e.key === "ArrowDown" ? 1 : -1));
+      modes[mode].focus({ preventScroll: true });
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      selectCar(picker.selectedIndex + (e.key === "ArrowRight" ? 1 : -1));
     } else if (e.key === "Enter" && !e.repeat) {
-      buttons[active].click();
+      if (e.target instanceof Element && e.target.closest(".garage")) return;
+      modes[mode].click();
     } else return;
     e.preventDefault();
   }
@@ -47,36 +60,41 @@ export function createMenu(
     preview = undefined;
   }
 
-  const buttons = CARS.map((car, i) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "opt";
-    button.setAttribute("aria-label", "驾驶 " + car.label + " 出发");
-    button.innerHTML = `<span class="optIcon" aria-hidden="true">${number(i)}</span>
-      <span class="optLabel">${car.label}<small>${car.powerPS} PS&nbsp;&nbsp;/&nbsp;&nbsp;${car.mass} KG</small></span>
-      <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>`;
-    button.onpointerenter = e => { if (e.pointerType === "mouse") focusItem(i, false); };
-    button.onfocus = () => focusItem(i, false);
-    button.onclick = () => {
-      button.blur();
-      close();
-      start(car);
-    };
-    choices.appendChild(button);
-    return button;
+  modes.forEach((button, i) => {
+    button.addEventListener("pointerenter", e => {
+      if (e.pointerType === "mouse") highlight(i);
+    }, options);
+    button.addEventListener("focus", () => highlight(i), options);
   });
+  menu.querySelector("#roam")!.addEventListener("click", () => {
+    close();
+    start(CARS[picker.selectedIndex]);
+  }, options);
+  picker.addEventListener("change", () => {
+    selectCar(picker.selectedIndex);
+    modes[mode].focus({ preventScroll: true });
+  }, options);
+  for (const [id, step] of [["#previousCar", -1], ["#nextCar", 1]] as const) {
+    menu.querySelector<HTMLButtonElement>(id)!.addEventListener("click", e => {
+      selectCar(picker.selectedIndex + step);
+      if (e.detail) modes[mode].focus({ preventScroll: true });
+    }, options);
+  }
 
   return {
+    close,
+    get car() { return CARS[picker.selectedIndex]; },
     show(car: CarSpec) {
       preview ??= createCarPreview(ctx, spawn);
-      focusItem(CARS.indexOf(car), false);
+      selectCar(CARS.indexOf(car));
+      highlight(0);
       menu.classList.add("visible");
       window.addEventListener("keydown", onKey);
     },
     resize: () => preview?.resize(),
     dispose() {
       close();
-      choices.replaceChildren();
+      events.abort();
     },
   };
 }

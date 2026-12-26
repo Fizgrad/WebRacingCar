@@ -25,7 +25,7 @@ export const stores = [
   "奉节脐橙",
   "明良快印",
   "幸福小卖部",
-  "家电维修部",
+  "诗城冷饮",
   "脐橙鲜榨",
   "白帝茶庄",
   "自行车修理",
@@ -34,7 +34,7 @@ export const stores = [
   "滨江商场",
   "夔门鲜花",
   "诗城饭店",
-  "三峡茶庄",
+  "夔州小面",
   "便民诊所",
 ] as const;
 export const streetNames = [
@@ -54,8 +54,8 @@ const lettering = [
   "奉节县",
   "拆",
   "夔门广场",
-  "下站：本站",
-  "前方施工",
+  "奉节公交",
+  "奉节旅游集散中心",
   "今日放映",
   "内有空房",
   "门面转让",
@@ -74,8 +74,16 @@ export const COL = 512,
 export const W = COL * 4,
   H = ROW * 16;
 // The vertical shop signs only sample the middle 108 px of their cells.
-// Reuse a blank end of the first one for the right-to-left gate inscription.
-const tablet = { u: COL - 100, v: 14 * ROW + 32 };
+// Reuse the ends of row 14 for four local inscriptions, without a new atlas.
+const tablets = {
+  gate: [0, "門威來", "#c8c4af", "#282a28"],
+  museum: [1, "夔州博物馆", "#f0e5cb", "#885118"],
+  hospital: [2, "奉节县人民医院", "#e6efe6", "#007765"],
+  tower: [3, "耀奎塔", "#ecdfbc", "#813718"],
+} as const;
+type Tablet = keyof typeof tablets;
+const tabletU = (column: number) => (column + 1) * COL - 100;
+const tabletV = 14 * ROW + ROW / 2;
 const paint = [
   ["#9e3222", "#fff2b4"],
   ["#e1d3ad", "#ad271c"],
@@ -98,7 +106,13 @@ export function signAtlas(scene: Scene) {
       lettering.forEach((title, i) => {
         const x = (i % 4) * COL,
           y = Math.floor(i / 4) * ROW;
-        const [bg, fg] = i >= 40 && i < 48 ? ["#235f77", "#f9f7e6"] : paint[i % 8];
+        const shop = i < stores.length;
+        const frame = shop ? [2,1,3,0,4,2,0,1,4,0,1,2,3,4,0,2][i%16] : 0;
+        const [bg, fg] = i === 33 || i === 52 ? ["#192643", "#f0f3fa"]
+          : i === 36 ? ["#782f28", "#ffe29c"] : !shop ? (i >= 40 && i < 48 ? ["#235f77", "#f9f7e6"] : paint[i%8])
+          : frame === 2 ? ["#45332c", "#fde5ad"]
+          : frame === 4 ? ["#faf1db", i%2 ? "#284a67" : "#bd362a"]
+          : paint[(i+Math.floor(i/8)*3)%8];
         c.fillStyle = bg;
         c.fillRect(x, y, COL, ROW);
         c.fillStyle = fg;
@@ -119,25 +133,42 @@ export function signAtlas(scene: Scene) {
           return;
         }
         c.lineWidth = 1.6;
-        if (i < 56) c.strokeRect(x + 5, y + 3, COL - 10, ROW - 6);
+        if (frame === 1 || frame === 4) {
+          c.fillRect(x,y+ROW-5,COL,4);
+          c.fillRect(x+7,y+8,6,ROW-22);
+          c.fillRect(x+COL-13,y+8,6,ROW-22);
+        } else if (frame === 2 || (!shop && i < 56)) {
+          c.strokeRect(x + 5, y + 3, COL - 10, ROW - 6);
+        } else if (frame === 3) {
+          // Citrus, produce and food shops use the county's orange motif.
+          c.fillStyle = "#f4a233";
+          c.beginPath();
+          c.arc(x+42,y+35,18,0,2*Math.PI);
+          c.fill();
+          c.fillStyle = "#529052";
+          c.beginPath();
+          c.ellipse(x+50,y+11,12,5,-.42,0,2*Math.PI);
+          c.fill();
+          c.fillStyle = fg;
+        }
         c.textAlign = "center";
         c.textBaseline = "middle";
 
         const vertical = i >= 56;
-        const advance = vertical ? 54 : 416 / title.length;
+        const advance = vertical ? 54 : (shop ? [402,443,376,389,431][frame] : 416) / title.length;
         c.font =
-          "900 48px " +
-          (i % 3 === 0 ? '"Songti SC", "Noto Serif CJK SC", serif' : '"Microsoft YaHei","Noto Sans CJK SC", sans-serif');
+          (frame === 2 ? 'bold 48px "Kaiti SC", "KaiTi", ' : "900 48px ") +
+          (frame === 2 || i % 3 === 0 ? '"Songti SC", "Noto Serif CJK SC", serif' : '"Microsoft YaHei","Noto Sans CJK SC", sans-serif');
         Array.from(title).forEach((s, j) => {
           c.save();
-          c.translate(x + 256 + (j - (title.length - 1) / 2) * advance, y + 32);
+          c.translate(x + (frame === 3 ? 274 : 256) + (j - (title.length - 1) / 2) * advance, y + 32);
           if (vertical) c.rotate(-Math.PI / 2);
           else if (i >= 40 && i < 48) c.scale(Math.min(2.65, advance / 51), 1);
           else c.scale(Math.min(1.48, advance / 59), 1);
           c.fillText(s, 0, 1);
           c.restore();
         });
-        if (i < 40) {
+        if (i >= 32 && i < 40 && i !== 33 && i !== 36) {
           c.font = "bold 16px sans-serif";
           c.fillText("★", x + 29, y + 32);
           c.fillText("★", x + 483, y + 32);
@@ -147,12 +178,20 @@ export function signAtlas(scene: Scene) {
           c.fillRect(x + 2 + rand() * 502, y + 2 + rand() * 55, rand() * 5, 0.6 + rand() * 2.5);
         }
       });
-      c.fillStyle = "#c8c4af";
-      c.fillRect(tablet.u - 94, tablet.v - 32, 188, 64);
-      c.fillStyle = "#282a28";
-      c.font = 'bold 47px "Kaiti SC", "KaiTi", "Noto Serif CJK SC", serif';
-      for (const [i, glyph] of Array.from("門威來").entries()) {
-        c.fillText(glyph, tablet.u + 56 * (i - 1), tablet.v + 1);
+      for (const [column, name, paper, ink] of Object.values(tablets)) {
+        const u = tabletU(column), advance = 168 / name.length;
+        c.fillStyle = paper;
+        c.fillRect(u - 94, tabletV - 32, 188, 64);
+        c.fillStyle = ink;
+        c.font = name === tablets.hospital[1] ? '900 41px "Noto Sans CJK SC", sans-serif' :
+          'bold 47px "Kaiti SC", "KaiTi", "Noto Serif CJK SC", serif';
+        for (const [i, glyph] of Array.from(name).entries()) {
+          c.save();
+          c.translate(u + advance * (i - (name.length - 1) / 2), tabletV + 1);
+          if (name === tablets.tower[1]) c.rotate(-Math.PI / 2);
+          c.fillText(glyph, 0, 0, advance * .95);
+          c.restore();
+        }
       }
       pixels = new Uint8Array(c.getImageData(0, 0, W, H).data.buffer);
     }
@@ -172,6 +211,9 @@ export function signAtlas(scene: Scene) {
 
 // Negative U bands encode a continuous, filterable detail on the surface.
 // Positive U is reserved for the sign atlas, (0,0) for plain geometry.
+// U bands shared with windowsGLSL. Even the widest facade leaves room for
+// the distant outline's separate UV tag at -64.
+export type WindowStyle = boolean | "grille" | "curtain";
 const panels = { window: 1, barred: 2, shutter: 3, factory: 4 } as const;
 
 /** In right-handed mode an observer on -Z sees +X on the left. */
@@ -179,12 +221,13 @@ export class Building extends Props {
   protected override uvs: number[] = [];
 
   /** The full height of a stack of windows occupies a single quad.
-   * Horizontal coordinates count bays, vertical coordinates count floors. */
-  bays(color: Tint, a: Vertex, b: Vertex, height: number, columns: number, floors: number, balcony = false) {
+   * Horizontal coordinates count bays, vertical coordinates count floors.
+   * A distant facade can extend below the lobby without shifting its lamps. */
+  bays(color: Tint, a: Vertex, b: Vertex, height: number, columns: number, floors: number, style: WindowStyle = false, baseFloor = 0) {
     const up = ([x,y,z]: Vertex): Vertex => [x, y+height, z];
     this.quad(color, a, b, up(b), up(a));
-    const u = balcony ? -32 : -12;
-    this.mapLastQuad(u, floors, u - columns, 0);
+    const u = style === "grille" ? -48 : style === "curtain" ? -22 : style ? -32 : -12;
+    this.mapLastQuad(u, floors, u - columns, baseFloor);
   }
 
   /** Offset the UV range of an entire silhouette. A tile can now draw
@@ -194,7 +237,7 @@ export class Building extends Props {
     const first = this.uvs.length;
     draw();
     this.groupUV(0,0);
-    for (let i=first; i<this.uvs.length; i+=2) this.uvs[i] -= 40;
+    for (let i=first; i<this.uvs.length; i+=2) this.uvs[i] -= 64;
   }
 
   panel(kind: keyof typeof panels, color: Tint, x: number, y: number, z: number, w: number, h: number) {
@@ -222,10 +265,13 @@ export class Building extends Props {
     this.mapLastQuad((u - 31) / W, (v - 31) / H, (u + 31) / W, (v + 31) / H);
   }
 
-  gateTablet(y: number, z: number) {
-    this.quad([1, 1, 1, Finish.enamel],
-      [.95, y-.32, z], [-.95, y-.32, z], [-.95, y+.32, z], [.95, y+.32, z]);
-    const { u, v } = tablet;
+  tablet(key: Tablet, x: number, y: number, z: number, w: number, h: number) {
+    const u = tabletU(tablets[key][0]), v = tabletV;
+    const a: Vertex = [x+w/2,y-h/2,z], b: Vertex = [x-w/2,y-h/2,z];
+    const c: Vertex = [x-w/2,y+h/2,z], d: Vertex = [x+w/2,y+h/2,z];
+    const pigment: Tint = [1,1,1,key === "hospital" ? Finish.lamp : Finish.enamel];
+    if (key === "tower") this.quad(pigment,d,a,b,c);
+    else this.quad(pigment,a,b,c,d);
     this.mapLastQuad((u-89)/W, (v-30)/H, (u+89)/W, (v+30)/H);
   }
 

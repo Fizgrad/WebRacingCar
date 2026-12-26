@@ -1,5 +1,6 @@
 import { coverGLSL, roadSurfaceGLSL } from "./roadSurface";
 import { roadPaintGLSL } from "./roadPaint";
+import { forestCover, forestGLSL, mountainProjectionGLSL } from "./forest";
 import { elevationGLSL } from "../world/elevation";
 import { Scene, ShaderMaterial } from "../babylon";
 import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "./relative";
@@ -9,9 +10,9 @@ const vertexSource = `
 precision highp float;
 attribute vec3 position;
 attribute vec2 uv;
-attribute vec2 uv2;
+attribute vec2 uv2, uv3;
 #ifndef MEADOW
-  attribute vec2 uv3, uv4, uv5;
+  attribute vec2 uv4, uv5;
   varying vec4 detail;
   varying vec2 section;
   varying vec2 control;
@@ -24,6 +25,9 @@ attribute vec2 uv2;
   uniform float rolling, mapped;
 #endif
 ${relativeGLSL}
+#ifdef MEADOW
+  ${mountainProjectionGLSL}
+#endif
 ${coverGLSL}
 varying float overhead;
 uniform mat4 world;
@@ -46,20 +50,25 @@ void main() {
     terrainNormal = normal;
     if (mapped > .5) {
       float range = max(abs(toSurface.x),abs(toSurface.z));
-      toSurface.y += road.y * smoothstep(uv2.x,uv2.y,range);
+      float morph = smoothstep(uv2.x,uv2.y,range);
+      // Lower only the rendered soil. Keep the wheel height field unchanged.
+      toSurface.y += road.y * morph - mix(uv3.x,uv3.y,morph);
       road.y = canopy;
-      // Settle only the fully misted rim below the horizon. A high ridge
-      // should not end in a rectangular slab of fog against the sky.
-      toSurface.y = mix(toSurface.y,min(toSurface.y,-18.),smoothstep(513.,690.,length(toSurface.xz)));
     }
     toSurface.y += rolling * elevation((world * vec4(position,1.)).xz);
   #else
-    if (section.x != 0.) {
+    // Sink only roads on soil. Lowering a bridge road would expose its
+    // pale concrete supporting slab long before the rails leave view.
+    if (section.x != 0. && detail.x < 4.5) {
       toSurface.y = mix(toSurface.y,min(toSurface.y,-32.),smoothstep(441.,541.,length(toSurface.xz)));
     }
   #endif
   overhead = coverAt(toSurface+cameraPosition);
-  gl_Position = projectRelative(toSurface);
+  #ifdef MEADOW
+    gl_Position = mapped > .5 ? projectMountain(toSurface) : projectRelative(toSurface);
+  #else
+    gl_Position = projectRelative(toSurface);
+  #endif
 }
 `;
 
@@ -144,42 +153,66 @@ vec3 lowBeams(vec3 surface) {
 `;
 
 const hillsideGLSL = `
-// Soft grass on benches, weathered rock on steep cuts. The stone is
-// sampled with altitude so even a steep face never stretches grass uphill.
+#ifdef MEADOW
+${forestGLSL}
+#endif
+// Soft grass on benches gives way to low scrub and patches of exposed
+// rock on road cuts. Project from the sides as the slope steepens.
 vec3 hillside(vec3 world, vec3 n, float dist) {
   vec2 p = world.xz;
   vec4 canopy = texture2D(noiseMap, p * .0011);
-  vec4 brush = texture2D(noiseMap, p * .0043 + canopy.gb * .036);
-  vec4 moss = texture2D(noiseMap, p*.023 + .044*brush.bg);
+  vec4 brush = texture2D(noiseMap, p * .0043);
+  vec4 moss = texture2D(noiseMap, p*.023);
   float slope = 1. - n.y;
   float groves = smoothstep(.207,.792,.44*canopy.b+.32*brush.g+.24*moss.b+.06*n.x-.38*slope);
   vec3 green = mix(vec3(.132,.287,.212),vec3(.388,.476,.261),groves);
-  // Project along both horizontal axes. A cut facing the same direction
-  // as a single projection would otherwise turn into a long blurry smear.
-  float cut = smoothstep(.189,.495,slope+.27*(brush.g-.5)+.18*(canopy.b-.5));
-  float strata = world.y + dot(p,vec2(.079,-.123));
-  vec3 uvw = vec3(p*.017, strata*.028) + .023*brush.gbr;
-  vec4 stone = mix(texture2D(noiseMap,uvw.xz),texture2D(noiseMap,uvw.yz),
-    abs(n.x)/max(.01,abs(n.x)+abs(n.z)));
-  float layer = smoothstep(.38,.81,fract(strata*.259 + .35*brush.b + .17*stone.b));
-  vec3 rock = mix(vec3(.236,.259,.246),vec3(.526,.459,.374),.8*stone.g+.2*layer);
-  vec3 base = mix(green,rock,cut);
+  vec3 base = green;
+  float bank = smoothstep(.018,.21,slope);
+  #ifdef MEADOW
+    if (bank > 0.) {
+      // The two projections stay fixed in metres. Weight by the face
+      // normal only after sampling to avoid smearing along bends.
+      float side = n.x*n.x / dot(n.xz,n.xz);
+      vec2 faceX = mat2(.96,.28,-.28,.96)*world.zy;
+      vec2 faceZ = mat2(.8,-.6,.6,.8)*world.xy;
+      vec4 stone = mix(texture2D(noiseMap,faceZ*vec2(.017,.033)),
+                       texture2D(noiseMap,faceX*vec2(.019,.029)),side);
+      vec4 leaves = mix(texture2D(crowns,faceZ*.043),texture2D(crowns,faceX*.037),side);
+      float ledge = .41*(stone.b-.5)+.31*(stone.g-.5)+.21*(brush.g-.5);
+      float cut = smoothstep(.34,.57,slope+ledge);
+      vec3 rock = mix(vec3(.217,.244,.211),vec3(.505,.474,.408),.63*stone.b+.37*stone.g);
+      rock *= .98+.17*(stone.r-.5)-.23*stone.a;
+      float growth = smoothstep(.26,.76,.37*brush.b+.29*stone.g+.19*moss.b+.15*leaves.a);
+      vec3 scrub = mix(vec3(.097,.234,.161),vec3(.313,.461,.237),growth);
+      float light = dot(leaves.rg-.5,vec2(mix(sunDir.x,sunDir.z,side),sunDir.y));
+      scrub *= .64+.58*leaves.b+.34*light;
+      base = mix(green,mix(scrub,rock,cut),bank);
+    }
+  #endif
   base *= 1. + (moss.g-.5)*.26 * (1.-smoothstep(180.,650.,dist));
   if (dist < 320.) {
     float detail = 1. - smoothstep(48.,320.,dist);
     vec2 uv = mat2(.87,.49,-.49,.87) * p;
-    vec4 blades = texture2D(noiseMap, uv*.093 + .075*moss.br);
+    vec4 blades = texture2D(noiseMap, uv*.093);
     float grain = (moss.g-.5)*.18 + (blades.b-.5)*.29 + (blades.r-.5)*.17;
-    base *= 1. + detail * mix(grain,(stone.b-.5)*.26,cut);
-    if (dist < 91.) {
+    base *= 1. + detail * grain * (1.-bank);
+    if (dist < 91. && bank < 1.) {
       vec3 tufts = field(p,0.);
-      base = mix(base,tufts, .37*(1.-smoothstep(11.,91.,dist))*(1.-cut));
+      base = mix(base,tufts, .37*(1.-smoothstep(11.,91.,dist))*(1.-bank));
     }
   }
   float sun = max(dot(n,sunDir),0.);
   vec3 ambient = vec3(.27,.285,.33)+.49*skyColor;
   vec3 direct = sunColor * (.24+.22*sunlight(p)) * (.31+.92*sun);
-  return base * (ambient*(.63+.37*n.y)+direct);
+  vec3 lit = base * (ambient*(.63+.37*n.y)+direct);
+  #ifdef MEADOW
+    // The ground takes over before the modelled canopy fades. Preserve
+    // water margins, exposed rock, street paving and the graded verges.
+    float cover = smoothstep(.38*horizonLimits.y,.84*horizonLimits.y,dist);
+    cover *= smoothstep(1.,21.,world.y)*(1.-smoothstep(.32,.61,slope+.16*(brush.b-.5)));
+    if (cover > .0) lit = mix(lit,forestColor(world,n,canopy,brush),cover);
+  #endif
+  return lit;
 }
 `;
 
@@ -196,6 +229,10 @@ void main() {
     return;
   }
   vec3 n = normalize(terrainNormal);
+  if (dist >= 498.) {
+    gl_FragColor = vec4(mountainSurface(toSurface+cameraPosition,n,toSurface,vec2(0.)),1.);
+    return;
+  }
   float paving = smoothstep(.1,.94,road.x) * smoothstep(.78,.97,n.y) * (1.-smoothstep(185.,540.,dist));
   vec3 surface = vec3(0.);
   if (paving < 1.) surface = hillside(toSurface+cameraPosition,n,dist);
@@ -203,7 +240,12 @@ void main() {
   float shade = road.y * (1.-smoothstep(61.,102.,dist)) * (.44+.56*climate.x);
   surface *= 1. - vec3(.51,.44,.356)*shade*(1.-.31*climate.z);
   float fog = valleyMist(dist,toSurface.y+cameraPosition.y);
-  gl_FragColor = vec4(mix(lowBeams(surface),haze,fog),1.);
+  vec3 color = mix(lowBeams(surface),haze,fog);
+  if (dist > 325.) {
+    vec3 land = mountainSurface(toSurface+cameraPosition,n,toSurface,vec2(0.));
+    color = mix(color,land,smoothstep(325.,498.,dist));
+  }
+  gl_FragColor = vec4(color,1.);
 }
 `;
 
@@ -264,16 +306,17 @@ void main() {
   // Across a lane a pixel may cover 2 cm, yet along a foreshortened
   // stripe it can span 40 cm. Measure before wrapping the road UVs.
   #ifdef ROAD_DERIVATIVES
-    vec2 footprint = clamp(.63*fwidth(road),vec2(.003),vec2(.231,.98));
+    vec2 span = .63*fwidth(road);
   #else
-    vec2 footprint = vec2(clamp(.00083*dist,.003,.15),clamp(.00034*dist*dist,.003,.92));
+    vec2 span = vec2(.00083*dist,.00034*dist*dist);
   #endif
+  vec2 footprint = clamp(span,vec2(.003),vec2(.231,1.35));
   // Keep the far bank's streets after the lane lines become subpixel.
   vec3 distant = vec3(.285,.306,.341)*(.51+.61*skyColor);
   float fog = valleyMist(dist,toSurface.y+cameraPosition.y);
   // A fully fogged road over a darker distant ridge would still read
   // as a dashed line suspended in the air.
-  if (section.x != 0. && dist > 544.) discard;
+  if (section.x != 0. && detail.x < 4.5 && dist > 544.) discard;
   if (section.x != 0. && dist > 225.) {
     gl_FragColor = vec4(mix(distant,haze,fog),1.);
     return;
@@ -295,6 +338,9 @@ void main() {
   float gap = (atStart ? control.x : control.y) + (sharedWalk ? 2.17 - .5*lengthClear : 0.);
   float code = atStart ? first : last;
   float paintMask = section.x != 0. ? smoothstep(-.86,.48,openRoad) : 1.;
+  bool slip = detail.x < 4.5 && abs(detail.z) > .5;
+  bool merge = detail.x < 4.5 && detail.w > 0.;
+  if (merge) paintMask = 1.;
   float edge = x - halfRoad;
   vec2 p = toSurface.xz + cameraPosition.xz;
   // Grain is world-locked. Wheel tracks, tar repairs and the paving join
@@ -355,25 +401,31 @@ void main() {
   // Broken paint with soft subpixel edges in the distance. Dash lengths are
   // in metres, independent of the spline density and chunk boundaries.
   float aa = footprint.x, alongAA = footprint.y;
+  float dashAA = max(.003,span.y);
+  // County roads already fade to the distant surface at 136–225 m.
+  // Fade all their markings with that surface exactly once.
+  float ink = section.x != 0. ? 1. : 1.-smoothstep(72.,181.,dist);
   float solid = code > .5 ? 1.-smoothstep(18.,20.,gap) : 0.;
   float startInk = code < 8. ? 0. : (code >= 24. ? 1.4 : 4.83);
-  float lanes = code > .5 ? smoothstep(startInk-alongAA,startInk+alongAA,gap) : 1.;
+  float lanes = !merge && code > .5 ? smoothstep(startInk-alongAA,startInk+alongAA,gap) : 1.;
   float centre = (1.-smoothstep(.073-aa, .073+aa, x)) *
-    max(solid,1. - smoothstep(1.58 - alongAA, 1.58 + alongAA, abs(mod(road.y, 9.) - 4.5)));
+    max(solid,dashes(road.y,9.,1.58,dashAA));
   float border = 1. - smoothstep(.084-aa, .084+aa, abs(edge + .22));
+  if (slip) centre = 0.;
+  if (merge) border *= dashes(road.y,3.,.86,dashAA);
   // Keep the threshold between the 13 m and 14 m classes. Perspective
   // interpolation can round a constant width slightly downwards.
   if (halfRoad > 6.75) {
     centre = 1. - smoothstep(.071-aa,.071+aa,abs(x-.135));
     float divider = (1.-smoothstep(.079-aa,.079+aa,abs(x-halfRoad*.5))) *
-        max(solid,1.-smoothstep(2.-alongAA,2.+alongAA,abs(mod(road.y,10.)-5.)));
+        max(solid,dashes(road.y,10.,2.,dashAA));
     border = max(border,divider);
   }
   float flakes = smoothstep(.651,.799,.63*fine.a+.37*slab.g)*closeUp;
   float flecks = .78 + .46*grit + .27*(fine.g-.5) - .39*smoothstep(.52,.893,fine.a) - .41*flakes;
   vec3 paint = mix(vec3(.955,.731,.322), mix(vec3(.854,.854,.821),lineColor,.35), .064 + .92 * border);
   paint *= mix(vec3(.841,.91,.98),vec3(1.04,.99,.947),dapple);
-  tar = mix(tar, paint, max(centre, border) * lanes * paintMask * clamp(flecks+.074*dapple,0.,1.) * (1.-smoothstep(72.,181.,dist)));
+  tar = mix(tar, paint, max(centre, border) * lanes * paintMask * clamp(flecks+.074*dapple,0.,1.) * ink);
 
   vec3 unmarked = tar * vec3(1.02,1.,.94) * (.79+.21*smoothstep(.29,.65,slab.b));
   if (paved > .5) {
@@ -396,12 +448,13 @@ void main() {
       (1.-smoothstep(.29,.335,abs(mod(road.y,13.)-6.5)));
     tar *= 1.-grate*(.34+.24*sin(road.y*90.));
   }
-  if (code > .5 && gap < 15. && dist < 124.) {
+  if (code > .5 && gap < 15.) {
     float side = atStart ? road.x : -road.x;
     bool fork = mod(floor(marks/(atStart ? 32. : 2048.)),2.) > .5;
-    float mask = junctionPaint(code,gap,side,halfRoad,footprint,fork);
+    float mask = slip ? junctionPaint(code,gap,side+halfRoad,2.*halfRoad,footprint,false)
+                      : junctionPaint(code,gap,side,halfRoad,footprint,fork);
     vec3 chalk = vec3(.95,.94,.88)*(.43+.53*skyColor+.13*dapple);
-    tar = mix(tar,chalk,mask*clamp(flecks+.19,.54,1.)*(1.-smoothstep(65.,124.,dist)));
+    tar = mix(tar,chalk,mask*clamp(flecks+.19,.54,1.));
   }
   if (edge > -.13) {
     vec3 dirt = paved > .5 ? mix(tar, vec3(.34,.32,.28), .47) :
@@ -414,8 +467,8 @@ void main() {
   tar = mix(unmarked,tar,paintMask);
   if (detail.x > 4.5) tar = deckFinish(tar,-edge,dist,alongAA,fine.g);
   if (section.y < -.5) {
-    float guide = strip(road.x,.091,aa)*strip(road.y,.81,alongAA);
-    tar = mix(tar,paint,guide*clamp(flecks,.56,1.)*(1.-smoothstep(62.,124.,dist)));
+    float guide = strip(road.x,.091,aa)*strip(road.y,.81,min(dashAA,2.8));
+    tar = mix(tar,paint,guide*clamp(flecks,.56,1.));
   }
   if (section.x == 0.) gl_FragColor = vec4(aerial(lowBeams(tar),dist),1.);
   else {
@@ -435,7 +488,7 @@ export function createLandscape(scene: Scene, light: Daylight) {
     const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
       defines: fragmentSource === groundSource ? ["#define MEADOW"] :
         scene.getEngine().getCaps().standardDerivatives ? ["#define ROAD_DERIVATIVES"] : [],
-      attributes: fragmentSource === groundSource ? ["position", "normal", "uv", "uv2", "canopy"] : ["position", "uv", "uv2", "uv3", "uv4", "uv5"],
+      attributes: fragmentSource === groundSource ? ["position", "normal", "uv", "uv2", "uv3", "canopy"] : ["position", "uv", "uv2", "uv3", "uv4", "uv5"],
       uniforms: [...relativeUniforms],
     });
     light.bind(mat);
@@ -447,6 +500,8 @@ export function createLandscape(scene: Scene, light: Daylight) {
     return mat;
   }
   const ground = surface("landscape.meadow", groundSource);
+  const crowns = forestCover(scene);
+  ground.setTexture("crowns",crowns);
   ground.zOffset = 4;
   ground.setFloat("rolling", 0);
   ground.setFloat("mapped", 0);
@@ -467,5 +522,5 @@ export function createLandscape(scene: Scene, light: Daylight) {
     halfLength: number, halfWidth: number, fade: number) {
     covers.splice(index*8, 8, x,y,z,fade,Math.sin(yaw),Math.cos(yaw),halfLength,halfWidth);
   }
-  return { ground, road, aim, setCounty, cover, bindCovers };
+  return { ground, road, crowns, aim, setCounty, cover, bindCovers };
 }

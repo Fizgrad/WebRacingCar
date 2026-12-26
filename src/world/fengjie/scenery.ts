@@ -4,8 +4,8 @@ import type { RenderContext } from "../../render/scene";
 import { RoadClearance } from "../../track/clearance";
 import type { Vec2 } from "../../track/spline";
 import { move, type Lot } from "../county/street";
-import { buildCounty, type TownBlock } from "../county/town";
-import { buildRoadside } from "../endlessProps";
+import { buildStreets, type TownBlock } from "../county/town";
+import { buildHillside, HILL_STEP, type HillAnchor } from "./hills";
 import type { Fengjie } from "./land";
 import { buildLandmarks } from "./landmarks";
 import { buildGuardrails } from "./guardrails";
@@ -13,7 +13,6 @@ import { buildWoods } from "./woods";
 import { buildSkyline } from "./skyline";
 import { StreamQueue } from "../streamQueue";
 import { SEED } from "./stream";
-import type { Road } from "./network";
 import type { canopyShade } from "./canopy";
 
 /** Share the complete street index between the existing two prop builders.
@@ -48,11 +47,11 @@ class PlotClearance extends RoadClearance {
 export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie, material: ShaderMaterial,
   shade: ReturnType<typeof canopyShade>) {
   const town: TownBlock[] = [];
-  const anchors: (Vec2 & { tx: number; tz: number; road: Road; s: number })[] = [];
+  const anchors: HillAnchor[] = [];
   for (const road of map.roads) {
     if (road.zone === "bridge" || road.zone === "roundabout") continue;
     if (road.zone === "hill") {
-      for (let s = 12; s < road.length - 8; s += 19) {
+      for (let s = 12; s < road.length - 8; s += HILL_STEP) {
         const { x, z, yaw } = road.at(s);
         anchors.push({ x, z, road, s, tx: Math.sin(yaw), tz: Math.cos(yaw) });
       }
@@ -89,28 +88,18 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const skyline = buildSkyline(ctx, phys, map, town, owns, queue.layer());
   const bridge = map.bridge;
   const north = bridge.at(74), south = bridge.at(bridge.length - 74);
-  const streets = buildCounty(ctx, phys, new PlotClearance(map, false), seed, false, undefined, {
+  const streets = buildStreets(ctx, phys, new PlotClearance(map, false), seed, { layout: {
     blocks: town, owns, jobs: queue.layer(),
     directions: [
       { ...north, yaw: north.yaw + Math.PI, half: bridge.half, left: "诗城路", right: "滨江路" },
       { ...south, half: bridge.half, left: "奉利路", right: "甘钦线" },
     ],
-  });
-  const hills = buildRoadside(ctx, phys, {
-    seed, jobs: queue.layer(), clearance: new PlotClearance(map, true), anchors,
-    owns(index, x, z, radius) {
-      const anchor = anchors[index];
-      const hit = map.nearest(x, z, 135);
-      if (!hit || hit.road !== anchor.road) return false;
-      if (radius > 9) return hit.distance > 39;
-      return Math.abs(anchor.s - hit.s) + radius <= 9.5;
-    },
-  });
+  } });
+  const hills = buildHillside(ctx, phys, map, anchors, new PlotClearance(map, true), queue.layer());
   const landmarks = buildLandmarks(ctx, phys, map, streets, material);
   const guards = buildGuardrails(ctx, phys, map, streets.surface, queue.layer());
   const woods = buildWoods(ctx, phys, map, queue.layer(), shade);
-  let site: ReturnType<typeof streets.nearbySite> = null;
-  let nextSite = 0, arriving = false;
+  let arriving = false;
 
   return {
     stream: {
@@ -127,20 +116,13 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       woods.update(position);
       guards.update(position);
       streets.update(position, time);
-      hills.update(position, time);
+      hills.update(position);
       queue.run(position, velocity, ctx.daylight.quality.detail.budget);
-      if (time >= nextSite || time + .13 < nextSite) {
-        site = streets.nearbySite(position) ?? hills.nearbySite(position);
-        nextSite = time + .12;
-      }
-      return site;
     },
     reset() {
-      nextSite = 0;
       arriving = true;
       guards.reset();
       streets.reset();
-      hills.reset();
       phys.breakables.reset();
     },
     dispose() {

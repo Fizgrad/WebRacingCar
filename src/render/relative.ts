@@ -12,19 +12,30 @@ vec4 projectRelative(vec3 relative) {
 }
 `;
 
+/** Stable interleaved coverage. At a given pixel, front and back faces
+ * switch together so fading objects still write opaque, sorted depths.
+ * No time or vertex height enters the mask. */
+export const coverageGLSL = `
+float lodThreshold() {
+  return fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+}
+void fadeOut(float amount) {
+  if (amount > 0. && lodThreshold() < amount) discard;
+}
+`;
+
 export const relativeUniforms = ["world", "view", "projection", "cameraPosition"];
 
-/** Keep hills, river and roads in the same air. All three reach the
- * horizon colour before the outer edge of the moving terrain grid. */
+/** Optical depth from the viewing distance in metres. All landscape LODs sample the
+ * same air, including the entire overlap between trees and forest cover.
+ * Only the low river banks get a second, shallow layer of mist. */
 export const valleyMistGLSL = `
 float valleyMist(float d, float y) {
-  // Height in metres above the Yangtze. The high ridges stay legible
-  // across a lower band of moisture between the camera and the valley.
-  float low = 1.-smoothstep(3.,148.,y);
-  float nearAir = smoothstep(26.,216.,d)*(.138 + .164*climate.y);
-  float middle = smoothstep(129.,406.,d)*(.193 + .104*climate.y);
-  float bank = low * smoothstep(29.,199.,d) * (.158 + .37*climate.y);
-  float hazeDepth = min(.95,nearAir + middle + bank);
-  return mix(hazeDepth,1.,smoothstep(298.,696.,d));
+  float path = max(0.,d-24.) * smoothstep(24.,144.,d);
+  float density = .0008 + .00112*climate.y + .00051*climate.z;
+  float low = 1.-smoothstep(4.,149.,y);
+  float bank = low * smoothstep(42.,354.,d) * (.34 + .61*climate.y);
+  float folds = .22*smoothstep(258.,782.,d);
+  return 1.-exp2(-(path*density + folds + bank));
 }
 `;

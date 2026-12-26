@@ -51,15 +51,33 @@ function check(car) {
   const gas = { throttle: 1 };
   const brake = { brake: 1 };
 
+  // Measure the same launch through all three splits. Low gears should
+  // leave room for small pedal inputs on the county streets.
   start();
-  let ticks = 0;
-  while (vehicle.speedKmh() < 100 && ticks < 5 * hz) {
-    run(1, gas);
-    ticks++;
+  run(hz / 2, { throttle: .5 });
+  const halfDemand = vehicle.speedKmh();
+  start();
+  run(hz / 2, gas);
+  const launch = vehicle.speedKmh();
+  assert.ok(launch > 8 && launch < 12, car.label + " initial acceleration");
+  assert.ok(halfDemand > .44 * launch && halfDemand < .54 * launch, car.label + " pedal response");
+  let elapsed = hz / 2;
+  function split(kmh) {
+    while (vehicle.speedKmh() < kmh && elapsed < 13 * hz) {
+      run(1, gas);
+      elapsed++;
+    }
+    assert.ok(vehicle.speedKmh() >= kmh, car.label + " failed to reach " + kmh);
+    return elapsed;
   }
-  assert.ok(ticks > 2 * hz && ticks < 4 * hz);
+  const fifty = split(50);
+  const hundred = split(100);
   assert.equal(vehicle.gear, 2);
-  run(24 * hz, gas);
+  const twoHundred = split(200);
+  assert.ok(fifty > 1.8 * hz && fifty < 2.4 * hz);
+  assert.ok(hundred > 3.6 * hz && hundred < 4.7 * hz);
+  assert.ok(twoHundred > 8 * hz && twoHundred < 12 * hz);
+  run(28 * hz - twoHundred, gas);
   assert.equal(vehicle.gear, car.gears.length);
   assert.ok(vehicle.speedKmh() > 250 && vehicle.speedKmh() < 360);
   assert.ok(Math.abs(body.translation().x) < 0.2);
@@ -129,7 +147,7 @@ function check(car) {
   assert.equal(body.angvel().y, 0);
   floor.userData = "meadow";
   start();
-  run(ticks, gas);
+  run(hundred, gas);
   assert.equal(vehicle.meadowWheels, 15);
   assert.equal(vehicle.groundedWheels, 15);
   assert.ok(vehicle.speedKmh() > 40 && vehicle.speedKmh() < 90);
@@ -202,7 +220,9 @@ function check(car) {
 
   results.push({
     car: car.label,
-    "0–100 (s)": (ticks / hz).toFixed(2),
+    "0–50 (s)": (fifty / hz).toFixed(2),
+    "0–100 (s)": (hundred / hz).toFixed(2),
+    "0–200 (s)": (twoHundred / hz).toFixed(2),
     "100–0 (m)": distance.toFixed(2),
     "200–0 (m)": highSpeedStop.toFixed(2),
     "1s turn (m)": offset.toFixed(2),

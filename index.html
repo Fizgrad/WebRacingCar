@@ -6,8 +6,10 @@
     <meta name="theme-color" content="#b0bde9" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f4bfd0'/%3E%3Cpath d='M8 20h16l-3-8H11z' fill='%23352c4b'/%3E%3C/svg%3E" />
     <title>奉节县 · 梦境拉力 / RALLY DREAM</title>
+    <link rel="preload" href="%BASE_URL%fengjie.json" as="fetch" crossorigin />
     <link rel="stylesheet" href="/src/ui.css" />
     <link rel="stylesheet" href="/src/controls.css" />
+    <link rel="stylesheet" href="/src/trials.css" />
   </head>
   <body>
     <div id="app" data-mode="menu">
@@ -70,6 +72,16 @@
           </div>
           <p id="qualityHint"></p>
         </fieldset>
+        <fieldset aria-describedby="viewDistanceHint">
+          <legend>渲染距离 <small>自动档随画质和负载调整</small></legend>
+          <div class="segments distances">
+            <label><input name="viewDistance" type="radio" value="auto"><span>自动</span></label>
+            <label><input name="viewDistance" type="radio" value="near"><span>近</span></label>
+            <label><input name="viewDistance" type="radio" value="medium"><span>中</span></label>
+            <label><input name="viewDistance" type="radio" value="far"><span>远</span></label>
+          </div>
+          <p id="viewDistanceHint" aria-live="polite"></p>
+        </fieldset>
         <fieldset><legend>时间</legend>
           <label class="autoHour"><input name="hour" type="radio" value="auto"><span>自动流转</span></label>
           <div class="segments hours"></div>
@@ -105,29 +117,39 @@
       </section>
       <div id="driveHints" class="keys" hidden>
         <span><kbd>WASD</kbd> 行驶</span><span><kbd>空格</kbd> 手刹</span>
-        <span><kbd>R</kbd> 回到路面</span><span><kbd>G</kbd> 地图重生</span>
+        <span><kbd>R</kbd> 回到路面</span><span><kbd>M</kbd> 地图重生</span>
         <span><kbd>C</kbd> 视角</span><span><kbd>P</kbd> 自由摄影</span>
-        <span><kbd>F2</kbd> 设置</span><span><kbd>T</kbd> 选车</span><span><kbd>M</kbd> 电台</span>
+        <span><kbd>F2</kbd> 设置</span><span><kbd>T</kbd> 主菜单</span><span><kbd>G</kbd> 电台</span>
       </div>
       <section id="wreck" aria-labelledby="wreckTitle" hidden>
         <span>FENGJIE</span>
         <h2 id="wreckTitle" role="alert">车辆损毁</h2>
         <div>
           <button type="button" id="restartRun"><kbd>R</kbd>就近修复</button>
-          <button type="button" id="wreckMap"><kbd>G</kbd>地图重生</button>
-          <button type="button" id="leaveRun"><kbd>T</kbd>重新选车</button>
+          <button type="button" id="wreckMap"><kbd>M</kbd>地图重生</button>
+          <button type="button" id="leaveRun"><kbd>T</kbd>主菜单</button>
         </div>
       </section>
       <div id="dreamCaption" aria-live="polite"></div>
-      <button type="button" id="openMap" class="minimap" title="查看地图，选点重生 (G)" aria-label="查看奉节县地图" aria-haspopup="dialog">
+      <button type="button" id="openMap" class="minimap" title="查看地图，选点重生 (M)" aria-keyshortcuts="M" aria-label="查看奉节县地图" aria-haspopup="dialog">
         <canvas id="compass" aria-hidden="true"></canvas>
         <span id="streetName"></span>
       </button>
       <dialog id="atlas" aria-labelledby="atlasTitle">
         <header>
           <h2 id="atlasTitle">奉节县<span>FENGJIE</span></h2>
-          <select id="findPlace" aria-label="查找地标"></select>
-          <button id="closeMap" type="button" aria-label="收起地图" autofocus>返回驾驶 <span>×</span></button>
+          <label class="placePicker">
+            <select id="findPlace" aria-label="查找地标"></select>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+          </label>
+          <button type="button" id="mapTrials" aria-haspopup="dialog">
+            计时赛
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 14V2h10v8H3"/><path fill="currentColor" stroke="none" d="M3 2h5v4H3zm5 4h5v4H8z"/></svg>
+          </button>
+          <button id="closeMap" type="button" autofocus>
+            返回驾驶
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg>
+          </button>
         </header>
         <div class="chart">
           <canvas id="plan" aria-label="奉节县路网，北向上。拖动平移，点击道路、空地或地标选择重生点。"></canvas>
@@ -149,6 +171,45 @@
         </footer>
       </dialog>
 
+      <button type="button" id="timer" hidden aria-haspopup="dialog" aria-label="计时赛菜单">
+        <span><strong id="runTime"></strong><small id="runGates"></small></span>
+        <span><b id="runNext"></b><small id="runDelta"></small></span>
+        <i></i>
+      </button>
+      <div id="countdown" role="status" hidden></div>
+      <dialog id="trials" aria-labelledby="trialsTitle">
+        <header>
+          <h2 id="trialsTitle">竞速模式 <span>TIME TRIAL</span></h2>
+          <button id="closeTrials" aria-label="关闭计时赛菜单" autofocus>×</button>
+        </header>
+        <div class="stageBody">
+          <nav id="routes" aria-label="赛道，按里程从短到长排列"></nav>
+          <section class="routeDetail">
+            <canvas id="raceMap" aria-label="路线预览，北向上"></canvas>
+            <div class="routeCopy">
+              <small id="routeStats"></small>
+              <h3 id="routeName"></h3>
+              <p id="routeVia"></p>
+              <p id="routeHelp">倒数结束后起步，跟随路面箭头，依次穿过旗门。</p>
+              <div class="courseCredits">© <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a></div>
+            </div>
+          </section>
+        </div>
+        <footer>
+          <select id="trialCar" aria-label="计时赛车辆"></select>
+          <button id="quitTrial" hidden>结束比赛</button>
+          <button id="launchTrial">开始计时赛</button>
+        </footer>
+      </dialog>
+      <dialog id="finish" aria-labelledby="finishTitle">
+        <small id="finishCar"></small>
+        <h2 id="finishTitle"></h2>
+        <strong id="finishTime"></strong>
+        <p id="finishBest"></p>
+        <button id="retryTrial" autofocus>再跑一次</button>
+        <div><button id="moreTrials">换条线路</button><button id="freeDrive">自由驾驶</button></div>
+      </dialog>
+
       <div id="dreamRadio" role="group" aria-label="梦境电台">
         <button class="radioSignal" id="mixerToggle" type="button" aria-label="调整音量"
           title="调整音量" aria-expanded="false" aria-controls="mixer">
@@ -165,7 +226,7 @@
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
           </div>
         </div>
-        <button id="musicToggle" type="button" aria-label="播放电台" aria-pressed="false" title="播放电台 (M)">
+        <button id="musicToggle" type="button" aria-label="播放电台" aria-pressed="false" title="播放电台 (G)" aria-keyshortcuts="G">
           <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 20 12 7 20Z"/></svg>
           <svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
         </button>
@@ -181,9 +242,26 @@
         </div>
         <section class="selection">
           <div class="step">CHONGQING　/　FENGJIE</div>
-          <h1 id="menuTitle">重庆 · 奉节县</h1>
-          <p class="chooseHint">开放世界　/　选车出发</p>
-          <div class="choices"></div>
+          <h1 id="menuTitle"><img src="/src/fengjie-title.svg" alt="重庆 · 奉节县" /></h1>
+          <div class="choices" role="group" aria-label="选择模式">
+            <button id="roam" type="button" class="opt current">
+              <span class="optIcon"><svg viewBox="0 0 36 32" aria-hidden="true"><circle cx="24" cy="9" r="4"/><path d="m2 21 10-14 8 11 5-4 9 8M4 22h16l-9 6h17M9 12l4 2 2-2"/></svg></span>
+              <span class="optLabel">漫游模式<small id="roamStart"></small></span>
+              <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            </button>
+            <button id="menuTrials" type="button" class="opt" aria-haspopup="dialog" title="选择计时赛道 (J)">
+              <span class="optIcon"><svg viewBox="0 0 36 32" aria-hidden="true"><g transform="skewX(-12)"><path d="M10 28V5h24v16H10"/><path fill="currentColor" stroke="none" d="M10 5h6v5.33h6V5h6v5.33h6v5.34h-6V21h-6v-5.33h-6V21h-6v-5.33h6v-5.34h-6Zm12 5.33v5.34h6v-5.34Z" fill-rule="evenodd"/></g></svg></span>
+              <span class="optLabel">竞速模式<small id="trialCount"></small></span>
+              <svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            </button>
+          </div>
+          <div class="garage" role="group" aria-label="选择车辆">
+            <button type="button" id="previousCar" aria-label="上一辆车"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+            <label><span id="carChoice"></span><small id="carStats"></small>
+              <select id="menuCar" aria-label="选择车辆"></select>
+            </label>
+            <button type="button" id="nextCar" aria-label="下一辆车"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+          </div>
         </section>
         <aside class="carTag" aria-live="polite">
           <div class="carLine"><i></i> NO. <span class="modelIndex"></span></div>
@@ -191,7 +269,7 @@
           <div class="modelSpec"></div>
         </aside>
         <footer>
-          <div class="menuHints"><span><kbd>↑</kbd><kbd>↓</kbd> 选车</span><span><kbd>Enter</kbd> 出发</span><span><kbd>M</kbd> 电台</span></div>
+          <div class="menuHints"><span><kbd>↑</kbd><kbd>↓</kbd> 模式</span><span><kbd>←</kbd><kbd>→</kbd> 选车</span><span><kbd>Enter</kbd> 确认</span><span><kbd>G</kbd> 电台</span></div>
           <a class="source" href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">© OpenStreetMap contributors</a>
         </footer>
       </main>
@@ -211,7 +289,7 @@
         <div class="mobileTopBar driveOnly">
           <button id="btnTilt" class="utilityBtn" aria-label="启用重力转向" aria-pressed="false">重力</button>
           <button id="btnReset" class="utilityBtn" aria-label="回到路面">复位</button>
-          <button id="btnMenu" class="utilityBtn" aria-label="重新选车">选车</button>
+          <button id="btnMenu" class="utilityBtn" aria-label="返回主菜单">菜单</button>
         </div>
       </div>
     </div>

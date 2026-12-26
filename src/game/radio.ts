@@ -88,11 +88,11 @@ export class DreamRadio {
     if (this.isPlaying) glide(this.dry.gain, this.level, this.ctx.currentTime);
   }
 
-  atmosphere(proximity: number, dusk: number) {
+  atmosphere(dusk: number) {
     const now = this.ctx.currentTime;
-    glide(this.air.frequency, 3370 - 1100 * dusk - 1150 * proximity, now, 0.46);
-    glide(this.send.gain, 1.06 + 0.53 * dusk + 0.74 * proximity, now, 0.55);
-    glide(this.wobble.gain, 5 + 7 * proximity, now, 0.83);
+    glide(this.air.frequency, 3370 - 1100 * dusk, now, 0.46);
+    glide(this.send.gain, 1.06 + 0.53 * dusk, now, 0.55);
+    glide(this.wobble.gain, 5, now, 0.83);
   }
 
   dispose() {

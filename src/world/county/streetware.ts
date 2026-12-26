@@ -1,6 +1,36 @@
 import { Building } from "./signs";
 import { amber, cream, jade, plaster, red, rust, shadow, slate, soot, step, zinc } from "./palette";
-import type { Vertex } from "../sceneryMesh";
+import { SceneryMesh, type Tint, type Vertex } from "../sceneryMesh";
+
+/** One low planting bed, with overlapping evergreen mounds around a
+ * tree pit. A single instanced mesh serves the whole street. */
+export function hedge(near: boolean) {
+  const g = new SceneryMesh();
+  const foliage: Tint[] = [[.174,.35,.208], [.285,.443,.186], [.329,.49,.232]];
+  const heights = [.54,.71,.52,.79,.61];
+  if (!near) {
+    // Merge the clumps into one scalloped strip with the same high points.
+    const profile = [[-.38,0],[-.53,.58],[0,1],[.53,.58],[.38,0]];
+    g.surface(foliage[1], 5, 6, (j, k) => {
+      const [z, rise] = profile[j];
+      if (k === 0 || k === 6) return [k === 0 ? -1.24 : 1.24, .24 + rise*.04, z*.07];
+      const i = k - 1;
+      return [(i-2)*.39, .04 + rise*(heights[i] + .08), z + .07*Math.cos(2.91*i)];
+    }, (j,k) => .48 + .65*profile[j][1] + .09*Math.cos(3*k));
+    return g;
+  }
+  g.box([.28,.26,.21], 0, .025, 0, 2.32, .32, 1.08);
+  for (let i = 0; i < 5; i++) {
+    const x = (i - 2) * .39, z = .17 * Math.cos(2.91 * i);
+    const h = heights[i];
+    g.surface(foliage[i % 3], 5, 3, (j, k) => {
+      const a = j * Math.PI * .4 + k * .45 + i;
+      const r = [.69,1,.84,.07][k] * (1 + .077 * Math.sin(i + 3 * a));
+      return [x + .47*r*Math.sin(a), .12 + h*(k/3 + .058*Math.cos(2*a)), z + .436*r*Math.cos(a)];
+    }, (j,k) => .46 + .23*k + .09*Math.sin(j*4.8+i));
+  }
+  return g;
+}
 
 /** The magnolia-style fixtures on Kuizhou West Road have a long arm
  * over the traffic and smaller petals turned back towards the walkway. */

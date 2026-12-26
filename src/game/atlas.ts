@@ -1,3 +1,4 @@
+import type { Course } from "./courses";
 import type { Network } from "../world/fengjie/network";
 import { atPlace, crossing, onMap, roadStarts, type Arrival, type RoadStart } from "../world/fengjie/world";
 import type { Vec2 } from "../track/spline";
@@ -22,6 +23,7 @@ export function createAtlas(
   current: () => MapPose | undefined,
   pause: () => void,
   travel: (p: Arrival, name: string) => void,
+  trials: { courses: Course[]; open: (course?: Course) => void },
 ) {
   const dialog = document.querySelector<HTMLDialogElement>("#atlas")!;
   const canvas = dialog.querySelector<HTMLCanvasElement>("#plan")!;
@@ -34,6 +36,19 @@ export function createAtlas(
   let alternate: RoadStart | { point: Vec2; level: "land" | "deck" } | undefined;
   const events = new AbortController();
   const options = { signal: events.signal };
+  const flags = trials.courses.map(course => {
+    const flag = document.createElement("button");
+    flag.type = "button";
+    flag.className = "racePin";
+    flag.title = "计时赛 · " + course.info.name;
+    flag.setAttribute("aria-label",flag.title);
+    flag.addEventListener("click", () => {
+      dialog.close();
+      trials.open(course);
+    },options);
+    canvas.after(flag);
+    return { flag, start: course.points[0] };
+  });
   let width = 0, height = 0, scale = 1, minScale = 1;
   let cx = 0, cz = 0;
   let selection: Arrival | undefined;
@@ -42,13 +57,20 @@ export function createAtlas(
   const fingers = new Map<number, { x: number; y: number }>();
   const bridges = [...chart.map.overpasses, ...chart.map.viaducts].map(road =>
     ({ name: road.name, ...road.at(road.crossing || road.length / 2) }));
+  const streetLabels = chart.map.roads.filter(road => road.name).map(road =>
+    ({ name: road.name, length: road.length, ...road.at(road.length / 2) }));
   let moved = false;
+  let pending = 0;
 
   const px = (x: number) => width / 2 + (x - cx) * scale;
   const py = (z: number) => height / 2 + (z - cz) * scale;
   const world = (x: number, y: number): Vec2 => ({ x: cx + (x - width / 2) / scale, z: cz + (y - height / 2) / scale });
 
+  // Apply every wheel or pinch delta, but rasterize the county only once
+  // per display frame. Immediate actions supersede a pending gesture.
   function draw() {
+    if (pending) cancelAnimationFrame(pending);
+    pending = 0;
     const car = current();
     if (!car || !dialog.open) return;
     spots.length = 0;
@@ -89,9 +111,37 @@ export function createAtlas(
     }
     const occupied: [number, number, number][] = [[px(car.x), py(car.z), 11]];
     if (selection) occupied.push([px(selection.position.x), py(selection.position.z), 13]);
+    // Keep the pin above the road, leaving the centreline available
+    // for travel. At county scale several starts share a bridgehead.
+    const radius = scale < .04 ? 12 : 15;
+    const candidates = [[0,-25],[30,-18],[-30,-18],[25,21],[-25,21],[0,30],[0,-43],[-43,0],[43,0]];
+    for (const { flag, start } of flags) {
+      const sx = px(start.x), sy = py(start.z);
+      // Fan out starts which share either bridgehead.
+      const offset = !chart.activeTrial && candidates.find(([dx,dy]) => {
+        const x = sx+dx, y = sy+dy;
+        return x >= 17 && y >= 17 && x < width-17 && y < height-20 && (x < width-64 || y < height-180)
+          && !spots.some(p => Math.hypot(p.x-x,p.y-y) < 20)
+          && !occupied.some(([u,v,r]) => Math.hypot(u-x,v-y) < r+radius+3);
+      });
+      if (flag.hidden !== !offset) flag.hidden = !offset;
+      if (!offset) continue;
+      const x = sx+offset[0], y = sy+offset[1];
+      ctx.beginPath();
+      ctx.moveTo(sx,sy);
+      ctx.lineTo(x,y);
+      ctx.strokeStyle = "#1b1a30";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = "#aaf8db";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      occupied.push([x,y,radius]);
+      flag.style.transform = `translate(${Math.round(x-15)}px,${Math.round(y-15)}px) scale(${radius/15})`;
+    }
     const labelled = new Set<string>();
     const label = (name: string, x: number, y: number, color: string, size: number) => {
-      if (labelled.has(name)) return;
+      if (x < 6 || x > width-6 || y < -size || y > height+size || labelled.has(name)) return;
       ctx.font = `600 ${size}px "Noto Sans CJK SC", sans-serif`;
       const half = ctx.measureText(name).width / 2;
       if (Math.abs(x - px(car.x)) < half + 20 && Math.abs(y - py(car.z)) < size + 9) y = py(car.z) - size - 11;
@@ -141,10 +191,8 @@ export function createAtlas(
       label(name, px(x), py(z) - (water ? 0 : 17), water ? "#a6e2f1" : name.endsWith("桥") ? "#ffd49c" : "#fff4e8", size);
     }
     if (scale > .25) {
-      for (const road of chart.map.roads) {
-        if (!road.name || road.length * scale < 100) continue;
-        const p = road.at(road.length / 2);
-        label(road.name, px(p.x), py(p.z) - 12, "#eadbd9", 12);
+      for (const { name, length, x, z } of streetLabels) {
+        if (length * scale >= 100) label(name, px(x), py(z) - 12, "#eadbd9", 12);
       }
     }
     carMarker(ctx, px(car.x), py(car.z), Math.PI - car.yaw);
@@ -183,27 +231,34 @@ export function createAtlas(
     ctx.fillRect(15, height - 35, scale * metres, 2);
   }
 
-  function resize() {
-    if (!dialog.open) return;
+  function measure() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
+    const w = Math.round(width * dpr), h = Math.round(height * dpr);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const fit = scale <= minScale;
     minScale = Math.max(.005, Math.min((width - 32) / 16700, (height - 36) / 9850));
     scale = fit ? minScale : Math.max(minScale, Math.min(2, scale));
+  }
+
+  function resize() {
+    if (!dialog.open) return;
+    measure();
     draw();
   }
 
   function zoom(factor: number, x = width / 2, y = height / 2, dx = 0, dy = 0) {
+    const next = Math.max(minScale, Math.min(2, scale * factor));
+    if (next === scale && (scale === minScale || (!dx && !dy))) return;
     const p = world(x, y);
-    scale = Math.max(minScale, Math.min(2, scale * factor));
+    scale = next;
     const q = world(x + dx, y + dy);
     cx = scale === minScale ? 460 : Math.max(-8000, Math.min(9000, cx + p.x - q.x));
     cz = scale === minScale ? -1450 : Math.max(-6400, Math.min(3550, cz + p.z - q.z));
-    draw();
+    if (!pending) pending = requestAnimationFrame(draw);
   }
 
   function select(spot?: Place, point?: Vec2, requested?: "deck" | "land") {
@@ -226,6 +281,7 @@ export function createAtlas(
     }
     go.textContent = spot || pick?.reason ? "附近重生　→" : "在此重生　→";
     go.disabled = !selection;
+    if (chart.activeTrial && selection) go.textContent = "退出比赛并重生";
     if (selection) go.focus({ preventScroll: true });
   }
 
@@ -239,7 +295,16 @@ export function createAtlas(
     cz = -1450;
     scale = 0;
     dialog.showModal();
-    resize();
+    measure();
+    if (chart.activeTrial) {
+      const { points } = chart.activeTrial.course;
+      const xs = points.map(p => p.x), zs = points.map(p => p.z);
+      const a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...zs), d = Math.max(...zs);
+      cx = (a+b)/2;
+      cz = (c+d)/2;
+      scale = Math.max(minScale, Math.min((width-98)/(b-a), (height-88)/(d-c), 1.3));
+    }
+    draw();
   }
 
   // Small screens cannot show the entire street grid and every label at
@@ -256,6 +321,7 @@ export function createAtlas(
       switchLevel.textContent = start.level === "deck" ? "改到桥下" : "改到桥上";
     }
     go.disabled = false;
+    if (chart.activeTrial) go.textContent = "退出比赛并重生";
     go.focus({ preventScroll: true });
     cx = selection.position.x;
     cz = selection.position.z;
@@ -287,6 +353,10 @@ export function createAtlas(
     select(undefined, alternate.point, alternate.level);
     draw();
   }, options);
+  dialog.querySelector("#mapTrials")!.addEventListener("click", () => {
+    dialog.close();
+    trials.open();
+  }, options);
   open.addEventListener("click", toggle, options);
   document.querySelector("#wreckMap")!.addEventListener("click", toggle, options);
   dialog.addEventListener("close", () => open.blur(), options);
@@ -298,7 +368,8 @@ export function createAtlas(
     if (!car) return;
     cx = car.x;
     cz = car.z;
-    zoom(Math.max(.27 / scale, 1));
+    scale = Math.max(.27, scale);
+    draw();
   }, options);
   go.addEventListener("click", () => {
     if (!selection) return;
@@ -335,6 +406,7 @@ export function createAtlas(
   canvas.addEventListener("pointercancel", e => fingers.delete(e.pointerId), options);
   canvas.addEventListener("pointerup", e => {
     if (!fingers.delete(e.pointerId) || moved) return;
+    if (pending) draw();
     const p = world(e.offsetX, e.offsetY);
     let spot: Place | undefined, best = 10;
     for (const mark of spots) {
@@ -352,10 +424,13 @@ export function createAtlas(
 
   return {
     get visible() { return dialog.open; },
+    get destination() { return selection?.position; },
     toggle,
     resize,
     dispose() {
+      if (pending) cancelAnimationFrame(pending);
       dialog.close();
+      for (const { flag } of flags) flag.remove();
       events.abort();
     },
   };

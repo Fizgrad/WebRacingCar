@@ -13,9 +13,10 @@ import { buildTerrain } from "./terrain";
 
 export function onRoad(road: Road, s: number, heading: number) {
   const p = road.at(Math.min(road.length - 8, Math.max(8, s)));
-  const yaw = road.zone !== "roundabout" && Math.cos(p.yaw - heading) < 0 ? p.yaw + Math.PI : p.yaw;
+  const reverse = road.oneWay ? road.oneWay < 0 : road.zone !== "roundabout" && Math.cos(p.yaw - heading) < 0;
+  const yaw = reverse ? p.yaw + Math.PI : p.yaw;
   // +Z is forward. In the right-handed scene local -X is the right lane.
-  const offset = road.half * (road.half >= 7 ? .25 : .45);
+  const offset = road.oneWay ? 0 : road.half * (road.half >= 7 ? .25 : .45);
   const position = new Vector3(p.x - offset * Math.cos(yaw), p.y + .55, p.z + offset * Math.sin(yaw));
   return { position, yaw };
 }
@@ -71,11 +72,37 @@ export interface RoadStart {
   level?: "deck" | "land";
 }
 
+const bridgeStart = (map: Network) => onRoad(map.bridge, 631, Math.PI);
+
+/** Look west from the south bank. The first bend frames the cables and
+ * river before the three-way junction at the foot of Kuimen Bridge. */
+export function scenicStart(map: Network): RoadStart {
+  const bank = map.roads.find(r => r.name === "奉利路")!;
+  const s = 272;
+  return { name: "奉利路 · 南岸江景", arrival: onRoad(bank, s, bank.at(s).yaw + Math.PI) };
+}
+
 export function roadStarts(map: Network) {
-  const starts: RoadStart[] = [];
+  const starts: RoadStart[] = [scenicStart(map), {
+    name: map.bridge.name, arrival: bridgeStart(map),
+  }];
+  // Snap viewpoints to a lane, keeping the car out of the guardrails.
+  for (const [name, x, z] of [["盘山公路", -1519, -2669], ["清水桥西口", -1416, -754]] as const) {
+    const p = map.nearest(x, z, 8);
+    if (p) starts.push({ name, arrival: onRoad(p.road, p.s, p.yaw) });
+  }
   function inbound(road: Road, atEnd: boolean, distance: number) {
     const s = atEnd ? road.length - distance : distance;
     return onRoad(road, s, road.at(s).yaw + (atEnd ? 0 : Math.PI));
+  }
+  // Arrive on the hillside with room to see the bend before the bridge.
+  for (const name of ["梅溪河大桥", "九流子大桥"]) {
+    const bridge = map.roads.find(r => r.name === name);
+    if (!bridge) continue;
+    const end = name === "梅溪河大桥" ? bridge.points.at(-1)! : bridge.points[0];
+    const touches = (p: Vec2) => p.x === end.x && p.z === end.z;
+    const road = map.roads.find(r => r.zone === "hill" && (touches(r.points[0]) || touches(r.points.at(-1)!)));
+    if (road) starts.push({ name, arrival: inbound(road, touches(road.points.at(-1)!), 49) });
   }
   for (const bridge of map.overpasses) {
     const p = bridge.at(bridge.crossing);
@@ -140,8 +167,11 @@ export function atPlace(map: Network, place: Network["places"][number]) {
     const offset = (entry.kind === "gate" ? -1 : 1) * Math.max(0, road.half - 3);
     return { position: new Vector3(x + offset * Math.sin(yaw), y + .55, z + offset * Math.cos(yaw)), yaw };
   }
-  const reverse = s < road.length / 2;
-  const distance = Math.min(58, road.length * .36);
+  // Approach the larger façades and Yidou Gate from the east. The
+  // preceding bend frames them without pointing a car out of its lane.
+  const east = ["夔州博物馆", "奉节县人民医院", "宝塔坪码头", "依斗门"].includes(place.name);
+  const reverse = east || s < road.length / 2;
+  const distance = Math.min(east ? 77 : 58, road.length * .36);
   const p = road.at(s + (reverse ? distance : -distance));
   return onRoad(road, p.s, p.yaw + (reverse ? Math.PI : 0));
 }
@@ -175,14 +205,13 @@ export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapDa
   const streets = buildRoads(ctx, phys, map);
   const bridges = buildBridges(ctx, phys, map, material);
   const scenery = buildScenery(ctx, phys, map, material, terrain.shade);
-  const spawn = onRoad(map.bridge, 631, Math.PI);
+  const spawn = bridgeStart(map);
 
   function follow(p: Vec2, seconds: number, velocity?: Vec2) {
     terrain.follow(p.x, p.z, velocity);
     ridges.follow(p.x, p.z);
-    const site = scenery.update(p, seconds, velocity);
+    scenery.update(p, seconds, velocity);
     terrain.shade.update();
-    return site;
   }
   function reset(p: Vec2) {
     scenery.reset();
@@ -197,7 +226,7 @@ export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapDa
   }
 
   return {
-    spawn, map, follow, reset, arrive, stream: scenery.stream,
+    spawn, map, follow, reset, arrive, prepare: terrain.prepare, stream: scenery.stream,
     dispose() {
       scenery.dispose();
       bridges.dispose();

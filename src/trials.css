@@ -1,0 +1,190 @@
+/* Slanted, hand-lettered title stays the same on devices without Chinese display fonts. */
+#menuTitle { margin: .27em 0 .51em; }
+#menuTitle img { display: block; width: min(100%,6.56em); filter: drop-shadow(0 3px 8px #21132e3d); }
+#trials, #finish {
+  --mint: #8bf2ce; background: #221e2e; border: 1px solid #fff1f442; color: var(--ivory);
+  border-radius: 10px; padding: 0; overscroll-behavior: contain;
+  box-shadow: 0 25px 80px #0e0b2078;
+}
+#trials::backdrop, #finish::backdrop { background: #14112299; backdrop-filter: blur(5px); }
+#trials { width: min(94vw,1110px); height: min(94dvh,705px); max-height: 94dvh; }
+#trials[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+#trials header, #trials footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 11px 20px; gap: 12px;
+}
+#trials header { border-bottom: 1px solid var(--line); }
+#trials h2, #finish h2 { font: 900 italic 27px/1.2 var(--type); margin: 0; }
+#trials h2 span { margin-left: 8px; font: 600 12px var(--mono); color: var(--rose); letter-spacing: .14em; }
+#closeTrials { font-size: 26px; width: 36px; height: 36px; }
+#closeTrials:focus-visible { outline-offset: 0; }
+.stageBody { display: grid; grid-template-columns: min(47vw,488px) minmax(0,1fr); min-height: 0; }
+#routes {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-auto-rows: minmax(42px,1fr); overflow-y: auto; min-height: 0;
+}
+#routes button {
+  padding: 0 clamp(10px,1.2vw,18px); min-height: 0; text-align: left;
+  border: solid #ffeff020; border-width: 0 1px 1px 0;
+  display: grid; grid-template-columns: 24px 1fr auto; align-content: center; align-items: center;
+  gap: 6px 4px; white-space: nowrap;
+}
+#routes button:focus-visible { outline-offset: -3px; }
+#routes button:hover { background: #383148; }
+#routes button[aria-pressed=true] {
+  background: linear-gradient(100deg,#b6ffe6,#79e5ca); color: #212032;
+}
+#routes span, #routes em { font: bold 12px var(--mono); }
+#routes span { grid-row: span 2; font-size: 13px; opacity: .66; }
+#routes small { grid-column: 2 / -1; font: 12px var(--mono); opacity: .81; }
+#routes b { font-size: 17px; }
+.routeDetail {
+  display: grid; grid-template-rows: minmax(0,1fr) auto; min-height: 0;
+  background: #302a3d; border-left: 1px solid #ffeff024;
+}
+#raceMap { display: block; width: 100%; height: 100%; min-height: 0; }
+.routeCopy { padding: 18px 24px; position: relative; border-top: 1px solid #fff3ea21; }
+.routeCopy small { font: 600 13px var(--mono); color: var(--mint); }
+.routeCopy h3 { font-size: 25px; margin: 7px 0; }
+.routeCopy p { font-size: 14px; margin: 0; }
+#routeHelp { font-size: 13px; margin-top: 9px; color: #dfd1e5; }
+.courseCredits { position: absolute; bottom: 100%; right: 0; font-size: 10px; background: #282637ce; padding: 3px 7px; }
+.courseCredits a { color: #f4e9ea; }
+#trials footer { border-top: 1px solid #fff3ea33; }
+#trialCar, #trials footer button, #finish button {
+  border-radius: 4px; padding: 0 17px; min-height: 44px; font-weight: 600; font-size: 15px;
+}
+#trialCar { background: #352f45; border: 1px solid #fdf4e953; margin-right: auto; }
+#launchTrial, #retryTrial { color: var(--ink); background: var(--mint); min-width: 156px; }
+#launchTrial:hover, #retryTrial:hover { background: #e0fff3; }
+#quitTrial, #moreTrials { color: var(--rose); }
+#finish {
+  text-align: center; width: min(420px,92vw); padding: clamp(17px,4vw,38px);
+  background: linear-gradient(155deg,#3c324c,#201e2f);
+}
+#finishCar { color: var(--rose); font: 600 14px var(--mono); }
+#finish #finishTitle { margin-top: 25px; }
+#finishTime { display: block; font: 700 clamp(34px,8vw,50px)/1.3 var(--mono); color: var(--mint); margin-top: 8px; }
+#finishBest { margin: 6px 0 26px; font-size: 13px; }
+#retryTrial { width: 100%; margin-bottom: 10px; }
+#finish div { display: flex; justify-content: space-between; }
+
+.racing :is(#dreamRadio,#dreamCaption,#driveHints) { display: none; }
+#timer {
+  display: flex; flex-direction: column; gap: 2px;
+  position: fixed; z-index: 5; top: var(--inset); left: 50%; translate: -50%;
+  width: clamp(270px,24vw,352px); padding: 9px 15px 12px;
+  border-radius: 6px; overflow: hidden; background: #1f1935dc;
+  border: 1px solid #fff8e150; font-size: 13px;
+}
+#timer span { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 5px; white-space: nowrap; }
+#timer small { font-size: 12px; font-variant-numeric: tabular-nums; }
+#timer strong { font: bold 24px var(--mono); }
+#timer b { font-weight: 500; }
+#timer i { position: absolute; bottom: 0; left: 0; width: 100%; height: 4px; background: #6effd1; transform-origin: left; }
+#runGates, #runDelta.ahead { color: #8dffdc; }
+#timer .warning { color: #ffca8f; }
+#runDelta { color: #fac8d7; }
+#countdown {
+  position: fixed; z-index: 5; top: 31%; left: 50%; translate: -50% -50%;
+  color: #fffaf0; text-shadow: 0 3px 0 #882e52, 0 7px 32px #2f153abc;
+  font: italic 900 clamp(40px,9vmin,96px)/1 var(--type); pointer-events: none;
+}
+@media (max-width: 970px), (max-height: 695px) {
+  #routes button { padding-inline: 10px; grid-template-columns: 21px 1fr auto; }
+  #routes b { font-size: 15px; }
+  .routeCopy { padding: 12px 16px; }
+  .routeCopy h3 { font-size: 21px; }
+  #timer { width: 224px; padding: 6px 10px 9px; }
+  #timer strong { font-size: 19px; }
+  #timer small { font-size: 11px; }
+}
+@media (max-aspect-ratio: 1/1) {
+  #menuTitle img { width: min(90%,6.95em); }
+}
+@media (max-height: 575px) {
+  #menuTitle { margin: 0 0 5px; }
+  #trials header, #trials footer { padding-block: 4px; }
+  #trials footer button, #trialCar { min-height: 38px; }
+  .routeCopy { padding-block: 8px; }
+  .routeCopy p { font-size: 12px; }
+  .routeCopy h3 { display: none; }
+  #routeVia { margin-top: 3px; }
+  #routeHelp { font-size: 11px; margin-top: 5px; }
+  #routes { grid-auto-rows: minmax(39px,1fr); }
+  #routes button { gap: 1px; }
+  #countdown { top: 38%; }
+}
+@media (max-width: 740px) {
+  #timer { width: 199px; font-size: 11px; }
+  #timer small { font-size: 10px; }
+  #timer strong { font-size: 17px; }
+  #trials header, #trials footer { padding-inline: 11px; gap: 6px; }
+  #trials footer button, #trialCar { padding: 0 6px; font-size: 13px; min-width: 0; }
+  #launchTrial { flex: 1; }
+  #routes button { padding-inline: 7px; }
+  #routes span, #routes em { font-size: 11px; }
+  #routes b { font-size: 14px; }
+}
+@media (max-width: 892px) {
+  #routes button { grid-template-columns: 1fr auto; }
+  #routes em { font-size: 11px; }
+  #routes span { display: none; }
+  #routes small { grid-column: 1/-1; font-size: 11px; }
+}
+@media (max-width: 692px) and (orientation: landscape) {
+  .stageBody { grid-template-columns: 50% minmax(0,1fr); }
+  #routes b { font-size: 12px; }
+  #routes em { font-size: 10px; }
+  #routes button { padding-inline: 5px; }
+  .routeCopy { padding-inline: 10px; }
+  .routeCopy small { font-size: 12px; }
+}
+@media (max-width: 690px) and (min-height: 510px) {
+  .stageBody { grid-template-columns: 100%; grid-template-rows: clamp(200px,38dvh,329px) minmax(0,1fr); }
+  #routes { grid-auto-rows: minmax(0,1fr); }
+  #routes button { padding: 0 8px; gap: 2px; }
+  #routes b { font-size: clamp(12px,3.6vw,16px); }
+  .routeDetail { border-left: none; }
+  .routeCopy { padding: 10px 12px; }
+  .routeCopy p { font-size: 12px; }
+  .routeCopy h3 { display: none; }
+  #routeVia { margin-top: 4px; }
+  #routeHelp { font-size: 11px; margin-top: 4px; }
+}
+@media (max-width: 550px) {
+  #timer { right: var(--edge); left: auto; translate: none; width: min(206px,100vw - 140px); }
+  .racing.touch .mobileTopBar { top: calc(var(--inset) + 58px); }
+  #atlas #otherLevel, #atlas #travel { white-space: normal; max-width: 100px; }
+}
+@media (max-width: 375px) {
+  #trials footer button, #trialCar { font-size: 12px; }
+  #routes button { padding-inline: 5px; }
+  #timer { padding-inline: 5px; }
+  #routes em { font-size: 10px; }
+}
+#atlas .racePin {
+  position: absolute; top: 0; left: 0; min-height: 0;
+  width: 30px; height: 30px; border-radius: 50%;
+  background: #aaf8db; border: 2px solid #252132;
+  box-shadow: 0 2px 4px #08051b70; touch-action: manipulation;
+}
+#atlas .racePin::before {
+  content: ""; position: absolute; top: 6px; left: 6px;
+  width: 13px; height: 14px;
+  background: repeating-conic-gradient(#252132 0 25%,transparent 0 50%) 0 0/6px 6px;
+  border-left: 2px solid #252132;
+  clip-path: polygon(0 0,100% 0,100% 65%,13% 65%,13% 100%,0 100%);
+  transform: skewX(-7deg);
+}
+#atlas .racePin:hover { background: #fff4ed; }
+@media (max-height: 416px) and (orientation: landscape) {
+  #trials header { padding-block: 1px; }
+  #trials h2 { font-size: 21px; }
+  #routes { grid-auto-rows: minmax(29px, 1fr); }
+  #routes button { min-height: 29px; }
+  #routes span { grid-row: auto; }
+  #routes small { display: none; }
+  #finish #finishTitle { margin-top: 8px; }
+  #finishBest { margin-bottom: 7px; }
+}

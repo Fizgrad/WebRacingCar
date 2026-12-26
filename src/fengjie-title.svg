@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 608 104" fill="#fff9ea">
+  <title>重庆 · 奉节县</title>
+  <!-- Five drawn title glyphs. The slanted terminals repeat the road markings. -->
+  <g transform="translate(16 1) skewX(-9)">
+    <path d="M11 9 87 3 82 13 11 18ZM2 22H98L93 32H2ZM9 36H89V72H9ZM24 45V50H74V45ZM24 58V63H74V58ZM7 76H92L87 85H7ZM0 89H99L94 99H0Z" fill-rule="evenodd"/>
+    <path d="M42 12H57V94H42Z"/>
+    <g transform="translate(112)">
+      <path d="M47 3H66L72 14H96L91 27H26V54Q26 81 15 98H0Q11 76 11 52V14H53Z"/>
+      <path d="M30 40H95L90 53H65Q70 72 98 98H77Q63 84 57 69Q48 86 31 98H12Q42 76 47 53H30Z"/>
+      <path d="M49 30H65L63 55H47Z"/>
+    </g>
+    <path fill="#ffb5d2" d="M240 27 245 45 261 51 245 57 240 75 235 57 219 51 235 45Z"/>
+    <g transform="translate(270)">
+      <path d="M6 10H94L89 20H6ZM11 24H88L83 34H11ZM1 38H99L94 48H1Z"/>
+      <path d="M44 2H60Q54 48 8 70L0 60Q38 39 44 2ZM66 38Q77 52 100 59L91 70Q64 60 51 39Z"/>
+      <path d="M24 58H77L72 68H24ZM10 74H91L86 85H10ZM43 51H58V100H43Z"/>
+    </g>
+    <g transform="translate(382)">
+      <path d="M1 14H98L92 27H1ZM19 3H35V38H19ZM64 3H80V38H64ZM6 43H91V73Q91 83 81 83H61L56 70H75V56H46V100H30V56H6Z"/>
+    </g>
+    <g transform="translate(493)">
+      <path d="M12 5H87V62H72V16H27V62H12ZM25 23H76V33H25ZM25 40H76V50H25ZM0 56H99L93 68H0Z"/>
+      <path d="M33 65H51L30 86 69 83 60 73H78L99 99H81L77 94 8 99V87Z"/>
+    </g>
+  </g>
+</svg>

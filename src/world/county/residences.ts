@@ -1,6 +1,7 @@
 import { Finish, type Tint } from "../sceneryMesh";
 import { balcony, cooling, shop } from "./facades";
 import { cream, jade, pane, plaster, slate, step, tile, tint, zinc } from "./palette";
+import { atrium, bayWindows, gallery, laneShops, marquee, walkup, type Front, type House } from "./rowhouses";
 import { Building } from "./signs";
 import type { TownBlock } from "./town";
 
@@ -10,11 +11,14 @@ const ochre: Tint = [.698,.526,.355];
 const porcelain: Tint = [.88,.891,.853];
 const oldWalls: Tint[] = [tile, [.73,.7,.636], ceramic, [.67,.696,.698], [.755,.698,.58], tint(tile,.87)];
 const newWalls: Tint[] = [ceramic, [.834,.756,.636], porcelain, [.83,.813,.738], [.751,.778,.756]];
+const galleryWalls: Tint[] = [tile,[.762,.745,.692],[.718,.775,.7],cream];
+const walkupWalls: Tint[] = [[.807,.805,.786],[.788,.763,.657],[.717,.766,.792],ceramic];
+const shopStone: Tint[] = [[.598,.355,.281],[.552,.436,.378],[.655,.464,.393]];
 const deep: Tint = [.184,.284,.295];
 const cap: Tint = [.588,.289,.20];
 
 export function quarterOf(block?: TownBlock): Quarter {
-  if (!block) return "lane";
+  if (!block || block.center.x > 6900) return "lane";
   if (block.riverside || (block.center.x < -1650 && block.half >= 5)) return "river";
   return block.half >= 6 ? "avenue" : "lane";
 }
@@ -23,57 +27,107 @@ export function parcelsIn(span: number) {
   return Math.min(4, Math.max(1, Math.floor((span+1)/13.6)));
 }
 
-export function homeId(index: number, rank: number, flipped: boolean, offset: number) {
-  return (rank * 5 + index * 3 + (flipped ? 7 : 0) + offset) % 16;
+// Each district reuses sixteen resident meshes. Resolve the location and
+// seed identically for the street and its ten-triangle distant counterpart.
+export function homeId(index: number, rank: number, flipped: boolean, offset: number, block?: TownBlock) {
+  const name = block?.road.name;
+  const street = name ? name.charCodeAt(0) + 3*name.charCodeAt(name.length-1) : 0;
+  const id = (rank * 5 + index * 3 + (flipped ? 7 : 0) + offset + street) % 16;
+  if (!block) return id;
+  // Select from the same fixed bank for each of the three street widths.
+  // Baotaping and the old downtown have concrete walk-ups on contour rows.
+  // The western extension has taller glazed commercial podiums.
+  if (block.center.x > 6900) return [0,1,2,3,4,5,7,9,10,13,15,2,0,1,5,7][id];
+  if (block.center.x < -1650) return id < 6 ? id+8 : id;
+  if (quarterOf(block) === "river") return id < 3 ? id+3 : id;
+  return id;
 }
 
-/** A 12 m shopfront is one unit of a stepped residential row. A glass
- * commercial floor follows the shops on the river and in the new district. */
-function levels(quarter: Quarter, id: number) {
-  const storeys = { lane: [5,6,4,6,7,5], avenue: [7,8,6,9,6,7], river: [5,8,6,10,7,4] }[quarter];
-  const floors = storeys[id % storeys.length];
-  const lobby = quarter === "river" ? 8.32 : 4.74;
-  return { floors, lobby, height: lobby + 3.04 * floors };
+const fronts: Record<Quarter, Front[]> = {
+  lane: ["walkup","walkup","gallery","tile","walkup","gallery","tile","tile",
+    "bay","walkup","tile","atrium","tile","gallery","bay","walkup"],
+  avenue: ["walkup","gallery","tile","walkup","bay","tile","atrium","tile",
+    "atrium","bay","tile","walkup","bay","tile","tile","gallery"],
+  river: ["walkup","walkup","gallery","tile","bay","tile","atrium","bay",
+    "atrium","bay","tile","atrium","bay","tile","atrium","tile"],
+};
+const storeys: Record<Quarter, number[]> = {
+  lane: [5,6,4,6,5,6,7,4,6,5,5,7,6,4,5,7],
+  avenue: [6,4,7,5,8,6,8,7,10,6,8,5,9,7,6,4],
+  river: [5,6,4,5,9,7,9,10,12,6,10,11,8,6,13,7],
+};
+
+function design(quarter: Quarter, id: number): House {
+  const front = fronts[quarter][id], floors = storeys[quarter][id];
+  const old = quarter === "lane", glazed = front === "atrium";
+  const lobby = glazed || (quarter === "river" && id >= 3) ? 8.32 : 4.74;
+  const height = lobby + 3.04 * floors;
+  const columns = glazed ? 6 : front === "walkup" || front === "bay" ? 5 : 3+id%2;
+  let wall = old ? oldWalls[id%oldWalls.length] : newWalls[id%newWalls.length];
+  let trim = old ? (id%2 ? tile : plaster) : id%3 ? ochre : tint(wall,.75);
+  if (front === "walkup") {
+    wall = walkupWalls[id%4];
+    trim = id%2 ? tint(wall,.84) : [.471,.553,.606];
+  } else if (front === "gallery") {
+    wall = galleryWalls[id%4];
+  } else if (glazed) {
+    wall = shopStone[id%3];
+    trim = tint(wall,.73);
+  }
+  return { id, front, floors, height, lobby, wall, trim, columns };
 }
+
+// No new profile allocations during streaming.
+const homes = {
+  lane: fronts.lane.map((_,id) => design("lane",id)),
+  avenue: fronts.avenue.map((_,id) => design("avenue",id)),
+  river: fronts.river.map((_,id) => design("river",id)),
+};
 
 export function homeHeight(quarter: Quarter, id: number) {
-  return levels(quarter, id).height;
+  return homes[quarter][id].height;
 }
 
 function gableColumns(quarter: Quarter, id: number) {
   return (quarter === "lane" ? 2 : 3) + Number(id%3 === 1);
 }
 
+function gableStyle(front: Front, id: number) {
+  return front === "atrium" ? "curtain" : front === "walkup" || front === "gallery" ? "grille" : id%4 === 3;
+}
+
 /** Ten triangles inside the detailed footprint keep a street legible
  * beyond shop-sign distance. Shared floors and colours survive the fade. */
 export function houseOutline(g: Building, quarter: Quarter, id: number) {
-  const old = quarter === "lane";
-  const { floors, height } = levels(quarter,id);
-  const wall = old ? oldWalls[id%oldWalls.length] : newWalls[id%newWalls.length];
-  const count = floors + (quarter === "river" ? 3 : 2);
+  const { front, wall, floors, height, lobby, columns } = homes[quarter][id];
+  const baseFloor = -(lobby+1.9)/3.04;
+  const wide = front === "atrium" ? "curtain" : front === "walkup" || front === "gallery" ? "grille"
+    : front === "bay" || (front === "tile" && quarter !== "lane");
   for (const s of [-1,1]) {
     const z = 4.5+s*4.24, x = s*5.82;
-    g.bays(wall,[-5.82,-1.9,z],[5.82,-1.9,z],height+1.9,3+id%2,count,s < 0 && !old);
-    g.bays(tint(wall,.965),[x,-1.9,.26],[x,-1.9,8.74],height+1.9,gableColumns(quarter,id),count,id%4 === 3);
+    g.bays(wall,[-5.82,-1.9,z],[5.82,-1.9,z],height+1.9,s < 0 ? columns : 4,floors,s < 0 && wide,baseFloor);
+    g.bays(tint(wall,.965),[x,-1.9,.26],[x,-1.9,8.74],height+1.9,gableColumns(quarter,id),floors,gableStyle(front,id),baseFloor);
   }
-  g.quad(step,[-5.82,height,.26],[5.82,height,.26],[5.82,height,8.74],[-5.82,height,8.74]);
+  g.quad(front === "walkup" || front === "gallery" ? slate : step,[-5.82,height,.26],[5.82,height,.26],[5.82,height,8.74],[-5.82,height,8.74]);
 }
 
 function shops(g: Building, id: number, near: boolean, quarter: Quarter) {
   const river = quarter === "river";
   for (const side of [-1,1]) {
-    const sign = id*2 + (side < 0 ? 1 : 0);
+    const sign = (id*2 + (side < 0 ? 1 : 0) + (river ? 13 : quarter === "lane" ? 0 : 7))%32;
     const x = side * 3;
     if (near) shop(g, x, 5.839, sign, true, river ? 0 : [0,2,3,0,4,3,2][sign%7]);
     else {
-      g.panel("window", sign%3 === 1 ? tint(zinc,.63) : pane, x,1.65,-.18,5.47,2.93);
+      g.panel(sign%3 === 1 ? "shutter" : "window", sign%3 === 1 ? tint(zinc,.63) : pane, x,1.65,-.18,5.47,2.93);
       g.sign(sign,x,3.84,-.48,5.74,1.09,sign%3 === 0);
     }
     // The same shop turns the corner onto the side street. Wrap the
     // glass at podium level, keeping the end of the wall for utilities.
     const end = side*6.054;
     const depth = river ? 8.42 : 5.62 + sign%3;
-    if (quarter !== "lane" || sign%3 !== 0) {
+    if (quarter === "lane" && sign%3 === 0) {
+      g.bays(tint(step,.83),[end,.65,.52],[end,.65,6.47],2.66,2,1,"grille");
+    } else {
       g.bays(deep,[end,.026,.22],[end,.026,depth],3.16,3,1,true);
       g.sign(sign,end,3.84,(depth+.22)/2,depth-.22,1.09,sign%3 === 0,-side*Math.PI/2);
       if (near) {
@@ -89,7 +143,11 @@ function shops(g: Building, id: number, near: boolean, quarter: Quarter) {
   g.box(step,0,4.54,4.5,12.16,.24,9.68);
   if (river) {
     g.panel("factory", tint(pane,1.46),0,6.32,-.16,11.78,3.21);
-    for (const i of [-2,-1,0,1,2]) g.box(ochre,i*2.93,6.32,-.29,.18,3.31,.55);
+    for (const i of [-2,-1,0,1,2]) {
+      const x = i*2.93;
+      if (near) g.box(ochre,x,6.32,-.29,.18,3.31,.55);
+      else g.quad(ochre,[x-.09,4.66,-.58],[x+.09,4.66,-.58],[x+.09,7.98,-.58],[x-.09,7.98,-.58]);
+    }
     g.box(ochre,0,8.04,4.12,12.19,.42,10.13);
     g.box(porcelain,0,8.28,4.1,12.26,.156,10.28);
     if (near) {
@@ -101,29 +159,63 @@ function shops(g: Building, id: number, near: boolean, quarter: Quarter) {
 
 export function shopHouse(quarter: Quarter, id: number, near: boolean) {
   const g = new Building();
-  const { height: h, lobby, floors } = levels(quarter, id);
+  const house = homes[quarter][id];
+  const { height: h, lobby, floors, wall, trim, front } = house;
   const old = quarter === "lane", river = quarter === "river";
-  const wall = old ? oldWalls[id%oldWalls.length] : newWalls[id%newWalls.length];
-  const trim = old ? (id%2 ? tile : plaster) : id%3 ? ochre : tint(wall,.75);
-  const bay = old && id%2 ? 1.16 : .72;
   g.box(wall,0,(h-2.45)/2,4.55,12,h+2.45,8.95);
   g.box(tint(step,.83),0,.65,4.52,12.04,5.11,9.11);
-  shops(g,id,near,quarter);
-  // Regular stair openings on the gables. Enclosed bays and deeper
-  // balconies face the street, with the utility risers between them.
+  if (front === "atrium") marquee(g,house,near);
+  else if (front === "walkup" || front === "gallery") laneShops(g,house,near);
+  else shops(g,id,near,quarter);
   g.bays(wall,[-5.94,lobby,9.061],[5.94,lobby,9.061],h-lobby,4,floors);
   for (const side of [-1,1]) {
-    const x = 6.026*side, u = 3.93*side;
-    g.bays(tint(wall,.965),[x,lobby,.19],[x,lobby,8.95],h-lobby,gableColumns(quarter,id),floors,id%4 === 3);
-    if (id%3 !== 1) {
+    const x = 6.026*side;
+    g.bays(tint(wall,.965),[x,lobby,.19],[x,lobby,8.95],h-lobby,gableColumns(quarter,id),floors,gableStyle(front,id));
+    if (front === "atrium" || front === "bay") {
+      const z = front === "atrium" ? 5.91 : 2.94;
+      const face = side*6.212;
+      if (near) g.box(trim,side*6.1,(h+lobby)/2,z,.19,h-lobby,2.35);
+      else {
+        const rim = side*6.162;
+        g.quad(trim,[rim,lobby,z-1.16],[rim,lobby,z+1.16],[rim,h,z+1.16],[rim,h,z-1.16]);
+      }
+      g.bays(deep,[face,lobby,z-.82],[face,lobby,z+.82],h-lobby,1,floors,true);
+    } else if (front === "gallery" || front === "walkup") {
+      for (let j=1; j<=floors; j++) {
+        const y = lobby+3.04*j;
+        const face = side*6.069;
+        g.quad(trim,[face,y-.23,.08],[face,y-.23,9],[face,y,9],[face,y,.08]);
+        if (near && j <= 4 && (j+id+side)%3 !== 0) {
+          const z = 4.68 + (j%2)*.83;
+          g.box(porcelain,side*6.12,y-2.31,z,.24,.546,.95);
+          const u = side*6.244;
+          g.quad(slate,[u,y-2.52,z-.282],[u,y-2.52,z+.15],[u,y-2.11,z+.15],[u,y-2.11,z-.282]);
+        }
+      }
+    } else if (id%3 !== 1) {
       const z = id%3 === 2 ? (old ? 4.57 : 6.02) : .36;
       g.box(trim,x,(h+lobby)*.5,z,.27,h-lobby,.46);
     }
+  }
+  if (front === "atrium") atrium(g,house,near);
+  else if (front === "bay") bayWindows(g,house,near);
+  else if (front === "tile") tiled(g,house,near,old,river);
+  else if (front === "walkup") walkup(g,house,near);
+  else gallery(g,house,near);
+  return g;
+}
+
+// Tiled stair openings and deeper enclosed bays, with the utility risers between them.
+function tiled(g: Building, house: House, near: boolean, old: boolean, river: boolean) {
+  const { id, height: h, lobby, floors, wall, trim } = house;
+  const bay = old && id%2 ? 1.16 : .72;
+  for (const side of [-1,1]) {
+    const u = 3.93*side;
     g.box(trim,side*5.83,lobby+(h-lobby)/2,-.18,.34,h-lobby,.68);
     const enclosed = (!old && id%4 !== 1) || (side < 0) === (id%2 === 0);
     const depth = enclosed ? bay : .26;
     g.box(wall,u,(h+lobby)/2,.12-depth/2,3.45,h-lobby,depth);
-    g.bays(wall,[u-1.715,lobby,.09-depth],[u+1.715,lobby,.09-depth],h-lobby,1,floors,enclosed);
+    g.bays(wall,[u-1.715,lobby,.09-depth],[u+1.715,lobby,.09-depth],h-lobby,1,floors,old && enclosed ? "grille" : enclosed);
     if (near) {
       for (let j = 0; j <= floors; j++) {
         const y = lobby + j*3.04;
@@ -155,7 +247,7 @@ export function shopHouse(quarter: Quarter, id: number, near: boolean) {
       }
     }
   }
-  const terracotta = !river && id%3 === 2;
+  const terracotta = river && id%3 === 2;
   g.box(terracotta ? cap : trim,0,h+.18,4.18,12.28,.47,10.02);
   g.box(porcelain,0,h+.48,4.15,12.35,.155,10.14);
   const stair = id%2 ? -2.22 : 2.22;
@@ -168,7 +260,6 @@ export function shopHouse(quarter: Quarter, id: number, near: boolean) {
     g.box(trim,-stair,h+1.06,5,2.66,1.1,2.05);
     g.box(cream,-stair,h+1.65,5,2.89,.15,2.22);
   }
-  return g;
 }
 
 export function terraceHeight(id: number, tall: boolean) {
@@ -183,14 +274,36 @@ export function terrace(id: number, tall: boolean, near: boolean) {
   g.box(wall,0,h*.5,0,16,h,10);
   for (const side of [-1,1]) {
     const z = side*5.053, x = side*8.061;
-    g.bays(wall,[-7.8,0,z],[7.8,0,z],h,5,floors,true);
+    const crown = tall && id%2 === 1;
+    const top = crown ? h-6.06 : h;
+    g.bays(wall,[-7.8,0,z],[7.8,0,z],top,5,crown ? floors-2 : floors,tall ? true : "grille");
+    if (crown) g.bays(shopStone[id%3],[-7.8,top,z],[7.8,top,z],6.06,5,floors,true,floors-2);
     g.bays(tint(wall,.94),[x,0,-4.74],[x,0,4.74],h,3,floors);
-    g.box(id%2 ? ochre : tile,side*6.95,h/2,0,.48,h,10.82);
-    g.box(wall,0,h/2,z,.74,h,.49);
-    if (near) for (let j=1; j<floors; j++) g.box(tile,0,j*3.03,z,15.86,.158,.67);
+    const core = id === 1 || id === 4;
+    g.box(id%2 ? ochre : tile,side*(core ? 4.91 : 6.95),h/2,0,core ? .81 : .48,h,10.82);
+    if (core) {
+      const face = side*5.38;
+      g.box(id === 1 ? ochre : tile,0,h/2,z,3.83,h,.56);
+      g.bays(deep,[-1.31,0,face],[1.31,0,face],h,1,floors,true);
+    } else if (id === 0) g.box(wall,0,h/2,z,.74,h,.49);
+    if (near) for (let j=1; j<floors; j+=1+id%3) {
+      const y = j*3.03, front = side*5.28;
+      g.quad(id%2 ? cream : tile,[-7.92,y,front],[7.92,y,front],[7.92,y+.191,front],[-7.92,y+.191,front]);
+      g.quad(step,[-7.92,y,z],[7.92,y,z],[7.92,y,front],[-7.92,y,front]);
+    }
   }
   g.box(cream,0,h,0,16.35,.46,10.45);
-  g.box(wall,0,h+1.52,0,6.75,3.16,5.42);
-  g.box(id%2 ? cap : step,0,h+3.21,0,7.1,.25,5.9);
+  if (id === 2 || (id === 3 && !tall)) {
+    for (const side of [-1,1]) {
+      const x = side*8.17, z = side*5.22;
+      g.quad(tall ? cap : slate,[-8.17,h+.23,z],[8.17,h+.23,z],[5.39,h+2.73,0],[-5.39,h+2.73,0]);
+      g.triangle(tall ? cap : slate,[x,h+.23,-5.22],[x,h+.23,5.22],[side*5.39,h+2.73,0]);
+    }
+  } else {
+    const offset = id === 4 ? -2.53 : id === 1 ? 3.16 : 0;
+    g.box(wall,offset,h+1.52,0,6.75,3.16,5.42);
+    g.box(id%2 ? cap : step,offset,h+3.21,0,7.1,.25,5.9);
+    if (offset) g.box(ochre,-offset,h+.78,0,4.08,1.41,4.8);
+  }
   return g;
 }

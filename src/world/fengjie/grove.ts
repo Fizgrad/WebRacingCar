@@ -1,0 +1,176 @@
+import { Mesh, VertexData, type Scene, type ShaderMaterial } from "../../babylon";
+import type { Tint } from "../sceneryMesh";
+
+// Bake a handful of one-metre silhouettes once, then rotate and resize them
+// when streaming. Trunks and crowns share a single draw per tile.
+const palette: Tint[] = [
+  [.226, .404, .202], [.302, .445, .186], [.161, .328, .212], [.224, .404, .202], [.235, .391, .132],
+  [.199, .354, .164], [.147, .293, .197], [.264, .395, .154], [.192, .354, .211], [.291, .442, .181],
+  [.206, .365, .201], [.195, .349, .143],
+];
+export const windbreakTree = 8;
+export const riverTree = 10;
+export const bankScrub = 11;
+export const orchardTree = 4;
+export function crownRadius(type: number) {
+  if (type===2 || type===3 || type===9) return type===2 ? .551 : .614;
+  if (type===windbreakTree) return .393;
+  return type===orchardTree ? .545 : .427;
+}
+const trunk: Tint = [.278, .196, .139];
+type TreeVertex = [x: number, y: number, z: number, nx: number, ny: number, nz: number,
+  red: number, green: number, blue: number, u: number, v: number];
+const tau = 2 * Math.PI;
+
+function shape(type: number, lod: number, variant: number) {
+  const bush = type === bankScrub || (type >= 5 && type < windbreakTree);
+  const width = (bush ? .8 : crownRadius(type)) * (.956 + .057*variant);
+  const leaf = palette[type];
+  const vertices: TreeVertex[] = [], indices: number[] = [];
+  const vertex = (x: number, y: number, z: number, nx: number, ny: number, nz: number,
+    shade: number, tint = leaf, u = -1, v = -1) => {
+    vertices.push([x,y,z,nx,ny,nz,tint[0]*shade,tint[1]*shade,tint[2]*shade,u,v]);
+    return vertices.length-1;
+  };
+
+  if (!bush) {
+    const stem = vertex(.018,.631,.012,.376,.911,.171,.854,trunk);
+    for (let i=0; i<3; i++) {
+      const a = i*tau/3, s = Math.sin(a), c = Math.cos(a);
+      const radius = type===riverTree ? .056 : .033;
+      vertex(s*radius,-.21,c*radius,s,0,c,.68,trunk);
+      indices.push(1+i,1+(i+1)%3,stem);
+    }
+    if (!lod) {
+      for (const side of [-1,1]) {
+        const a = vertex(-.03,.16,0,0,.35,1,.66,trunk);
+        const b = vertex(.03,.16,0,0,.35,1,.77,trunk);
+        const tip = vertex(side*width*.65,.51,side*.12,0,.35,1,.81,trunk);
+        indices.push(a,b,tip);
+      }
+    }
+  }
+
+  // Fixed, inclined branches instead of camera-facing billboards. Retain the
+  // main fork and a broad pitched crown when seen from across the valley.
+  function bough(i: number, angle: number, radius: number, bottom: number, top: number,
+    lean: number, offset: number, cap = false) {
+    const s = Math.sin(angle), c = Math.cos(angle);
+    const tile = (variant+i+type)%4;
+    const k = vertices.length;
+    for (const up of [0,1]) for (const side of [-1,1]) {
+      const along = radius*side, across = offset + lean*(up-.5);
+      const x = c*along + s*across, z = c*across - s*along;
+      const y = (cap ? bottom+.092*Math.sin(side+variant+up) : up ? top : bottom) + side*.024;
+      const slope = cap ? .18 : (up ? .92 : -.43);
+      const shade = cap ? .73 : .61+.59*up;
+      vertex(x,y,z,x/width,slope,z/width,shade,leaf,
+        ((tile&1)+.5+.49*side)*.5, ((tile>>1)+.01+.98*up)*.5);
+    }
+    if (cap) {
+      // Fold the upper spray over the fork. A flat lid would turn into
+      // a horizontal line when seen edge-on from the road.
+      const peak = vertex(.046,top,-.032,0,1,0,1.22,leaf,(tile%2+.5)*.5,((tile>>1)+.5)*.5);
+      indices.push(k,k+1,peak, k+1,k+3,peak, k+3,k+2,peak, k+2,k,peak);
+    } else {
+      indices.push(k,k+1,k+2, k+2,k+1,k+3);
+    }
+  }
+
+  if (type === bankScrub) {
+    // A low, uneven skirt along the contour and shorter sprays cascading
+    // downhill. Their roots sit behind the cut face, not on a shelf.
+    bough(0,.04,1.36,-.43,.98,.25,-.09);
+    bough(1,.26,1.12,-.52,.57,.59,-.48);
+    bough(2,-.61,.94,-.35,.79,-.69,-.22);
+    if (!lod) {
+      bough(3,1.31,.76,-.41,.69,.42,.53);
+      bough(4,1.62,.89,-.35,.88,-.47,-.53);
+    }
+    return { vertices, indices };
+  }
+
+  const phase = variant*2.4;
+  const base = bush ? -.26 : type===windbreakTree ? .23 : .156;
+  const r = width*1.206;
+  bough(0,phase,r,base,1.06,.61*width,0);
+  bough(1,phase+1.54,r*.968,base+.04,1.02,-.58*width,.055);
+  if (!bush) bough(2,phase+.67,r,.38,1,r*1.98,0,true);
+  if (!bush && lod < 2) {
+    bough(3,phase+2.34,r*.89,base-.037,.865,.43*width,-.34*width);
+    if (!lod && (type===windbreakTree || type===riverTree)) {
+      bough(4,phase+.73,r*.74,base,.732,-.24*width,.49*width);
+    }
+  }
+  return { vertices, indices };
+}
+
+type Tree = ReturnType<typeof shape>;
+
+export function forestShapes() {
+  return [0,1,2,3].map(lod => palette.map((_, type) =>
+    [0,1,2].map(variant => shape(type, lod, variant))));
+}
+
+interface Plant {
+  x: number; y: number; z: number; h: number; angle: number; tree: Tree; grade: number;
+}
+
+/** Write straight into the final buffers. Per-tree CPU work is a rotation
+ * and translation, with no per-vertex allocation or normal recalculation. */
+export class Grove {
+  private readonly plants: Plant[] = [];
+  private size = 0;
+  private count = 0;
+
+  constructor(private readonly shapes: Tree[][], private readonly sparse: Tree[][]) {}
+
+  plant(x: number, y: number, z: number, h: number, type: number, angle: number, sparse = false, grade = 0) {
+    const styles = (sparse ? this.sparse : this.shapes)[type];
+    const tree = styles[Math.floor(Math.abs(angle)*styles.length/tau)%styles.length];
+    this.size += tree.vertices.length;
+    this.count += tree.indices.length;
+    this.plants.push({ x,y,z,h,angle,tree,grade });
+  }
+
+  mesh(scene: Scene, material: ShaderMaterial) {
+    if (!this.size) return;
+    const data = new VertexData();
+    const positions = data.positions = new Float32Array(this.size*3);
+    const normals = data.normals = new Float32Array(this.size*3);
+    const colors = data.colors = new Float32Array(this.size*4);
+    const uvs = data.uvs = new Float32Array(this.size*2);
+    const branch = data.uvs2 = new Float32Array(this.size*2);
+    const indices = data.indices = this.size < 65536 ? new Uint16Array(this.count) : new Uint32Array(this.count);
+    let n = 0, k = 0;
+    for (const { x,y,z,h,angle,tree,grade } of this.plants) {
+      const s = Math.sin(angle), c = Math.cos(angle), light = .99 + .126*Math.cos(5*angle);
+      const warmth = .092*Math.sin(2.47*x+1.46*z);
+      const red = light*(1+warmth), blue = light*(1-warmth);
+      for (const i of tree.indices) indices[k++] = n+i;
+      for (const a of tree.vertices) {
+        positions[n*3] = x + h*(c*a[0] + s*a[2]);
+        positions[n*3+1] = y + h*(a[1]+grade*a[2]);
+        positions[n*3+2] = z + h*(c*a[2] - s*a[0]);
+        normals[n*3] = c*a[3] + s*a[5];
+        normals[n*3+1] = a[4];
+        normals[n*3+2] = c*a[5] - s*a[3];
+        colors[n*4] = red*a[6];
+        colors[n*4+1] = light*a[7];
+        colors[n*4+2] = blue*a[8];
+        colors[n*4+3] = 1;
+        branch[n*2] = a[9];
+        branch[n*2+1] = a[10];
+        uvs[n*2] = y;
+        uvs[n*2+1] = h;
+        n++;
+      }
+    }
+    const mesh = new Mesh("fengjie.grove",scene);
+    data.applyToMesh(mesh);
+    mesh.isPickable = false;
+    mesh.alphaIndex = -15;
+    mesh.material = material;
+    return mesh;
+  }
+}

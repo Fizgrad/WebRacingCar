@@ -1,8 +1,10 @@
 import type { StreamJobs } from "../streamQueue";
 import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
-import { random, tint } from "../county/palette";
-import { SceneryMesh, type Tint } from "../sceneryMesh";
+import { random } from "../county/palette";
+import { Grove, forestShapes, crownRadius, windbreakTree, orchardTree, riverTree } from "./grove";
+import { bridgeBanks } from "./bridgeBanks";
+import { crownAtlas } from "./crowns";
 import { leafSurface } from "../terrain";
 import type { Fengjie } from "./land";
 import type { Crown, canopyShade } from "./canopy";
@@ -10,58 +12,6 @@ import { planted, fieldEdge } from "./west";
 import { NearbyContacts, streamTiles, tileSeed } from "./stream";
 
 const SIZE = 144;
-const bark: Tint = [.24, .169, .115];
-const leaves: Tint[] = [[.197, .354, .231], [.299, .414, .17], [.131, .288, .216], [.166, .317, .236],
-  [.166, .337, .154]];
-
-/** One opaque draw per hillside tile. The roadside uses the original
- * detailed trees. Beyond those, staggered crowns follow the actual grade
- * of each trunk instead of sitting on a flat patch rotated into the hill. */
-function tree(g: SceneryMesh, x: number, y: number, z: number, h: number, type: number, turn: number, lod: number) {
-  const orchard = type === 4, evergreen = type === 2 || type === 3;
-  const w = h * (evergreen ? .278 : orchard ? .56 : .468);
-  const leaf = tint(leaves[type], .96 + .19 * Math.cos(turn * 3));
-  if (lod) {
-    // At a distance merge each crown into a small, closed volume.
-    // Retain the same silhouette, tint and wind origin as the close mesh.
-    const sides = lod === 1 ? 5 : 4;
-    g.surface(leaf, sides, 2, (i, j) => {
-      const a = turn + i * 2 * Math.PI / sides;
-      const r = w * (j === 1 ? 1.14 : .055);
-      return [x + r * Math.sin(a), y + h * (j === 2 ? 1 : j === 1 ? evergreen ? .29 : .59 : -.08),
-        z + r * Math.cos(a)];
-    }, (_, j) => .49 + .31 * j);
-    g.groupUV(y, h);
-    return;
-  }
-  g.surface(bark, 3, 1, (i, j) => {
-    const angle = turn + i * Math.PI * 2 / 3;
-    const r = h * (j ? .016 : .033);
-    return [x + Math.sin(angle) * r, y + (j ? h * .57 : -1.55), z + Math.cos(angle) * r];
-  });
-  const crown = (base: number, tip: number, radius: number, shift = 0) => {
-    const small = !!shift || orchard;
-    const sides = small ? 5 : 6, steps = evergreen ? 1 : small ? 2 : 3;
-    const dx = Math.sin(turn)*w, dz = Math.cos(turn)*w;
-    g.surface(shift ? tint(leaf, 1.13) : leaf, sides, steps, (i, j) => {
-      const angle = turn + i * 2*Math.PI/sides + .17 * j;
-      const factor = j === steps ? .018 : evergreen || j === 1 ? 1 : j ? .78 : .19;
-      const r = radius * factor * (.936 + .121 * Math.sin(i * 3.5 + turn));
-      const rise = j / steps;
-      const top = base + (tip-base)*rise + .043*Math.cos(i+turn)*factor;
-      const bias = shift - .178*rise;
-      return [x + r*Math.sin(angle) + dx*bias, y + top*h, z + r*Math.cos(angle) + dz*bias];
-    }, (_, j) => .52 + .79*j/steps);
-  };
-  if (evergreen) {
-    crown(.14, .82, w);
-    crown(.41, 1, w * .73);
-  } else {
-    crown(.16, 1, w);
-    if (!orchard) crown(.21, .71 + .12*Math.cos(turn*5), w*.64, .61);
-  }
-  g.groupUV(y, h);
-}
 
 /** Small terraces above rural roads. Rows run across the local fall
  * line. The crowns follow the relief without flattening the terrain. */
@@ -86,64 +36,126 @@ function orchards(map: Fengjie, u: number, v: number,
       for (let k=-3; k<=3; k++) {
         const side = (k + .2*rng() - .1)*4.85;
         const x = cx + nx*depth - nz*side, z = cz + nz*depth + nx*side;
-        if (map.nearest(x,z,37)) continue;
+        // The full orchard fits within 19 m of its centre.
+        if (road.distance < 56 && map.nearest(x,z,37)) continue;
         const h = 2.88 + rng()*1.38;
-        plant(x,map.ground(x,z,undefined),z,h,4,rng()*6.28);
+        plant(x,map.ground(x,z,undefined),z,h,orchardTree,rng()*6.28);
       }
     }
+  }
+}
+
+/** Give wooded folds a lower layer of joined bushes. One sample covers
+ * several crowns. Lay each patch across the local grade so both ends grow
+ * out of the hillside. Open terraces remain clear for the rural buildings. */
+function undergrowth(map: Fengjie, u: number, v: number, grove: Grove) {
+  const rng = random(tileSeed(u,v,26141));
+  const x0 = u*SIZE, z0 = v*SIZE, rows = 5;
+  for (let i=0; i<rows; i++) for (let j=0; j<rows; j++) {
+    const x = x0+(i+.11+.78*rng())*SIZE/rows;
+    const z = z0+(j+.11+.78*rng())*SIZE/rows;
+    const roll = rng(), height = rng(), color = 5+Math.floor(rng()*3);
+    if (map.nearTown(x,z) || map.shore(x,z)<46 || map.reserved(x,z,6)) continue;
+    const street = map.nearest(x,z,84);
+    if (street && street.road.zone!=="hill") continue;
+    if (street && street.distance < street.road.half + 23) continue;
+    const y = map.ground(x,z,street);
+    const dx = (map.ground(x+5,z,undefined)-y)/5;
+    const dz = (map.ground(x,z+5,undefined)-y)/5;
+    const slope = Math.hypot(dx,dz);
+    if (street && slope<.266) continue;
+    if (roll > .82+.19*slope) continue;
+    const h = 2.09+height*1.48;
+    grove.plant(x-x0,y,z-z0,h,color,Math.atan2(dx,dz),false,Math.min(.65,slope));
   }
 }
 
 export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie, jobs: StreamJobs,
   shade: ReturnType<typeof canopyShade>) {
   const material = leafSurface(ctx.scene, ctx.daylight, true);
+  const atlas = crownAtlas(ctx.scene);
+  material.setTexture("branches",atlas);
+  const banks = bridgeBanks(map, SIZE);
+  const shapes = forestShapes();
+  const approach = map.roads.find(road => road.name === "奉利路");
+  const middle = approach?.at(223);
   const forest = streamTiles(phys, jobs, SIZE, ctx.daylight.quality, "forest", (u, v, lod) => {
     const rng = random(tileSeed(u, v, 930137));
     const contacts = new NearbyContacts();
     const crowns: Crown[] = [];
-    let plantedAny = false;
-    const g = new SceneryMesh();
+    const g = new Grove(shapes[lod],shapes[lod+1]);
     const x0 = u * SIZE, z0 = v * SIZE;
+    const high = ctx.daylight.quality.detail.foliage * (lod === 1 ? 1 : .8);
     function plant(x: number, y: number, z: number, h: number, type: number, angle: number) {
-      if (lod) {
-        const keep = ctx.daylight.quality.detail.foliage * (lod === 1 ? 1 : .8);
-        // Thin by position, never by skipping draws in the layout RNG.
-        if ((tileSeed(Math.round(x*2), Math.round(z*2), 291) & 1023) / 1024 >= keep) return;
-      }
-      tree(g, x - x0, y, z - z0, h, type, angle, lod);
-      plantedAny = true;
+      const sparse = lod > 0 && (tileSeed(Math.round(x*2),Math.round(z*2),291)&1023)/1024 >= high;
+      g.plant(x - x0, y, z - z0, h, type, angle, sparse);
       if (!lod) {
         contacts.add(x, z, bodies => bodies.trunk(x, y - .5, z, .024 * h, .57 * h + .5));
-        crowns.push({ x,z,h,r: h*(type===2 || type===3 ? .3 : .49) });
+        crowns.push({ x,z,h,r: h*crownRadius(type) });
       }
     }
     orchards(map, u, v, plant);
     for (let i = 0; i < 16; i++) {
       const cx = x0 + (i%4 + rng()) * SIZE/4, cz = z0 + (Math.floor(i/4) + rng()) * SIZE/4;
-      const closest = map.nearTown(cx, cz) ? map.nearest(cx, cz, 232) : undefined;
       if (map.shore(cx, cz) < -18 || map.reserved(cx, cz, 16)) continue;
+      // Clear a whole 36 m group when even its furthest corner is
+      // more than 61 m from the road.
+      const nearTown = map.nearTown(cx,cz);
+      const closest = map.nearest(cx,cz,nearTown ? 232 : 112);
+      const roadside = closest && closest.distance <= 112;
       // Keep the existing shopfronts, apartment terraces and rural props clear.
-      const town = closest && closest.road.zone !== "hill";
+      const town = nearTown && closest && closest.road.zone !== "hill";
       if (town && (closest.distance > 60 || closest.road.zone !== "bank")) continue;
       const type = Math.floor(rng() * (town ? 2 : 4));
-      const count = 5 + Math.floor(rng() * 9);
+      const count = nearTown ? 5 + Math.floor(rng() * 9) : 9;
+      const understorey = (tileSeed(u,v,i+241)>>>0)%count;
       const size = (town ? 3.2 : 6.8) + rng() * (type >= 2 ? 6.9 : 4);
       for (let j = 0; j < count; j++) {
+        // Jitter a 3 x 3 stand in its own 36 m cell. Species and age
+        // vary by stand, but the crowns meet across cell boundaries.
         const a = j * 2.4 + rng() * .68;
         const offset = Math.sqrt(j) * (4 + 2 * rng());
-        const x = cx + Math.sin(a) * offset, z = cz + Math.cos(a) * offset;
-        if (map.shore(x, z) < 6 || map.reserved(x, z, 6)) continue;
-        const road = map.nearest(x, z, 61);
+        const x = nearTown ? cx + Math.sin(a) * offset : x0+(i%4*3+j%3+.156+.688*rng())*12;
+        const z = nearTown ? cz + Math.cos(a) * offset :
+          z0+(Math.floor(i/4)*3+Math.floor(j/3)+.156+.688*rng())*12;
+        const shore = map.shore(x,z);
+        if (shore < 6 || map.reserved(x, z, 6)) continue;
+        const road = roadside ? map.nearest(x,z,61) : undefined;
         if (town) {
           if (!road || road.road.zone !== "bank" || road.distance < 35 || road.distance > 51) continue;
-        } else if (road && (road.road.zone !== "hill" || road.distance < 35)) continue;
-        const y = map.ground(x, z, road), h = size * (.78 + .45 * rng());
-        plant(x, y, z, h, type, rng() * 6.28);
+        } else if (road && road.road.zone !== "hill") {
+          continue;
+        } else if (road && road.distance < 35) {
+          // A lower fringe beyond the farm yards. Leave the first river
+          // panorama open and the existing windbreak by the bridge intact.
+          if (road.distance < 26 || shore < 42 || (road.road === approach && road.s < 520)) continue;
+          const fringe = random(tileSeed(Math.round(x), Math.round(z), 187));
+          const h = 5.2 + fringe()*4.8;
+          plant(x,map.ground(x,z,road),z,h,fringe()<.5 ? 0 : 1,fringe()*Math.PI*2);
+          continue;
+        }
+        const y = map.ground(x, z, road), age = rng(), angle = rng()*6.28;
+        // Step the forest down towards open water. A low fringe keeps
+        // isolated hill-sized crowns out of the view across the river.
+        if (!nearTown && shore<46) {
+          plant(x,y,z,4.52+.072*shore+2.22*age,riverTree,angle);
+          continue;
+        }
+        const upland = !nearTown && !map.reserved(x,z,16) && !map.nearTown(x,z);
+        const h = upland ? (9.93+(size-6.8)*.665)*(.867+.304*age) : Math.min(shore*1.23,size*(.78+.45*age));
+        const tone = tileSeed(Math.round(x),Math.round(z),141)&15;
+        const species = upland ? (tone<3 ? 9 : tone+type<9 ? 2 : 3) : type%2;
+        plant(x,y,z,h,species,angle);
+        // Reuse surveyed roots for the understory within a grove. The
+        // extra bushes need neither new terrain lookups nor colliders.
+        if (!town && shore >= 46 && j === understorey && !map.nearTown(x,z)) {
+          g.plant(x-x0,y,z-z0,Math.min(2.6,.275*h),5+j%3,angle+1.27);
+        }
       }
     }
     // A regular, jittered planting rhythm in the interchange. Stagger the
     // broader crowns on the wooded slope below the third bridge.
-    if (x0 < -591 && x0 + SIZE > -1425 && z0 < -180 && z0 + SIZE > -680) {
+    if (x0 < -591 && x0 + SIZE > -1425 && z0 < -180 && z0 + SIZE > -711) {
       const rows = x0 < -1200 ? 24 : 16;
       const seed = random(tileSeed(u, v, 63475));
       for (let i = 0; i < rows; i++) for (let j = 0; j < rows; j++) {
@@ -154,10 +166,33 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
         if (p && p.distance < (p.road.zone === "bridge" ? 16 : p.road.half + 4.4)) continue;
         const y = map.ground(x,z,p), h = (x < -1200 ? 3.25 : 6.6) * (.72 + seed() * .75);
         plant(x, y, z, h, seed() < .68 ? 0 : 1, seed() * 6.28);
+        const salt = tileSeed(i+u*rows,j+v*rows,712);
+        if ((salt&1) && fieldEdge(x,z)>7 && (!p || p.distance>p.road.half+7)) {
+          g.plant(x-x0,y,z-z0,Math.min(2.4,h*.39),5+(salt&2),(salt & 1023)*6.28/1024);
+        }
       }
     }
-    if (!plantedAny) return;
-    const mesh = g.mesh(ctx.scene, "fengjie.grove", material);
+    // Windbreak on the inland terrace along the south bridge approach.
+    // Leave the water side open for the view across the Yangtze.
+    if (approach && middle && Math.abs(x0+SIZE/2-middle.x)<SIZE/2+176 &&
+        Math.abs(z0+SIZE/2-middle.z)<SIZE/2+176) {
+      const seed = random(tileSeed(182,1,287));
+      for (let i=0; i<62; i++) {
+        const p = approach.at(83+(i+seed())*4.5);
+        const offset = 29 + seed()*7;
+        const x = p.x-Math.cos(p.yaw)*offset, z = p.z+Math.sin(p.yaw)*offset;
+        const angle = seed()*6.28, height = 5.85+seed()*5.81, shrub = 5 + Math.floor(seed()*3);
+        if (x<x0 || z<z0 || x>=x0+SIZE || z>=z0+SIZE) continue;
+        if (map.reserved(x,z,6) || map.nearest(x,z,27)) continue;
+        const y = map.elevation(x,z);
+        plant(x,y,z,height,windbreakTree,angle);
+        g.plant(x-x0,y,z-z0,1.4+height*.118,shrub,angle);
+      }
+    }
+    banks(x0,z0,g,plant,lod ? undefined : crowns);
+    undergrowth(map,u,v,g);
+    const mesh = g.mesh(ctx.scene, material);
+    if (!mesh) return;
     mesh.position.set(x0, 0, z0);
     mesh.freezeWorldMatrix();
     if (crowns.length) shade.add(mesh, crowns);
@@ -169,6 +204,7 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
     dispose() {
       forest.dispose();
       material.dispose();
+      atlas.dispose();
     },
   };
 }

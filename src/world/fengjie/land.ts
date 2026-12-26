@@ -31,7 +31,10 @@ export class Fengjie extends Network {
   readonly square: Network["places"][number];
   readonly gate: Network["places"][number];
   private readonly fieldHeight: number;
-  readonly sites: { kind: Network["places"][number]["kind"] | "field"; x: number; z: number; yaw: number; radius: number }[];
+  readonly sites: {
+    kind: Network["places"][number]["kind"] | "field" | "museum" | "hospital" | "yidou";
+    x: number; z: number; yaw: number; radius: number;
+  }[];
 
   constructor(data: MapData) {
     super(data);
@@ -46,15 +49,26 @@ export class Fengjie extends Network {
     this.banks = data.banks;
     this.square = this.places.find(p => p.kind === "square")!;
     this.gate = this.places.find(p => p.kind === "gate")!;
-    this.sites = this.places.filter(p => p.kind !== "place").map(({ kind, x, z, access }) => {
+    this.sites = [];
+    for (const { kind, name, x, z, access } of this.places) {
       const yaw = Math.atan2(x - access.x, z - access.z);
-      // The OSM coordinates of large compounds are their centroids. Put
-      // the entrance of the reused building on the side facing the road.
-      if (kind === "station" || kind === "school") {
-        return { kind, x: access.x + 21 * Math.sin(yaw), z: access.z + 21 * Math.cos(yaw), yaw, radius: 19 };
+      // Campus markers are centroids. Place their public entrances on
+      // the approach side and reserve the full depth of each building.
+      const facing = (distance: number, angle = 0) => ({
+        x: access.x + distance * Math.sin(yaw), z: access.z + distance * Math.cos(yaw), yaw: yaw + angle,
+      });
+      if (name === "夔州博物馆") {
+        this.sites.push({ kind: "museum", ...facing(26, -.6), radius: 40 });
+      } else if (name === "奉节县人民医院") {
+        this.sites.push({ kind: "hospital", ...facing(29, -.39), radius: 47 });
+      } else if (name === "依斗门") {
+        this.sites.push({ kind: "yidou", x, z, yaw: -.424, radius: 42 });
+      } else if (kind === "station" || kind === "school") {
+        this.sites.push({ kind, ...facing(21), radius: 19 });
+      } else if (kind !== "place") {
+        this.sites.push({ kind, x, z, yaw: kind === "square" ? .366 : yaw, radius: kind === "square" ? 63 : 14 });
       }
-      return { kind, x, z, yaw: kind === "square" ? .366 : yaw, radius: kind === "square" ? 63 : 14 };
-    });
+    }
     this.sites.push(field);
     for (const ring of data.banks) {
       for (let i = 2; i < ring.length; i += 2) {

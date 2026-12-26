@@ -1,10 +1,8 @@
 import type { Vehicle } from "../vehicle/vehicle";
 import type { Impact } from "../vehicle/damage";
 import type { CarSpec } from "../vehicle/cars";
-import type { MemorySound } from "../world/memoryRoad";
 import { filter, gain, glide, noise, oscillator, room } from "./acoustics";
 import { DreamRadio } from "./radio";
-import { Echoes } from "./echoes";
 
 function layer(ctx: AudioContext, buffer: AudioBuffer, output: AudioNode, hz: number, q: number, offset: number) {
   const src = ctx.createBufferSource();
@@ -47,7 +45,6 @@ export class DriveAudio {
   private readonly effects = gain(this.ctx, 0.49);
   private readonly reflection = gain(this.ctx, 0.49);
   readonly radio = new DreamRadio(this.ctx, this.output, this.hall);
-  private readonly echoes = new Echoes(this.ctx, this.effects, this.reflection, this.sample);
 
   private readonly bus = gain(this.ctx, 0);
   private readonly air = filter(this.ctx, "lowpass", 3150, -0.7);
@@ -91,8 +88,7 @@ export class DriveAudio {
     this.lastImpact = -1;
     const now = this.ctx.currentTime;
     glide(this.bus.gain, 0, now, 0.066);
-    this.echoes.listen(null, 0);
-    this.radio.atmosphere(0, 1);
+    this.radio.atmosphere(1);
   }
 
   /** Short body knock followed by a brighter rattle. Rate-limit repeated
@@ -126,10 +122,7 @@ export class DriveAudio {
     car: Vehicle,
     spec: CarSpec,
     speed: number,
-    yaw: number,
     dusk: number,
-    proximity: number,
-    place: MemorySound | null,
   ) {
     const ctx = this.ctx;
     if (ctx.state !== "running") return;
@@ -152,8 +145,8 @@ export class DriveAudio {
     const rolling = Math.min(1, speed / 12);
     const pulse = (rpm * cylinders) / 120;
     glide(this.bus.gain, 1, now, 0.071);
-    glide(this.air.frequency, 3650 - 1950 * proximity - dusk * 580, now, 0.33);
-    glide(this.tunnel.gain, 0.16 + proximity * 0.85, now, 0.24);
+    glide(this.air.frequency, 3650 - dusk * 580, now, 0.33);
+    glide(this.tunnel.gain, 0.16, now, 0.24);
     glide(this.engine.frequency, rpm / 120, now, 0.024);
     glide(this.wobble.frequency, 6 + 9 * rev, now, 0.049);
     glide(this.muffler.frequency, 201 + pulse * (1.06 + 0.45 * load), now);
@@ -190,13 +183,11 @@ export class DriveAudio {
     glide(this.rolling.level.gain, (0.068 + 0.053 * pace + 0.19 * grass) * spin, now);
     glide(this.scrub.band.frequency, 737 + 483 * slip + 411 * pace - 461 * grass, now, 0.048);
     glide(this.scrub.level.gain, 0.197 * slip * (1 - grass * 0.73), now, 0.043);
-    this.radio.atmosphere(proximity, dusk);
-    this.echoes.listen(place, yaw);
+    this.radio.atmosphere(dusk);
   }
 
   dispose() {
     this.radio.dispose();
-    this.echoes.dispose();
     this.wobble.stop();
     this.engine?.stop();
     for (const bank of [this.airbox, this.buffeting, this.rolling, this.scrub]) bank.src.stop();

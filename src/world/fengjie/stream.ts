@@ -80,7 +80,7 @@ export function streamTiles(phys: PhysicsWorld, jobs: StreamJobs, size: number,
   quality: RenderQuality, layer: "skyline" | "forest",
   build: (u: number, v: number, lod: number) => Tile | undefined) {
   const live = new Map<number, Area>(), spare = new Map<number, Area>();
-  let lastX = Infinity, lastZ = Infinity, lastTier = -1;
+  let lastX = Infinity, lastZ = Infinity, lastTier = -1, lastRange = -1;
 
   function release(area: Area) {
     area.tile?.contacts.clear();
@@ -97,14 +97,17 @@ export function streamTiles(phys: PhysicsWorld, jobs: StreamJobs, size: number,
     update({ x, z }: Vec2) {
       const moved = (x - lastX) ** 2 + (z - lastZ) ** 2;
       const tier = quality.tier;
-      if (moved < 14 ** 2 && tier === lastTier) return;
-      const range = quality.detail[layer];
-      const jump = moved > size ** 2 || tier !== lastTier;
+      const range = quality.range[layer];
+      // A paused car can still change its view distance in settings.
+      const resized = range !== lastRange;
+      if (moved < 14 ** 2 && tier === lastTier && !resized) return;
+      const jump = moved > size ** 2 || tier !== lastTier || resized;
       if (jump) emptyCache();
       jobs.clear();
       lastX = x;
       lastZ = z;
       lastTier = tier;
+      lastRange = range;
       const distance = (u: number, v: number) => Math.hypot(
         Math.max(0, Math.abs((u + .5) * size - x) - size / 2),
         Math.max(0, Math.abs((v + .5) * size - z) - size / 2),
@@ -112,7 +115,7 @@ export function streamTiles(phys: PhysicsWorld, jobs: StreamJobs, size: number,
       for (const [k, area] of live) {
         const d = distance(area.u, area.v);
         if (area.lod === 0 && d > 132) area.tile?.contacts.clear();
-        if (d <= range + 32) continue;
+        if (d <= range + (resized ? 0 : 32)) continue;
         live.delete(k);
         if (jump || !area.tile) {
           release(area);

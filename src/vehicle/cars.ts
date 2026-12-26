@@ -41,6 +41,10 @@ export interface CarSpec {
   gears: readonly number[];
   redline: number;         // RPM
   cylinders: number;
+  /** Forward torque limit at the rear wheels combined (Nm), before tyre slip. */
+  maxAxleTorque: number;
+  throttleRiseTime: number; // seconds for a rising throttle step to reach 63% demand
+  shiftTime: number;        // seconds of torque cut and recovery per shift
   drag: number;            // aerodynamic resistance in N / (m/s)²
   brakeForce: number;
   handbrakeForce: number;
@@ -85,6 +89,9 @@ export const APEX_RS: CarSpec = {
   gears: [78, 121, 166, 213, 264, 318],
   redline: 8400,
   cylinders: 6,
+  maxAxleTorque: 3650,
+  throttleRiseTime: .12,
+  shiftTime: .14,
   drag: 0.5,
   brakeForce: 19700,
   handbrakeForce: 18000,
@@ -129,6 +136,9 @@ export const RETRO_WEDGE: CarSpec = {
   gears: [85, 134, 187, 246, 312],
   redline: 7400,
   cylinders: 8,
+  maxAxleTorque: 2730,
+  throttleRiseTime: .17,
+  shiftTime: .28,
   drag: 0.48,
   brakeForce: 13400,
   handbrakeForce: 14000,
@@ -172,6 +182,9 @@ export const V10_STRADA: CarSpec = {
   gears: [82, 126, 167, 204, 246, 292, 354],
   redline: 8650,
   cylinders: 10,
+  maxAxleTorque: 3800,
+  throttleRiseTime: .105,
+  shiftTime: .115,
   drag: 0.44,
   brakeForce: 18800,
   handbrakeForce: 18000,

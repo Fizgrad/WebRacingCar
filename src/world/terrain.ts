@@ -1,6 +1,7 @@
 import { Scene, ShaderMaterial } from "../babylon";
 import { Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
-import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../render/relative";
+import { riverHazeGLSL } from "../render/forest";
+import { coverageGLSL, relativeGLSL, relativeUniforms, valleyMistGLSL } from "../render/relative";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
@@ -10,7 +11,8 @@ precision highp float;
 attribute vec3 position, normal;
 attribute vec4 color;
 #ifdef GROVE
-  attribute vec2 uv;
+  attribute vec2 uv, uv2;
+  varying vec2 branchUV;
 #endif
 #ifdef INSTANCES
   attribute vec4 world0, world1, world2, world3;
@@ -18,7 +20,7 @@ attribute vec4 color;
   uniform mat4 world;
 #endif
 ${relativeGLSL}
-uniform vec3 wind, horizonLimits;
+uniform vec3 wind;
 varying vec3 p, local, n, rgb;
 void main() {
   #ifdef INSTANCES
@@ -31,30 +33,24 @@ void main() {
   rgb = color.rgb;
   vec3 relative = relativePoint(model,position);
   #ifdef GROVE
-    // Reduce a crown toward its root as it disappears into the slope.
-    // All triangles retain a solid silhouette, including against the sky.
+    // The wind only moves the canopy. Distance never changes its height.
+    branchUV = uv2;
     float branch = smoothstep(.24,1.,(position.y-uv.x)/uv.y);
     float gust = sin((relative.x+cameraPosition.x)*.083+wind.z*.85)
                + .54*sin((relative.z+cameraPosition.z)*.162 + wind.z*1.43);
     relative.xz += vec2(.019,.009)*uv.y*branch*gust;
-    float far = smoothstep(horizonLimits.y-92.,horizonLimits.y,length(relative));
-    relative.y = mix(relative.y,uv.x-cameraPosition.y-max(3.,uv.y*.45),far);
   #elif defined(VERGE)
+    float flush = sin(model[3].x*.741 + model[3].z*1.931);
+    rgb *= vec3(1.+.184*flush,1.+.056*flush,1.-.104*flush);
     float gust = sin(model[3].x*.165+wind.z*.996)+.43*sin(wind.z*1.42+model[3].z*.34);
     relative.xz += vec2(.114,.046)*gust*smoothstep(.45,4.6,position.y);
-    vec3 root = model[3].xyz-cameraPosition;
-    float far = smoothstep(121.,152.,length(root));
-    relative = mix(relative,root-vec3(0.,1.,0.),far);
   #endif
   #ifdef GRASS
-    // Bend only the tips. Sink the blades before the entire 11 m patch
-    // leaves its LOD range, keeping an opaque pass without alpha sorting.
+    // Bend only the tips, with a fixed root even on steep hills.
     vec3 worldPos = relative + cameraPosition;
     float gust = dot(worldPos.xz,vec2(.753,.491)) - 2900.*wind.x;
     float bend = sin(gust) + .31*sin(gust*2.23+worldPos.x);
     relative.xz += vec2(.123,.057)*bend*max(0.,position.y);
-    float fade = smoothstep(39.,76.,length(relative));
-    relative.y = mix(relative.y,model[3].y-cameraPosition.y-.079,fade);
   #endif
   p = relative;
   gl_Position = projectRelative(relative);
@@ -65,6 +61,7 @@ const shared = `
 precision highp float;
 ${daylightGLSL}
 ${valleyMistGLSL}
+${coverageGLSL}
 uniform vec3 cameraPosition, turf, wind;
 uniform vec4 vFogInfos;
 uniform sampler2D noiseMap;
@@ -79,46 +76,57 @@ vec3 aerial(vec3 color) {
 `;
 
 const canopySource = `${shared}
+#ifdef GROVE
+  varying vec2 branchUV;
+  uniform sampler2D branches;
+#endif
 void main() {
   vec3 worldPos = p+cameraPosition;
   float d = length(p);
-  vec2 uv = worldPos.xz*vec2(.097,.132)+worldPos.y*vec2(.032,.107);
-  vec4 small = texture2D(noiseMap,uv);
-  vec4 broad = texture2D(noiseMap,uv*.22);
   #ifdef GROVE
+    // A continuous fade hides distant silhouettes without stippling the sky.
+    float opacity = 1.-smoothstep(horizonLimits.y-96.,horizonLimits.y,length(p.xz));
+    if (opacity <= .001) discard;
     vec3 N = normalize(n+vec3(.0001));
-    if(dot(p,N)>0.) N=-N;
-    float key = smoothstep(-.45,.91,dot(N,sunDir));
-    vec3 sky = skyColor*(.56+.15*N.y)+.106;
-    vec3 c = rgb*(sky+sunColor*(.095+.59*key))*(.62+.39*small.g+.41*broad.b);
-    gl_FragColor = vec4(mix(c,haze,clamp(valleyMist(d,worldPos.y)+.1*smoothstep(95.,327.,d),0.,1.)),1.);
+    float shade = .88;
+    if (branchUV.x >= 0.) {
+      vec4 spray = texture2D(branches,branchUV);
+      if (spray.a < .38) discard;
+      opacity *= smoothstep(.38,.78,spray.a);
+      N = normalize(N + vec3(spray.rg-.5,.0)*.69);
+      shade = .42+.96*spray.b;
+    }
+    float sun = smoothstep(-.34,.96,dot(N,sunDir));
+    vec3 sky = skyColor*(.69+.14*N.y);
+    vec3 c = rgb*(sky+.05+sunColor*(.135+.57*sun))*shade;
   #else
-  float near = 1.-smoothstep(19.,47.,length(p));
-  float leaves = smoothstep(-.025,.013,rgb.g-rgb.r) * near;
-  vec4 sprays = texture2D(noiseMap,uv*3.67+.029*small.gb);
-  float holes = .31*small.b + .32*sprays.g + .21*sprays.b + .16*sprays.r;
-  if (holes < .374*smoothstep(-.025,.013,rgb.g-rgb.r)) discard;
-  vec3 view = normalize(-p);
-  vec3 normal = normalize(n+vec3(.0001)+(sprays.gba-.44)*leaves*.57);
-  if (dot(normal,view)<0.) normal=-normal;
-  float flecks = .681 + .54*small.g + .43*(small.r-.5) + .753*(broad.b-.5);
-  float dapple = texture2D(noiseMap,worldPos.xz*.00128+wind.xy+vec2(.18,.6)).b;
-  float corona = smoothstep(.43,.724,broad.g+.42*(small.g-.5));
-  float wrap = smoothstep(-.34,.79,dot(normal,sunDir));
-  float back = pow(max(0.,dot(-view,sunDir)),3.);
-  float ao = .61 + .39*smoothstep(-.035,.71,local.y);
-  flecks *= 1.+leaves*(.94*(holes-.45)+.15*(sprays.r-.5));
-  vec3 ambient = skyColor*vec3(.673,.734,.714)*(.847+.26*normal.y);
-  vec3 direct = sunColor*(.105+.69*wrap+.41*back)*smoothstep(.17,.642,dapple);
-  vec3 transmitted = sunColor*corona*back*smoothstep(.2,3.55,local.y)*.295;
-  vec3 c = rgb*(ambient+direct+transmitted)*flecks*ao;
-  gl_FragColor = vec4(mix(c,haze,valleyMist(d,worldPos.y)+.061*smoothstep(40.,151.,d)),1.);
+    float opacity = 1.-smoothstep(107.,151.,d);
+    if (opacity<=0.) discard;
+    // Broad patches of canopy colour at a distance, fine leaves nearby.
+    vec2 uv = worldPos.xz*vec2(.153,.159)+worldPos.y*vec2(.093,-.122);
+    vec4 wash = texture2D(noiseMap,worldPos.xz*vec2(.051,.067)+worldPos.y*vec2(.058,.031));
+    vec4 fine = texture2D(noiseMap,uv*2.34+.13*wash.rg);
+    vec3 N = normalize(n+vec3(.0001));
+    if (dot(N,p)>0.) N=-N;
+    float sun = smoothstep(-.37,.935,dot(N,sunDir));
+    vec3 sky = skyColor*(.64+.12*N.y);
+    // Keep the bark quiet. Only leaves pick up patches of young growth.
+    float leaves = smoothstep(.0,.055,rgb.g-rgb.r);
+    float young = leaves*smoothstep(.38,.76,fine.b*.23+fine.g*.34+wash.g*.43);
+    float back = max(0.,dot(normalize(p),sunDir));
+    float mottling = 1.+(.085+.2*leaves)*(wash.b-.5)+.112*leaves*(fine.g-.5);
+    float height = smoothstep(.01,.79,local.y);
+    vec3 direct = sunColor*(.184+.494*sun+.177*young);
+    vec3 edge = sunColor*leaves*height*back*back*(.23+.31*young);
+    vec3 c = rgb*(sky+direct+edge)*mottling*(.71+.29*height);
   #endif
+  gl_FragColor = vec4(mix(c,haze,valleyMist(d,worldPos.y)),opacity);
 }
 `;
 
 const grassSource = `${shared}
 void main() {
+  fadeOut(smoothstep(43.,74.,length(p)));
   vec3 view = normalize(-p);
   float glow = pow(max(0.,dot(-view,sunDir)),4.);
   float angle = abs(dot(normalize(n+vec3(.0001)),sunDir));
@@ -131,6 +139,7 @@ void main() {
 `;
 
 const waterSource = `${shared}
+${riverHazeGLSL}
 void main() {
   vec2 uv = (p.xz+cameraPosition.xz) * vec2(.051,.192);
   vec4 wave = texture2D(noiseMap,uv+wind.xy*14.);
@@ -173,8 +182,9 @@ void main() {
     float glimmer = (1.-.63*climate.z)*smoothstep(.15,.52,climate.x)*trail;
     color += sunColor*glimmer*(.19+1.54*fleck)*vec3(1.,.901,.657);
     color = softHighlights(color);
-    float fade = valleyMist(d,0.);
-    gl_FragColor = vec4(mix(color,haze,fade),1.);
+    // Match the submerged survey surface before the water sheet ends.
+    float fade = mix(valleyMist(d,0.),1.,smoothstep(390.,710.,d));
+    gl_FragColor = vec4(mix(color,mix(haze,riverHaze(-view.y),smoothstep(215.,476.,d)),fade),1.);
   #else
     gl_FragColor = vec4(aerial(color),1.);
   #endif
@@ -182,11 +192,14 @@ void main() {
 `;
 
 function terrainSurface(scene: Scene, light: Daylight, name: string, fragmentSource: string, defines: string[] = []) {
+  const grove = defines.includes("#define GROVE");
+  const blend = grove || defines.includes("#define VERGE");
   const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
-    defines,
-    attributes: defines.includes("#define GROVE") ? ["position", "normal", "color", "uv"] : ["position", "normal", "color"],
+    defines, needAlphaBlending: blend,
+    attributes: grove ? ["position", "normal", "color", "uv", "uv2"] : ["position", "normal", "color"],
     uniforms: [...relativeUniforms],
   });
+  mat.forceDepthWrite = blend;
   light.bind(mat);
   mat.setColor3("turf", light.ground);
   mat.backFaceCulling = false;

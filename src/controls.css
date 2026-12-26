@@ -45,6 +45,7 @@
   font: 14px/1.45 var(--type);
   scrollbar-width: thin;
   scrollbar-color: #d69cb7 transparent;
+  overflow-y: auto;
   overscroll-behavior: contain;
   user-select: none;
 }
@@ -56,8 +57,12 @@
 #settings kbd { margin-left: 6px; font: 11px var(--mono); color: var(--rose); }
 #settings fieldset { position: relative; border: 0; margin: 19px 0; padding: 0; min-width: 0; }
 #settings legend { margin-bottom: 8px; padding: 0; font-weight: 500; }
+#settings legend small { margin-left: 6px; color: #d6c8d8; font-size: 12px; font-weight: 400; }
 #settings p { color: #d6c8d8; font-size: 12px; margin: 7px 0 0; }
 #settings .segments { display: grid; gap: 4px; grid-template-columns: repeat(3,1fr); }
+#settings .distances { grid-template-columns: repeat(4,1fr); }
+#settings .segments label { position: relative; }
+.touch #settings .distances span { min-height: 44px; }
 #settings .views { grid-template-columns: 1fr 1.18fr 1fr 1.16fr; }
 #settings label { cursor: pointer; }
 #settings input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -110,7 +115,7 @@
   top: calc(var(--inset) + 157px);
   left: max(var(--edge),env(safe-area-inset-left)); bottom: auto; right: auto;
 }
-@media (max-height: 730px), (max-width: 490px) {
+@media (max-height: 850px), (max-width: 490px) {
   #settings { padding: 16px 18px; }
   #settings fieldset { margin: 13px 0; }
   #settings h2 { font-size: 21px; }
@@ -125,7 +130,7 @@
 @media (max-height: 430px) {
   #performance { transform: scale(.69); }
   #settings { padding: 11px 17px; }
-  #settings header small, #settings p { display: none; }
+  #settings header small, #qualityHint { display: none; }
   #settings fieldset { margin: 12px 0; }
 }
 @media (max-width: 414px) {

@@ -98,7 +98,9 @@ export function grade(relief: MapData["relief"], network: Network) {
           const r2 = dx * dx + dz * dz;
           const falloff = 1 - r2 / (reach * reach);
           if (falloff <= 0) continue;
-          const weight = stride * falloff ** 3 / (1 + r2 / 240) ** 2;
+          // Millions of samples at startup. Keep the cube as multiplies
+          // so the hot loop doesn't call a general power function.
+          const weight = stride * (falloff * falloff * falloff) / (1 + r2 / 240) ** 2;
           const k = j * width + i;
           correction[k] += y * weight;
           weights[k] += weight;

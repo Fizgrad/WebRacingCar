@@ -1,3 +1,5 @@
+import type { TrialRun } from "./race";
+import { CompassCourse, CoursePath } from "./trialMap";
 import type { Fengjie } from "../world/fengjie/land";
 import type { MapData, Road } from "../world/fengjie/network";
 
@@ -76,10 +78,24 @@ function waterPath(banks: number[][]) {
 /** Cached world-space paths shared by the heading-up compass and the
  * north-up county plan. Every edge starts with a move, including dead ends. */
 export class Cartography {
+  private trial?: { run: TrialRun; line: CoursePath; compass: CompassCourse };
+
+  setTrial(run?: TrialRun) {
+    this.trial = run ? { run, line: new CoursePath(run.course), compass: new CompassCourse(run.course) } : undefined;
+    this.focusX = Infinity;
+  }
+
+  trackProgress(s: number) {
+    if (this.trial) this.trial.compass.progress = s;
+  }
+
+  get activeTrial() { return this.trial?.run; }
+
   private readonly water: Path2D;
   private localWater: Path2D;
   private readonly layers = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
   private readonly hills: Path2D;
+  private readonly directions = new Path2D();
   private readonly segments: { x: number; z: number; radius: number; path: Path2D; layer: number }[] = [];
   private close = this.layers;
   private focusX = Infinity;
@@ -89,7 +105,15 @@ export class Cartography {
   constructor(readonly map: Fengjie, relief: MapData["relief"]) {
     this.hills = contours(relief);
     this.localWater = this.water = waterPath(map.banks);
-    for (const { points, zone, half } of map.roads) {
+    for (const road of map.roads) {
+      const { points, zone, half, oneWay } = road;
+      if (oneWay) {
+        const { x, z, yaw } = road.at(road.length / 2);
+        const dx = oneWay * Math.sin(yaw), dz = oneWay * Math.cos(yaw);
+        this.directions.moveTo(x-3*dx-2.35*dz,z-3*dz+2.35*dx);
+        this.directions.lineTo(x+2*dx,z+2*dz);
+        this.directions.lineTo(x-3*dx+2.35*dz,z-3*dz-2.35*dx);
+      }
       const layer = zone === "bridge" ? 3 : zone === "hill" ? 0 : half >= 5.5 ? 2 : 1;
       const path = this.layers[layer];
       path.moveTo(points[0].x, points[0].z);
@@ -115,6 +139,7 @@ export class Cartography {
     this.focusX = x;
     this.focusZ = z;
     this.extent = radius + 230;
+    this.trial?.compass.focus(x,z,this.extent);
     this.localWater = waterPath(clipBanks(this.map.banks, x, z, this.extent + 35));
     this.close = this.layers.map(() => new Path2D());
     for (const part of this.segments) {
@@ -123,22 +148,23 @@ export class Cartography {
     }
   }
 
-  paint(ctx: CanvasRenderingContext2D, scale: number, local: boolean) {
+  paint(ctx: CanvasRenderingContext2D, scale: number, local: boolean, preview = false) {
     const layers = local ? this.close : this.layers;
+    const racing = local && !!this.trial;
     if (!local) {
       ctx.strokeStyle = "#9ab6aa23";
       ctx.lineWidth = .8 / scale;
       ctx.stroke(this.hills);
     }
     const water = local ? this.localWater : this.water;
-    ctx.fillStyle = "#35758c";
+    ctx.fillStyle = racing ? "#274967" : "#35758c";
     ctx.fill(water, "evenodd");
-    ctx.strokeStyle = "#67a6b6";
+    ctx.strokeStyle = racing ? "#48718e" : "#67a6b6";
     ctx.lineWidth = .9 / scale;
     ctx.stroke(water);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    const colors = ["#bdcfa6", "#d0c7c6", "#ffebce", "#ffb161"];
+    const colors = racing ? ["#646578","#666377","#878095","#998591"] : ["#bdcfa6", "#d0c7c6", "#ffebce", "#ffb161"];
     const widths = local ? [2.8, 2.8, 4.5, 5.5] : [1.5, 1.4, 2.6, 3.8];
     for (let i = 0; i < this.layers.length; ++i) {
       const width = Math.max(widths[i] / scale, [8, 8, 13, 16][i]);
@@ -148,6 +174,12 @@ export class Cartography {
       ctx.lineWidth = width;
       ctx.strokeStyle = colors[i];
       ctx.stroke(layers[i]);
+    }
+    // Keep direction marks off the route highlight and distant overview.
+    if (scale >= .66 && !racing) {
+      ctx.strokeStyle = "#5c5066";
+      ctx.lineWidth = 1.65;
+      ctx.stroke(this.directions);
     }
     for (const { x, z, radius } of this.map.islands) {
       if (radius * scale < 1.1) continue;
@@ -181,7 +213,12 @@ export class Cartography {
         ctx.restore();
       }
     }
-    if (local) {
+    if (!preview && this.trial) {
+      const { run, compass, line } = this.trial;
+      if (local) compass.paint(ctx, scale, run.target);
+      else line.paint(ctx, scale, run.target);
+    }
+    if (local && !racing) {
       ctx.fillStyle = "#efa7c4";
       for (const place of this.map.places) {
         ctx.beginPath();
@@ -217,6 +254,7 @@ export class Minimap {
   private readonly label = document.getElementById("streetName")!;
   private radius = 540;
   private target = 540;
+  private lastRun?: TrialRun;
   private queryDue = 0;
   private drawDue = 0;
   private last = { x: Infinity, z: Infinity, yaw: Infinity, radius: Infinity };
@@ -228,7 +266,8 @@ export class Minimap {
   }
 
   draw({ x, y, z, yaw }: MapPose, speed: number, dt: number) {
-    const jumped = (x-this.last.x)**2 + (z-this.last.z)**2 > 25**2;
+    const jumped = this.chart.activeTrial !== this.lastRun || (x-this.last.x)**2 + (z-this.last.z)**2 > 25**2;
+    this.lastRun = this.chart.activeTrial;
     this.queryDue -= dt;
     this.drawDue -= dt;
     if (this.queryDue <= 0 || jumped) {
@@ -239,24 +278,26 @@ export class Minimap {
       if (this.label.textContent !== label) this.label.textContent = label;
       const warning = this.chart.map.warning(spot, yaw, speed);
       if (this.label.dataset.next !== warning) this.label.dataset.next = warning;
-      this.target = (road?.zone === "bridge" && !road.crossing && !road.viaduct ? 550 : 192) + Math.min(275, speed * 4);
+      this.target = this.lastRun ? 185 + Math.min(112, speed*2.7) : (road?.zone === "bridge" && !road.crossing && !road.viaduct ? 550 : 192) + Math.min(275, speed * 4);
     }
-    this.radius += (this.target - this.radius) * (1 - Math.exp(-3 * dt));
+    this.radius = jumped ? this.target : this.radius + (this.target - this.radius) * (1 - Math.exp(-3 * dt));
     if (this.drawDue > .001 && !jumped) return;
     this.drawDue = 1/25 + Math.min(0, this.drawDue);
-    if (Math.abs(this.last.x - x) + Math.abs(this.last.z - z) < .15 &&
+    if (!jumped && Math.abs(this.last.x - x) + Math.abs(this.last.z - z) < .15 &&
         Math.abs(this.last.radius - this.radius) < .4 && Math.abs(this.last.yaw - yaw) < .002) return;
     this.last = { x, z, yaw, radius: this.radius };
 
     const ctx = this.ctx, c = this.size / 2, scale = c / this.radius;
     ctx.clearRect(0, 0, this.size, this.size);
     ctx.save();
-    ctx.translate(c, c);
+    // Leave more room for the next gate and the road out of a bend.
+    const driverY = this.lastRun ? c + 22 : c;
+    ctx.translate(c, driverY);
     // Vehicle +Z is forward and -X is right at yaw zero in the RH scene.
     ctx.rotate(yaw + Math.PI);
     ctx.scale(scale, scale);
     ctx.translate(-x, -z);
-    this.chart.focus(x, z, this.radius);
+    this.chart.focus(x, z, driverY/scale);
     this.chart.paint(ctx, scale, true);
     ctx.restore();
     ctx.strokeStyle = "#fff1eb60";
@@ -269,6 +310,11 @@ export class Minimap {
       ctx.lineTo(c + cos * (c - 2), c + sin * (c - 2));
     }
     ctx.stroke();
+    // The north badge would cover a gate on a northbound straight.
+    if (this.lastRun) {
+      carMarker(ctx, c, driverY, 0);
+      return;
+    }
     const northX = c - 80 * Math.sin(yaw), northY = c + 80 * Math.cos(yaw);
     ctx.fillStyle = "#281f36";
     ctx.beginPath();
@@ -278,6 +324,6 @@ export class Minimap {
     ctx.textAlign = "center";
     ctx.fillStyle = "#fff2db";
     ctx.fillText("N", northX, northY + 5);
-    carMarker(ctx, c, c, 0);
+    carMarker(ctx, c, driverY, 0);
   }
 }

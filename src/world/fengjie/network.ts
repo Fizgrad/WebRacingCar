@@ -17,8 +17,8 @@ export interface Viaduct {
 
 export interface MapData {
   places: Place[];
-  roads: { name: string; zone: Zone; width: number; points: number[]; arch?: number; crossing?: number;
-    viaduct?: Viaduct }[];
+  roads: { name: string; zone: Zone; width: number; points: number[]; apron?: number; arch?: number; crossing?: number;
+    viaduct?: Viaduct; oneWay?: 1 | -1 }[];
   islands?: (Vec2 & { name: string; y: number; radius: number })[];
   banks: number[][];
   relief: { west: number; north: number; step: number; heights: number[][] };
@@ -43,6 +43,10 @@ export class Road {
   readonly name: string;
   readonly zone: Zone;
   readonly half: number;
+  /** Permitted travel with (+1) or against (-1) the point order. */
+  readonly oneWay: 0 | 1 | -1;
+  /** Straight approach at each end, outside the river bridge parapets. */
+  readonly apron: number;
   /** Clear span of an arch carrying the road over a lower street. */
   readonly arch: number;
   /** Position of the lower road along the deck, in metres. Zero if absent. */
@@ -54,6 +58,8 @@ export class Road {
     this.zone = zone;
     this.name = name;
     this.half = width / 2;
+    this.oneWay = data.oneWay ?? 0;
+    this.apron = data.apron ?? 16;
     this.arch = data.arch ?? 0;
     this.viaduct = data.viaduct;
     let s = 0;

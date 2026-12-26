@@ -17,7 +17,7 @@ export interface PhysicsWorld {
    * `beforeStep` runs once for every actual physics substep so suspension and
    * tyre forces are rebuilt from the latest rigid-body state.
    */
-  step(dt: number, beforeStep?: (fixedDt: number) => void): void;
+  step(dt: number, beforeStep?: (fixedDt: number) => void, afterStep?: (fixedDt: number) => void): void;
   dispose(): void;
 }
 
@@ -46,7 +46,7 @@ export async function createPhysicsWorld(): Promise<PhysicsWorld> {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    step(dt: number, beforeStep?: (fixedDt: number) => void) {
+    step(dt: number, beforeStep?: (fixedDt: number) => void, afterStep?: (fixedDt: number) => void) {
       // Clamp huge frames (tab switch) so we don't spiral.
       accumulator += Math.min(dt, 0.1);
       let steps = 0;
@@ -56,6 +56,7 @@ export async function createPhysicsWorld(): Promise<PhysicsWorld> {
         events.drainContactForceEvents(contact);
         for (const listener of listeners) listener.measure();
         breakables.step();
+        afterStep?.(FIXED_DT);
         accumulator -= FIXED_DT;
         steps += 1;
       }

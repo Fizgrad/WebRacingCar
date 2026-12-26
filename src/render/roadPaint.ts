@@ -10,6 +10,14 @@ float strip(float x, float halfSize, float aa) {
   return clamp((radius+aa-abs(x))/(2.*aa),0.,min(1.,radius/aa));
 }
 
+// Filter both sides of the wrapping interval. Once a pixel spans a
+// complete dash cycle, it sees the painted fraction at every phase.
+float dashes(float along, float period, float halfSize, float footprint) {
+  float r = min(footprint,period*.5);
+  float d = abs(mod(along,period)-period*.5);
+  return strip(d,halfSize,r)+strip(period-d,halfSize,r);
+}
+
 float turnArrow(vec2 p, bool exclusive, vec2 aa, bool fork) {
   if (fork) {
     // An oblique branch reads differently from a 90-degree corner.

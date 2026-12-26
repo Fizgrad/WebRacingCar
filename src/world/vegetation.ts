@@ -42,7 +42,6 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
   const tower = new SceneryMesh();
   const drums = new SceneryMesh();
   const straw = new SceneryMesh();
-  const flowers = new SceneryMesh();
   for (const side of [-1, 1]) {
     for (const z of [-1, 1]) {
       const leg: Vertex = [side * 1.48, 0, z * 1.48];
@@ -77,47 +76,131 @@ export function fieldProps(scene: Scene, foliage: ShaderMaterial, solid: ShaderM
       straw.quad(plank, point(j, d * 0.43, 0.713), point(j + 1, d * 0.43, 0.713), point(j + 1, d * 0.48, 0.713), point(j, d * 0.48, 0.713));
     }
   }
-  for (let i = 1; i < 102; i++) {
+  return {
+    guide: proto(scene, solid, guide, "guide", 217),
+    tower: proto(scene, solid, tower, "tower", 485), billboard: proto(scene, solid, billboard(), "billboard", 287),
+    drums: proto(scene, solid, drums, "drums", 139), bales: proto(scene, solid, straw, "hay", 189),
+    ...vergePlants(scene, foliage),
+  };
+}
+
+function proto(scene: Scene, material: ShaderMaterial, g: SceneryMesh, name: string, maxDistance: number) {
+  const mesh = g.mesh(scene, name + ".proto", material);
+  mesh.isVisible = false;
+  mesh.addLODLevel(maxDistance, null);
+  return mesh;
+}
+
+/** A broken stretch of brambles, with dark roots buried in the bank.
+ * Neighbouring clumps share one silhouette beyond the leafy LOD. */
+export function brambles(scene: Scene, foliage: ShaderMaterial) {
+  const near = new SceneryMesh(), far = new SceneryMesh();
+  for (let i = 0; i < 5; i++) {
+    const x = .39*Math.sin(i*2.14), z = (i-2)*.71;
+    const r = .58 + .167*Math.sin(i*3.63), h = .67 + .24*Math.cos(i*1.77+2);
+    const warm = .51 + .47*Math.sin(i*2.33+.7);
+    const leaf: Tint = [.172+.143*warm, .338+.119*warm, .131+.053*warm];
+    const point = (angle: number, spread: number, rise: number): Vertex => {
+      const reach = r*spread*(1+.109*Math.cos(angle*3+i));
+      return [x+reach*Math.cos(angle), h*(rise+.105*Math.sin(angle*2+i)), z+reach*Math.sin(angle)];
+    };
+    near.surface(leaf,5,4,(j,k) => point(j*2*Math.PI/5+i+(k%2)*.33,
+      [.72,1,.92,.57,.01][k],[-.64,.19,.61,.885,1.04][k]), (_,k) => .44+.204*k);
+    if (i%2 === 0) far.surface(leaf,4,2,(j,k) => {
+      const [u,v,w] = point(j*Math.PI/2+i+.35*k,[.8,1.18,.24][k],[-.64,.38,1.01][k]);
+      return [u,v,.87*z+1.35*(w-z)];
+    }, (_,k) => .41+.4*k);
+  }
+  const mesh = proto(scene,foliage,near,"bramble",151);
+  const small = far.mesh(scene,"bramble.far",foliage);
+  small.isVisible = false;
+  small.parent = mesh;
+  mesh.addLODLevel(39,small);
+  return mesh;
+}
+
+/** Tall riverside grasses. Staggered fans taper towards the ends of the
+ * patch. A few upright blades carry bent, sun-bleached seed heads. */
+export function meadowGrass(scene: Scene, material: ShaderMaterial) {
+  const grass = new SceneryMesh(), distant = new SceneryMesh();
+  for (let i = 0; i < 30; i++) {
+    const angle = i*2.4, radius = Math.sqrt(i/29);
+    const z = 2.35*radius*Math.sin(angle)+.04;
+    const x = .92*radius*Math.cos(angle)+.13*Math.sin(2.55*z)+.063;
+    const h = (.72+.107*Math.sin(i*4.61))*(1-.22*radius*radius);
+    const gold = .5+.5*Math.cos(i*4.19+z);
+    const leaf: Tint = [.296+.17*gold, .452+.072*gold, .173+.042*gold];
+    for (let j = 0; j < 5; j++) {
+      const stem = j === 0 && i%3 === 0;
+      const a = i*1.63+j*2.4, c = Math.cos(a), s = Math.sin(a);
+      const u = x+.096*c, v = z+.096*s;
+      const w = stem ? .036 : .054+.014*Math.cos(j+i);
+      const reach = stem ? .088 : .24+.114*Math.sin(a*3.4);
+      const y = h*(stem ? 1.06 : .81+.15*Math.cos(a*2.3));
+      const tip: Vertex = [u+reach*c+.046,y,v+reach*s];
+      grass.triangle(leaf,[u-w*s,-.124,v+w*c],[u+w*s,-.124,v-w*c],tip,.52,1.28);
+      // Keep every tuft in place, using two broader blades past the near band.
+      if (j === 1 || j === 3) {
+        distant.triangle(leaf,[u-.14*s,-.124,v+.14*c],[u+.14*s,-.124,v-.14*c],tip,.52,1.28);
+      }
+      if (stem) {
+        const plume: Tint = [.809,.736,.446];
+        const point = (d: number, rise: number, width: number): Vertex =>
+          [tip[0]+d*c-width*s, y+rise, tip[2]+d*s+width*c];
+        const crest = point(.089,.051,.014), low = point(.097,-.012,-.019);
+        grass.triangle(plume,tip,low,crest,.83,1.16);
+        grass.triangle(plume,crest,low,point(.193,-.067,.005),1.04,1.19);
+        grass.triangle(plume,tip,point(.061,.014,.048),point(.134,-.09,.067),.88,1.1);
+      }
+    }
+  }
+  const mesh = proto(scene,material,grass,"meadow-grass",82);
+  const small = distant.mesh(scene,"meadow-grass.far",material);
+  small.isVisible = false;
+  small.parent = mesh;
+  mesh.addLODLevel(34,small);
+  return mesh;
+}
+
+/** The county's roadside needs just the low vegetation, without the
+ * equipment and sign meshes used on the other tracks. */
+export function vergePlants(scene: Scene, foliage: ShaderMaterial) {
+  const flowers = new SceneryMesh();
+  // A broken ellipse of daisy heads and long, lighter tips. Avoid a
+  // rectangular border even when a patch is isolated on the cut bank.
+  for (let i=1; i<=72; i++) {
     const angle = i*2.39, radius = Math.sqrt(i);
-    const x = .189 * radius * Math.cos(angle) + .18*Math.sin(i*3.52);
-    const z = .107 * radius * Math.sin(angle) + .19*Math.cos(4*x);
-    const h = (.296 + .151*Math.sin(i*4.13))*(1.17-.005*i+.24*Math.cos(x*5-z));
-    const leaf: Tint = i % 4 ? [.293, .429, .176] : [.447, .521, .226];
-    const tip: Vertex = [x + 0.066, h, z];
-    flowers.triangle(leaf, [x - .028, -.09, z - .02], [x + .031, -.09, z + .024], tip, .52, 1.2);
-    flowers.triangle(leaf, [x, -.09, z - .02], [x, -.09, z + .028], [x - .15, h * .86, z + .14], .53, 1.21);
-    if (i % 5 && i % 7 || h < .18) continue;
-    const petal: Tint = i % 19 === 0 ? [.965, .59, .61] : i % 2 ? [1.2, .94, .409] : [1.01, .993, .904];
-    flowers.triangle(petal, [x - 0.015, h + 0.058, z - 0.019], [x + 0.129, h + 0.057, z + 0.041], tip, 1.43, 0.91);
+    const x = .204*radius*Math.cos(angle) + .18*Math.sin(i*3.52);
+    const z = .131*radius*Math.sin(angle) + .194*Math.cos(4*x);
+    const h = (.316+.138*Math.sin(i*4.13))*(1.253-.01*i+.22*Math.cos(x*5-z));
+    const leaf: Tint = i%4 ? [.287,.463,.169] : [.462,.553,.237];
+    const tip: Vertex = [x+.064,h,z+.017];
+    flowers.triangle(leaf,[x-.039,-.091,z-.023],[x+.038,-.087,z+.027],tip,.54,1.188);
+    flowers.triangle(leaf,[x,-.083,z-.044],[x,-.083,z+.036],[x-.17,h*.82,z+.102],.54,1.243);
+    if ((i%3 && i%11) || h<.154) continue;
+    const petal: Tint = i%11===0 ? [.945,.623,.663] : i%2 ? [1.13,.88,.438] : [.978,1,.916];
+    flowers.triangle(petal,[x-.024,h+.073,z-.033],[x+.152,h+.067,z+.048],tip,1.31,.934);
+    flowers.triangle(petal,[x+.087,h+.04,z-.067],[x+.033,h+.049,z+.093],tip,1.195,.918);
   }
   // Narrow irregular ribbons for the flat metre immediately beyond the
   // shoulder. Keep the bases below the sampled grade between triangles.
   const tufts = new SceneryMesh();
   for (let i = 0; i < 49; i++) {
     const z = 2.87*Math.sin(i*4.19), x = .56*Math.cos(i*2.4)+.063*Math.sin(z*2.3);
-    const h = .19+.093*Math.sin(5*x+z*1.72)+.067*Math.sin(i*.97);
+    const h = (.247+.101*Math.sin(5*x+z*1.72)+.083*Math.sin(i*.97))*(1-.049*z*z);
     const leaf: Tint = i%3 ? [.387,.462,.201] : [.593,.547,.269];
-    for (let j=0; j<4; j++) {
+    for (let j=0; j<3; j++) {
       const c = Math.cos(i+j*2.4), s = Math.sin(i+j*2.4);
       const u = x+.064*c, v = z+.079*s, top: Vertex = [u+.093*c,h*(1+.29*s),v+.158*s];
-      tufts.triangle(leaf,[u-.021*s,-.078,v+.021*c],[u+.021*s,-.078,v-.021*c],top,.42,1.24);
+      tufts.triangle(leaf,[u-.037*s,-.078,v+.037*c],[u+.037*s,-.078,v-.037*c],top,.52,1.27);
       if (j===1 && i%6===0) {
         tufts.triangle([.934,.801,.514],[top[0]-.017,top[1]-.015,top[2]],
           [top[0]+.017,top[1]-.015,top[2]],[top[0]+.017,top[1]+.096,top[2]+.02]);
       }
     }
   }
-  function proto(g: SceneryMesh, name: string, maxDistance: number, material = solid) {
-    const mesh = g.mesh(scene, name + ".proto", material);
-    mesh.isVisible = false;
-    mesh.addLODLevel(maxDistance, null);
-    return mesh;
-  }
   return {
-    guide: proto(guide, "guide", 217),
-    tower: proto(tower, "tower", 485), billboard: proto(billboard(), "billboard", 287),
-    drums: proto(drums, "drums", 139), bales: proto(straw, "hay", 189),
-    flowers: proto(flowers, "wildflowers", 97, foliage),
-    tufts: proto(tufts, "verge-tufts", 68, foliage),
+    flowers: proto(scene, foliage, flowers, "wildflowers", 97),
+    tufts: proto(scene, foliage, tufts, "verge-tufts", 68),
   };
 }

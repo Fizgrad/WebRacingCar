@@ -108,7 +108,8 @@ export class DriverControls {
     // Ignore a filtered pedal's residual pressure after release.
     this.reverseAllowed = input.brake > .03 && this.stopPause === 0;
     const lift = input.brake > .05 ? 66 : 23;
-    this.throttle = approach(this.throttle, input.throttle, input.throttle > this.throttle ? 14 : lift, dt);
+    const response = input.throttle > this.throttle ? 1 / car.throttleRiseTime : lift;
+    this.throttle = approach(this.throttle, input.throttle, response, dt);
     this.brake = approach(this.brake, input.brake, input.brake > this.brake ? 72 : 35, dt);
     this.slide = approach(this.slide, +input.handbrake, input.handbrake ? 16 : 4.7, dt);
 

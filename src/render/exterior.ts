@@ -1,6 +1,6 @@
 import { Scene, ShaderMaterial } from "../babylon";
 import { groundMistGLSL, type Daylight } from "./daylight";
-import { valleyMistGLSL } from "./relative";
+import { coverageGLSL, valleyMistGLSL } from "./relative";
 
 /** Weathering at real-world scale on the existing vertex colours. World
  * coordinates keep the surface continuous across separate concrete panels. */
@@ -29,13 +29,6 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
           mat4 model = world;
         #endif
         worldPos = (model*vec4(position,1.)).xyz;
-        #ifdef HILLSIDE
-          // Collapse each distant prop at its foot. Whitening it against
-          // a nearby dark slope makes disconnected flecks on switchbacks.
-          vec3 origin = model[3].xyz;
-          float fade = smoothstep(139.,181.,distance(origin,cameraPosition));
-          worldPos = mix(worldPos,origin-vec3(0.,1.,0.),fade);
-        #endif
         finish = color.a;
         height = worldPos.y - model[3].y;
         #ifdef MEMORY
@@ -56,6 +49,7 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
       uniform vec3 wind;
       ${groundMistGLSL}
       ${valleyMistGLSL}
+      ${coverageGLSL}
       varying vec3 worldPos, n, pigment;
       varying float finish, height;
       #ifdef MEMORY
@@ -64,6 +58,9 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
       void main() {
         vec3 view = cameraPosition - worldPos;
         float distanceToEye = length(view);
+        #ifdef HILLSIDE
+          fadeOut(smoothstep(125.,174.,distanceToEye));
+        #endif
         view = normalize(view);
         vec3 face = normalize(n);
         if (dot(face,view) < 0.) face = -face;
@@ -126,10 +123,10 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
         color *= ao;
         // Flat road paint remains lit by the sky instead of ground spill.
         if (height<.113 && face.y>.94) color = pigment*(.65+.27*fine.r+.092*fine.g);
-        color = mix(color,haze+.054*sunColor,groundMist(worldPos,distanceToEye));
         #ifdef HILLSIDE
-          float fog = valleyMist(distanceToEye,worldPos.y)+.073*smoothstep(37.,157.,distanceToEye);
+          float fog = valleyMist(distanceToEye,worldPos.y);
         #else
+          color = mix(color,haze+.054*sunColor,groundMist(worldPos,distanceToEye));
           float fog = .64*smoothstep(vFogInfos.y,vFogInfos.z,distanceToEye);
           fog = max(fog,.88*smoothstep(105.,165.,distanceToEye));
         #endif

@@ -1,6 +1,6 @@
 import { ShaderMaterial, type Scene } from "../../babylon";
 import { daylightGLSL, type Daylight } from "../../render/daylight";
-import { relativeGLSL, relativeUniforms } from "../../render/relative";
+import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
 import { signAtlas, W, H, COL, ROW } from "./signs";
 import { windowsGLSL } from "./windows";
 
@@ -38,8 +38,9 @@ const fragmentSource = `
 precision highp float;
 ${daylightGLSL}
 ${windowsGLSL}
+${valleyMistGLSL}
+uniform vec3 cameraPosition;
 uniform sampler2D noiseMap,signs;
-uniform vec4 vFogInfos;
 varying vec3 p,n,local;
 varying vec2 st;
 varying vec4 paint;
@@ -165,8 +166,8 @@ void main(){
      c=mix(c,frame,courses(t*6.,panelPixel*6.,.05));
    }
  }
- float fog=.56*smoothstep(7.,vFogInfos.z,dist)+.103*smoothstep(10.,130.,dist);
- gl_FragColor=vec4(mix(softHighlights(c),haze,max(fog,.76*smoothstep(105.,159.,dist))),1.);
+ float fog=valleyMist(dist,p.y+cameraPosition.y);
+ gl_FragColor=vec4(mix(softHighlights(c),haze,fog),1.);
 }`;
 
 // Beyond the shop windows a brick or tile is smaller than a pixel.
@@ -175,11 +176,15 @@ const farSource = `
 precision highp float;
 ${daylightGLSL}
 ${windowsGLSL}
+${valleyMistGLSL}
+uniform vec3 cameraPosition;
 uniform sampler2D signs;
 varying vec3 p,n;
 varying vec2 st;
 varying vec4 paint;
 void main() {
+  float opacity = 1.-smoothstep(108.,148.,length(p.xz));
+  if (opacity<=0.) discard;
   float d = length(p);
   vec3 N = normalize(n);
   if (dot(N,p)>0.) N=-N;
@@ -188,8 +193,8 @@ void main() {
   vec3 c = base*((.14+.71*skyColor)*(.76+.21*N.y)+sunColor*.69*max(dot(N,sunDir),0.));
   if (paint.a>5.5) c=mix(c,base,.68);
   if (st.x < -11.) c = windows(st,paint.rgb,N,d);
-  float mist = .37*smoothstep(34.,168.,d) + .064;
-  gl_FragColor = vec4(mix(softHighlights(c),haze,mist),1.-smoothstep(114.,154.,d));
+  float mist = valleyMist(d,p.y+cameraPosition.y);
+  gl_FragColor = vec4(mix(softHighlights(c),haze,mist),opacity);
 }`;
 
 /** The detailed and distant shopfronts use the same small sign atlas. */

@@ -1,115 +1,201 @@
 import { Mesh, ShaderMaterial, VertexData } from "../../babylon";
 import { daylightGLSL } from "../../render/daylight";
-import { relativeGLSL, relativeUniforms } from "../../render/relative";
+import { forestGLSL, mountainProjectionGLSL } from "../../render/forest";
+import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
 import type { RenderContext } from "../../render/scene";
 import type { MapData } from "./network";
 import type { Fengjie } from "./land";
+import { RIDGE_JOIN, SNAP } from "./terrain";
+import { buildTreeline } from "./treeline";
 
-/** A single coarsely sampled terrain window behind the high-detail grid.
- * Keep the elevation survey's original 96 m lattice in world coordinates.
- * Only compress depth, preserving each vertex's real viewing angle. */
-export function buildRidges({ scene, daylight }: RenderContext, map: Fengjie, relief: MapData["relief"]) {
-  const material = new ShaderMaterial("fengjie.ridges",scene,{
+/** A continuous extension of the outer terrain ring. Both meshes snap by
+ * exactly one cell and use the same surveyed heights along their boundary.
+ * No camera-dependent displacement or moving strip of overlapping hills. */
+export function buildRidges({ scene, daylight, landscape }: RenderContext, map: Fengjie, relief: MapData["relief"]) {
+  const source = {
     vertexSource: `
       precision highp float;
       attribute vec3 position, normal;
+      attribute vec4 color;
       uniform mat4 world;
+      uniform vec3 sunDir;
       ${relativeGLSL}
-      varying vec3 offset, face;
+      ${mountainProjectionGLSL}
+      varying vec3 point, face;
+      varying vec2 relief;
+      #ifdef TREELINE
+        attribute vec2 uv;
+        varying vec2 root;
+      #endif
       void main() {
-        vec3 p = relativePoint(world,position);
-        float d = length(p.xz);
+        point = world[3].xyz + position;
         face = normal;
-        // Hide both rims in the same atmospheric band as the close ground.
-        float reveal = smoothstep(431.,746.,d)*(1.-smoothstep(3010.,3850.,d));
-        p.y = mix(min(p.y,-58.),p.y,reveal);
-        offset = p;
-        float l = max(1.,length(p));
-        float r = 612. + 171.*(1.-exp(-.00089*max(0.,l-612.)));
-        gl_Position = projectRelative(p*min(1.,r/l));
+        // Signed rise three cells away in +X, -X, +Z, -Z. Shade gullies
+        // from the actual relief and turn the light with the time of day.
+        vec2 slope = mix(color.yw,color.xz,step(vec2(0.),sunDir.xz));
+        float blocked = smoothstep(sunDir.y-.24,sunDir.y+.11,dot(slope,abs(sunDir.xz)));
+        relief = vec2(clamp(-dot(color,vec4(2.)),-1.,1.),blocked);
+        #ifdef TREELINE
+          root = uv;
+        #endif
+        gl_Position = projectMountain(point-cameraPosition);
       }`,
     fragmentSource: `
       precision highp float;
       ${daylightGLSL}
       uniform sampler2D noiseMap;
       uniform vec3 cameraPosition;
-      varying vec3 offset, face;
+      uniform float ridgeLimit;
+      ${valleyMistGLSL}
+      ${forestGLSL}
+      varying vec3 point, face;
+      varying vec2 relief;
+      #ifdef TREELINE
+        varying vec2 root;
+      #endif
       void main() {
-        float d = length(offset.xz);
-        if (d < 457.) discard;
-        vec3 dir = normalize(offset);
-        vec3 N = normalize(face);
-        float slope = max(0.,dot(N,sunDir));
-        float glow = pow(max(0.,dot(dir,sunDir)),6.);
-        float high = smoothstep(-.017,.166,dir.y);
-        float basin = 1.-smoothstep(-.029,.065,dir.y);
-        vec2 world = offset.xz + cameraPosition.xz;
-        vec4 rock = texture2D(noiseMap,world*.000217);
-        float fold = .26*(rock.b-.49)+.12*(rock.g-.5);
-        vec3 stone = skyColor*vec3(.147,.308,.392)*(.95+fold) + sunColor*(.019+.139*slope);
-        stone *= mix(.8,1.03,smoothstep(-.031,.16,dir.y));
-        vec3 ridge = mix(stone,haze,.31+.48*smoothstep(600.,3630.,d));
-        ridge += sunColor*glow*(.057+.082*high);
-        vec3 veil = mix(haze,skyColor,.135*high);
-        float visible = smoothstep(491.,754.,d)*(1.-smoothstep(2790.,3740.,d));
-        visible *= (1.-.23*climate.y-.11*climate.z)*(.95-.31*basin);
-        visible *= smoothstep(-.043,.065+.025*climate.y,dir.y+fold*.081);
-        gl_FragColor = vec4(mix(veil,ridge,visible),1.);
+        vec3 p = point-cameraPosition;
+        float range = length(p.xz);
+        if (range >= ridgeLimit) discard;
+        vec2 extent = abs(p.xz);
+        float detail = smoothstep(630.,825.,max(extent.x,extent.y));
+        float opacity = 1.-smoothstep(.80*ridgeLimit,ridgeLimit,range);
+        #ifdef TREELINE
+          // Trace two rows through the existing crown atlas. Silhouettes
+          // stay anchored to the same metres as the trees on the slope.
+          float along = point.x+point.z;
+          vec4 oak = texture2D(crowns,vec2(along*.0043,.36));
+          vec4 tuft = texture2D(crowns,vec2(along*.012,.81+root.y*.012));
+          float margin = smoothstep(0.,.177,min(root.x,1.-root.x));
+          float h = (.045+.584*oak.b+.133*oak.a+.206*tuft.b+.056*tuft.a)*(.22+.78*margin);
+          float feather = clamp(fwidth(root.y),.036,.21);
+          opacity *= 1.-smoothstep(h-feather,h+feather,root.y);
+          opacity *= margin*smoothstep(-.108,.016,dot(normalize(face),normalize(p)));
+          opacity *= detail*(1.-smoothstep(1460.,1860.,range));
+          if (opacity<.012) discard;
+        #endif
+        vec3 land = mountainSurface(point,normalize(face),p,relief*detail);
+        #ifdef TREELINE
+          land *= .951+.071*tuft.b;
+        #endif
+        float fade = smoothstep(.66*ridgeLimit,.95*ridgeLimit,range);
+        vec3 air = mix(haze,zenith(normalize(p)),.24);
+        gl_FragColor = vec4(mix(land,air,.6*fade),opacity);
       }`,
-  },{attributes:["position","normal"],uniforms:[...relativeUniforms]});
-  material.backFaceCulling = false;
-  daylight.bind(material);
+  };
+  function surface(name: string, trees: boolean) {
+    const mat = new ShaderMaterial(name,scene,source,{
+      attributes: ["position","normal","color",...(trees ? ["uv"] : [])],
+      uniforms: [...relativeUniforms], defines: trees ? ["#define TREELINE"] : [],
+      needAlphaBlending:true,
+    });
+    mat.forceDepthWrite = !trees;
+    mat.backFaceCulling = false;
+    daylight.bind(mat);
+    mat.setTexture("crowns",landscape.crowns);
+    return mat;
+  }
+  const material = surface("fengjie.ridges",false);
+  const trees = surface("fengjie.treeline",true);
+  const treeline = buildTreeline(scene,trees);
   const mesh = new Mesh("fengjie.ridges",scene);
   mesh.material = material;
+  // Blend only the distant edge over the sky, before apartment outlines.
+  mesh.alphaIndex = -20;
   mesh.isPickable = false;
   mesh.alwaysSelectAsActiveMesh = true;
 
+  // Keep a bounded cache of immutable world samples. Even the 48 m
+  // half-steps use the road cut and shoreline of the detailed terrain.
   const { step, west, north, heights } = relief;
-  const cols = heights[0].length, rows = heights.length;
+  const cols = Math.floor((heights[0].length-1)*step/SNAP)+1;
+  const rows = Math.floor((heights.length-1)*step/SNAP)+1;
   const sampled = new Float32Array(cols*rows).fill(NaN);
-  const radius = Math.ceil(3850/step)+3, side = radius*2+1;
-  const vertices = new Float32Array(side*side*3), normals = new Float32Array(vertices.length);
-  const indices: number[] = [];
-  for (let j = 0; j < side; ++j) for (let i = 0; i < side; ++i) {
-    const k = j*side+i;
-    vertices[k*3] = (i-radius)*step;
-    vertices[k*3+2] = (j-radius)*step;
-    if (i && j) indices.push(k-side-1,k-1,k-side,k-side,k-1,k);
-  }
-
-  function height(i: number, j: number): number {
-    if (i < 0 || i >= cols || j < 0 || j >= rows) return 0;
-    const key = j*cols + i;
-    if (Number.isNaN(sampled[key])) sampled[key] = map.ground(west+i*step,north+j*step,undefined);
+  function height(i: number, j: number) {
+    if (i<0 || i>=cols || j<0 || j>=rows) return 0;
+    const key = j*cols+i;
+    if (Number.isNaN(sampled[key])) sampled[key] = map.elevation(west+i*SNAP,north+j*SNAP);
     return sampled[key];
   }
-  let col = Infinity, row = Infinity;
-  function follow(x: number,z: number) {
-    const i = Math.round((x-west)/(4*step))*4, j = Math.round((z-north)/(4*step))*4;
-    if (i === col && j === row) return;
-    const first = !Number.isFinite(col);
-    col = i;
-    row = j;
-    mesh.position.set(west+i*step,0,north+j*step);
-    for (let v=0,k=0; v<side; v++) {
-      for (let u=0; u<side; u++,k+=3) {
-        const a = i+u-radius, b = j+v-radius;
-        vertices[k+1] = height(a,b);
-        normals[k] = height(a-1,b) - height(a+1,b);
-        normals[k+1] = step*2;
-        normals[k+2] = height(a,b-1) - height(a,b+1);
+
+  let limit = 0;
+  let positions = new Float32Array(0), normals = new Float32Array(0);
+  let slopes = new Float32Array(0);
+  let cells = new Uint16Array(0);
+  function grid(distance: number) {
+    limit = distance;
+    material.setFloat("ridgeLimit",limit);
+    trees.setFloat("ridgeLimit",limit);
+    // Include the boom, the photography radius, and half a snapped cell.
+    const radius = Math.ceil((distance+192)/SNAP);
+    const side = 2*radius+1;
+    const points: number[] = [], indices: number[] = [], roots: number[] = [];
+    const ids = new Int32Array(side*side).fill(-1);
+    function vertex(i: number,j: number) {
+      const slot = (i+radius)+(j+radius)*side;
+      if (ids[slot]<0) {
+        ids[slot] = points.length/3;
+        points.push(i*SNAP,0,j*SNAP);
       }
+      return ids[slot];
     }
-    if (first) {
+    const inner = RIDGE_JOIN/SNAP;
+    for (let j=-radius;j<radius;j++) for (let i=-radius;i<radius;i++) {
+      if (Math.max(Math.abs(i+.5),Math.abs(j+.5))<inner) continue;
+      if ((i+.5)**2+(j+.5)**2 > (radius+.75)**2) continue;
+      const a=vertex(i,j), b=vertex(i,j+1), c=vertex(i+1,j), d=vertex(i+1,j+1);
+      indices.push(a,b,c,c,b,d);
+      if (i*i+j*j <= 42*42) roots.push(a,b,c);
+    }
+    positions = Float32Array.from(points);
+    normals = new Float32Array(positions.length);
+    slopes = new Float32Array(points.length/3*4);
+    cells = Uint16Array.from(roots);
+    return indices;
+  }
+
+  // Reuse local gradients until a different part of the survey takes
+  // their place. One 48 m step normally changes only the outer strips.
+  const keys = new Int32Array(256*256).fill(-2147483648);
+  const gradients = new Float32Array(6*keys.length);
+  function follow(x: number,z: number) {
+    const cx = Math.round(x/SNAP)*SNAP, cz = Math.round(z/SNAP)*SNAP;
+    const range = daylight.quality.range.ridge;
+    if (range===limit && mesh.position.x===cx && mesh.position.z===cz) return;
+    const indices = range===limit ? undefined : grid(range);
+    mesh.position.set(cx,0,cz);
+    const col = (cx-west)/SNAP, row = (cz-north)/SNAP;
+    for (let k=0,t=0;k<positions.length;k+=3,t+=4) {
+      const i = col+positions[k]/SNAP, j = row+positions[k+2]/SNAP;
+      const y = positions[k+1] = height(i,j);
+      const slot = (i&255)+((j&255)<<8), start = 6*slot, key = (j<<16) | (i&65535);
+      if (keys[slot] !== key) {
+        keys[slot] = key;
+        gradients[start] = (height(i-1,j)-height(i+1,j))/(2*SNAP);
+        gradients[start+1] = (height(i,j-1)-height(i,j+1))/(2*SNAP);
+        gradients[start+2] = (height(i+3,j)-y)/(3*SNAP);
+        gradients[start+3] = (height(i-3,j)-y)/(3*SNAP);
+        gradients[start+4] = (height(i,j+3)-y)/(3*SNAP);
+        gradients[start+5] = (height(i,j-3)-y)/(3*SNAP);
+      }
+      normals[k] = gradients[start];
+      normals[k+1] = 1;
+      normals[k+2] = gradients[start+1];
+      for (let s=0;s<4;s++) slopes[t+s] = gradients[start+2+s];
+    }
+    if (indices) {
       const data = new VertexData();
-      data.positions = vertices;
+      data.positions = positions;
       data.normals = normals;
-      data.indices = indices;
+      data.colors = slopes;
+      data.indices = Uint16Array.from(indices);
       data.applyToMesh(mesh,true);
     } else {
-      mesh.updateVerticesData("position",vertices);
+      mesh.updateVerticesData("position",positions);
       mesh.updateVerticesData("normal",normals);
+      mesh.updateVerticesData("color",slopes);
     }
+    treeline.update(cx,cz,positions,normals,slopes,cells);
   }
-  return { follow, dispose() { mesh.dispose(); material.dispose(); } };
+  return { follow, dispose() { treeline.dispose(); mesh.dispose(); material.dispose(); } };
 }

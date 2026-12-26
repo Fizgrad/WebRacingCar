@@ -27,7 +27,7 @@ export class SceneryMesh {
   }
 
   private vertex(p: Vertex, tint: Tint, value: number): void {
-    this.positions.push(...p);
+    this.positions.push(p[0], p[1], p[2]);
     this.colors.push(tint[0] * value, tint[1] * value, tint[2] * value, tint[3] ?? Finish.stone);
   }
 
@@ -41,7 +41,10 @@ export class SceneryMesh {
 
   quad(tint: Tint, a: Vertex, b: Vertex, c: Vertex, d: Vertex, value = 1): void {
     const i = this.positions.length / 3;
-    for (const p of [a, b, c, d]) this.vertex(p, tint, value);
+    this.vertex(a, tint, value);
+    this.vertex(b, tint, value);
+    this.vertex(c, tint, value);
+    this.vertex(d, tint, value);
     this.indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
@@ -81,8 +84,10 @@ export class SceneryMesh {
         .asArray() as Vertex;
     }
     const ring = (p: Vector3) => [corner(p, -1, -1), corner(p, 1, -1), corner(p, 1, 1), corner(p, -1, 1)];
-    const left = ring(a),
-      right = ring(b);
+    this.prism(tint, ring(a), ring(b));
+  }
+
+  private prism(tint: Tint, left: Vertex[], right: Vertex[]): void {
     for (let i = 0; i < 4; i++) {
       const j = (i + 1) % 4;
       this.quad(tint, left[i], left[j], right[j], right[i]);
@@ -92,12 +97,19 @@ export class SceneryMesh {
   }
 
   box(tint: Tint, x: number, y: number, z: number, w: number, h: number, d: number): void {
-    this.beam(tint, [x, y - h / 2, z], [x, y + h / 2, z], w, d);
+    const low = y-h/2, high = y+h/2;
+    if (high <= low) return this.beam(tint, [x, low, z], [x, high, z], w, d);
+    // The vertical beam's local axes are -X and +Z. Reuse that winding
+    // without constructing a basis or allocating Babylon vectors per box.
+    const a = x+w/2, b = x-w/2, c = z-d/2, e = z+d/2;
+    this.prism(tint,
+      [[a,low,c], [b,low,c], [b,low,e], [a,low,e]],
+      [[a,high,c], [b,high,c], [b,high,e], [a,high,e]]);
   }
 
   /** Capture the solid structure before adding decorative details. */
   collisionData(): [Float32Array, Uint32Array] {
-    return [Float32Array.from(this.positions), Uint32Array.from(this.indices)];
+    return [new Float32Array(this.positions), new Uint32Array(this.indices)];
   }
 
   /** Place a local building in a shared district mesh. Normals are
@@ -123,7 +135,7 @@ export class SceneryMesh {
       data.uvs = this.uvs;
     }
     data.indices = this.indices;
-    data.normals = [];
+    data.normals = new Array<number>(this.positions.length);
     VertexData.ComputeNormals(this.positions, this.indices, data.normals, { useRightHandedSystem: true });
     uploadGeometry(mesh, data);
     mesh.isPickable = false;

@@ -21,7 +21,7 @@ import { frontage, variants, SHOP_WIDTH, SHOP_DEPTH } from "./facades";
 import { homeHeight, homeId, parcelsIn, quarterOf, shopHouse, terrace, terraceHeight } from "./residences";
 import { backdrop, lane, sidewalk } from "./blocks";
 import { civic, places, memories } from "./places";
-import { bin, busStop, cycle, lines, magnolia, pole } from "./streetware";
+import { bin, busStop, cycle, hedge, lines, magnolia, pole } from "./streetware";
 import { Street, available, move, type Frame, type Lot } from "./street";
 import { countySurface } from "./surface";
 import { Building, streetNames } from "./signs";
@@ -55,6 +55,13 @@ export interface TownAssets {
   tree: Mesh;
 }
 
+// The old spline scenes still exercise the breakable props in the
+// scenery suite. Keep those factories out of the mapped game's bundle.
+function splineAssets() {
+  return { gantry, column, lostFloor, ruin, hoarding, shed, lane, backdrop,
+    civic, places, memories, frontage, variants };
+}
+
 export function buildCounty(
   ctx: RenderContext,
   phys: PhysicsWorld | null,
@@ -62,7 +69,20 @@ export function buildCounty(
   seed: number,
   streaming: boolean,
   stage?: TransformNode,
-  layout?: TownPlan,
+) {
+  return buildStreets(ctx, phys, clearance, seed, { streaming, stage, classic: splineAssets() });
+}
+
+type StreetLayout =
+  | { layout: TownPlan; streaming?: never; stage?: never; classic?: never }
+  | { classic: ReturnType<typeof splineAssets>; streaming: boolean; stage?: TransformNode; layout?: never };
+
+export function buildStreets(
+  ctx: RenderContext,
+  phys: PhysicsWorld | null,
+  clearance: RoadClearance,
+  seed: number,
+  { layout, classic, streaming = false, stage }: StreetLayout,
 ): Roadside & TownAssets {
   const { scene, daylight } = ctx;
   const root = new TransformNode("county.root", scene);
@@ -89,6 +109,16 @@ export function buildCounty(
   tree.parent = root;
   if (plan) tree.addLODLevel(163, null);
   const silhouettes = new Set([tree]);
+  const bed = plan && hedge(true).mesh(scene, "hedge.proto", leaf);
+  if (bed) {
+    const far = hedge(false).mesh(scene, "hedge.proto.far", leaf);
+    far.parent = bed;
+    bed.parent = root;
+    bed.isVisible = far.isVisible = false;
+    bed.addLODLevel(36, far);
+    bed.addLODLevel(154, null);
+    silhouettes.add(bed);
+  }
   const shade = groundShade(scene, daylight, true, !!stage || !!plan);
   const pool = lampPool(scene, daylight, !!stage || !!plan);
   pool.mesh.parent = root;
@@ -186,9 +216,22 @@ export function buildCounty(
       return p;
     };
     const base = Math.imul(index + 1, 0x1a23d05) ^ seed;
+    const planting = random(base ^ 0x326ac8);
+    const gaps: { plot: Lot; treeChance: number }[] = [];
+    function plantTree(plot: Lot, size: number) {
+      const node = put(tree, plot, false, size);
+      const scale = size / 1.18;
+      bodies?.trunk(plot.x, node.position.y, plot.z, .194*scale, 4.2*scale);
+      put(shade, plot, false, 2.51*scale, 4.32*scale);
+    }
+    function plantShrubs(plot: Lot) {
+      if (!bed) return;
+      const p = planting() < .5 ? plot : { ...plot, yaw: plot.yaw + Math.PI };
+      put(bed, p, true, .83 + planting()*.38, .88 + planting()*.18, 0, .81 + planting()*.19);
+    }
     const { district, flip, offset } = neighbourhood(index, seed);
     const span = block?.span ?? Math.min(route.block, route.length - origin);
-    if (!plan && index % 3 === 1 && span > 34) {
+    if (classic && index % 3 === 1 && span > 34) {
       const pos = street.at(origin + span - 0.32);
       const off = half + 2.39;
       const posts = [-off, off].map((d) => ({ ...move(pos, d), w: 0.88, d: 1.04 }));
@@ -196,11 +239,11 @@ export function buildCounty(
         const id = Math.floor(index / 3) % 3;
         for (const post of posts) {
           take(post);
-          put(prefab("column", column), post);
+          put(prefab("column", classic.column), post);
           addBody(post, 8);
         }
         put(
-          prefab("gantry" + id, () => gantry(off * 2, id)),
+          prefab("gantry" + id, () => classic.gantry(off * 2, id)),
           pos,
           true,
         );
@@ -220,28 +263,27 @@ export function buildCounty(
         const mayBuild = span > 10 && !(block?.riverside && side < 0);
         const rank = district * 4 + j;
         const lotType = (index * 4 + j + (side === flip ? 0 : 5)) % 12;
-        const industrial = !plan && district === 2 && lotType % 3 !== 0;
+        const industrial = classic && district === 2 && lotType % 3 !== 0;
         const market = district === 6 && (!plan || quarter === "lane");
-        const demolition = !plan && !industrial && (lotType === 2 || lotType === 11 || (district === 5 && j !== 1));
+        const demolition = classic && !industrial && (lotType === 2 || lotType === 11 || (district === 5 && j !== 1));
         const streetEnd = streaming && s < 87;
         const setback = streetEnd ? 10.5 : 5.99;
         const front = place(centre, side, plan ? 6.3 : setback + rng() * 0.69);
         const parcel = { ...move(front, 0, SHOP_DEPTH * 0.5), w: SHOP_WIDTH + 0.18, d: SHOP_DEPTH + 0.22 };
 
-        const feature = plan ? side === flip && (index * 3 + j) % 11 === 4
-          : (rank % 7 === 1 && side === flip) || (rank % 7 === 4 && side === -flip);
-        const heritage = !plan && (district === 3 || (j === 3 && rng() < 0.39)) && !feature && !industrial;
+        // Fengjie has mapped public buildings. All other frontages agree
+        // with the residential skyline, including the corner parcels.
+        const feature = !!classic && ((rank % 7 === 1 && side === flip) || (rank % 7 === 4 && side === -flip));
+        const heritage = classic && (district === 3 || (j === 3 && rng() < 0.39)) && !feature && !industrial;
         // Reserve room for the ticket booths, steps and portico as well as
         // the main building: a crossing can approach from the opposite side.
         const forecourt = { ...move(front, 0, -1.23), w: 12.12, d: 2.5 };
         if (mayBuild && (!feature || available(forecourt, clearance, neighbors)) && take(parcel)) {
           let height = heritage ? 3 : 6;
           if (feature) {
-            const kind = Math.floor(rank / 3.5) % places.length;
-            // Schools and the coach station have their own mapped sites.
-            const id = plan ? [0,3,5,6,7][(index + j + offset) % 5] : kind;
+            const id = Math.floor(rank / 3.5) % classic.places.length;
             put(
-              prefab(places[id], (near) => civic(id, near), true),
+              prefab(classic.places[id], (near) => classic.civic(id, near), true),
               front,
             );
             sources.push({ ...front, site: index * 4 + j, id });
@@ -257,24 +299,24 @@ export function buildCounty(
               addBody(pillar, 3.55);
             }
           } else if (industrial) {
-            put(prefab("shed", shed, true), front);
+            put(prefab("shed", classic.shed, true), front);
           } else if (demolition) {
             const ruins = put(
-              prefab("ruin" + (rank % 2), () => ruin(rank % 2)),
+              prefab("ruin" + (rank % 2), () => classic.ruin(rank % 2)),
               front,
             );
             if (bodies) solidMesh(ruins, bodies, undefined, false, level);
             if (lotType === 2 && !streetEnd) {
-              put(prefab("lost-floor", () => lostFloor()), move(front, 0, 2.77), false, 1, 1, 11.83);
+              put(prefab("lost-floor", classic.lostFloor), move(front, 0, 2.77), false, 1, 1, 11.83);
             } else if (j % 2 === 0) {
               const fence = { ...move(front, 0, -0.33), w: 11.76, d: 0.26 };
               if (take(fence)) {
                 for (const k of [-1, 0, 1]) {
-                  const panel = put(prefab(k ? "hoarding" + k : "hoarding", () => hoarding(k)),
+                  const panel = put(prefab(k ? "hoarding" + k : "hoarding", () => classic.hoarding(k)),
                     move(fence, 3.885 * k), true);
                   bodies?.prop(panel, [part(72, 3.86, 2.5, .18)], {
                     fracture: () => [-1, 0, 1].map(i => {
-                      const node = hoarding(k, i).mesh(scene, "county.torn-sheet", finish.material);
+                      const node = classic.hoarding(k, i).mesh(scene, "county.torn-sheet", finish.material);
                       node.parent = section;
                       return { node, collider: part(24, 1.26, 2.5, .16, 1.25, i * 1.295) };
                     }),
@@ -285,19 +327,19 @@ export function buildCounty(
           } else if (heritage) {
             const kind = rank % 2;
             put(
-              prefab("lane" + kind, () => lane(kind)),
+              prefab("lane" + kind, () => classic.lane(kind)),
               front,
             );
             parcel.d = 5.42;
             Object.assign(parcel, move(front, 0, 2.63));
-          } else if (plan) {
-            const id = homeId(index, rank, side === flip, offset);
+          } else if (!classic) {
+            const id = homeId(index, rank, side === flip, offset, block);
             put(prefab("shop." + quarter + id, near => shopHouse(quarter,id,near), true), front);
             height = homeHeight(quarter,id);
           } else {
-            const id = (rank * 5 + (side === flip ? 1 : 0) + offset) % variants;
+            const id = (rank * 5 + (side === flip ? 1 : 0) + offset) % classic.variants;
             put(
-              prefab("shop" + id, (near) => frontage(id, near), true),
+              prefab("shop" + id, (near) => classic.frontage(id, near), true),
               front,
             );
           }
@@ -314,7 +356,7 @@ export function buildCounty(
           put(prefab("walk", sidewalk), walk, true, 1, 1, 0, run/12.13);
         }
         const near = place(centre, side, clearance.closed ? 2.92 : 2.37);
-        const coach = !plan && feature && Math.floor(rank / 3.5) % places.length === 1;
+        const coach = feature && Math.floor(rank / 3.5) % classic.places.length === 1;
         if ((demolition || heritage || j === 3) && span > 8) {
           const patch = move(front, 1.35, -0.972);
           if (clearance.allows(patch.x, patch.z, 2.5, 0.32)) put(prefab("weeds", weeds), patch, true);
@@ -387,15 +429,20 @@ export function buildCounty(
             }
           }
         }
+        const station = street.at(s - 3.31);
         const treePlot = {
-          ...place(street.at(s - 3.31), side, streetEnd ? (side > 0 ? 6.4 : 8.44) : 3.143),
+          ...place(station, side, streetEnd ? (side > 0 ? 6.4 : 8.44) : 3.143),
           w: 2.96,
           d: 2.76,
         };
         if (span > 9 && rng() < 0.43 && take(treePlot)) {
-          put(tree, treePlot, false, 1.18);
-          bodies?.trunk(treePlot.x, level(treePlot.x, treePlot.z), treePlot.z, 0.194, 4.2);
-          put(shade, treePlot, false, 2.51, 4.32);
+          plantTree(treePlot, 1.18);
+          if (block && planting() < .67) plantShrubs(treePlot);
+        } else if (block && span > 10) {
+          // Keep the open side of the river walk low for views across the water.
+          const treeChance = block.riverside && side < 0 ? 0 : boulevard ? .78 : .54;
+          const plot = { ...place(station, side, 2.54), w: 2.64, d: 1.46 };
+          gaps.push({ plot, treeChance });
         }
         if (j % 2 === 0 && span > 12) {
           const support = {
@@ -434,12 +481,20 @@ export function buildCounty(
           if (take(lot)) {
             const id = Math.floor(rng() * 5);
             const tall = quarter === "river";
-            put(plan ? prefab("terrace." + Number(tall) + id, near => terrace(id,tall,near), true)
-              : prefab("yard" + id, near => backdrop(id, near)), lot);
+            put(!classic ? prefab("terrace." + Number(tall) + id, near => terrace(id,tall,near), true)
+              : prefab("yard" + id, near => classic.backdrop(id, near)), lot);
             addBody(lot, plan ? terraceHeight(id,tall) : 7);
           }
         }
       }
+    }
+    // Fill leftover spaces only after homes, lamp posts, bus stops and
+    // parking have claimed their lots. Their random sequence stays intact.
+    for (const { plot, treeChance } of gaps) {
+      const roll = planting();
+      if (roll > .93 || !take(plot)) continue;
+      if (roll < treeChance) plantTree(plot, .86 + .21*planting());
+      if (roll >= treeChance || planting() < .78) plantShrubs(plot);
     }
     if (wired) {
       const cables = wires.mesh(scene, "county.wires." + index, finish.material);
@@ -493,6 +548,7 @@ export function buildCounty(
     }
   }
   function nearbySite(p: Vec2) {
+    if (!classic) return null;
     let nearest = 84,
       choice: (MemorySound & { caption: string }) | null = null;
     for (const b of blocks.values())
@@ -501,7 +557,7 @@ export function buildCounty(
           dz = source.z - p.z;
         const dist = Math.hypot(dx, dz);
         if (dist >= nearest) continue;
-        const [voice, caption] = memories[source.id];
+        const [voice, caption] = classic.memories[source.id];
         choice = { site: source.site, voice, caption, dx, dz };
         nearest = dist;
       }

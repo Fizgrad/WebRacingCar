@@ -17,19 +17,27 @@ interface Approach {
   fork?: boolean;
   /** Keep the two-way centre visible through unusually long forks. */
   guide?: boolean;
+  /** Length of the broken edge beside a ramp on this mainline arm. */
+  merge?: number;
+  /** Both roads use this same cross-section at a continuous bend. */
+  seam?: { nx: number; nz: number; half: number };
 }
 
 export interface Markings { start: Approach; end: Approach }
 
 const ahead = 1, left = 2, right = 4;
+const outgoing = (a: Arm) => a.road.oneWay === (a.atStart ? 1 : -1);
 
 // The tangent intersection underestimates the length of a curved fork.
 // At the three narrowest splits one kerb still runs through its neighbour
 // for more than 24 m. Check the actual width before starting the paint.
-function clearFork(network: Network, { road, atStart }: Arm, inset: number) {
-  const limit = Math.min(60,road.length);
-  for (; inset < limit; inset += .5) {
-    const s = atStart ? inset : road.length-inset;
+function clearFork(network: Network, { road, atStart }: Arm, inset: number, merge = false) {
+  // A ramp starts inside a wide main road. Its first few metres can
+  // clear BOTH edge lines before the ramp reaches the outer lane.
+  const limit = merge ? Math.min(35,road.length/2) : Math.min(80,road.length);
+  let edge = inset;
+  for (let d = inset; d < limit; d += .5) {
+    const s = atStart ? d : road.length-d;
     const p = road.at(s), a = road.at(s-2), b = road.at(s+2);
     const k = road.half / Math.hypot(b.x-a.x,b.z-a.z);
     const clear = (side: number) => {
@@ -37,14 +45,17 @@ function clearFork(network: Network, { road, atStart }: Arm, inset: number) {
       const near = network.nearest(x,z,12,p.y,{road,s});
       return !near || Math.abs(near.y-p.y)>3 || near.distance >= near.road.half + 1;
     };
-    if (clear(1) && clear(-1)) break;
+    if (clear(1) && clear(-1)) {
+      if (!merge) break;
+    } else edge = d+.5;
   }
-  return inset;
+  return edge;
 }
 
 function treatment(network: Network, a: Arm, arms: Arm[]): Approach {
   const { road } = a;
   const free = { inset: -80, paint: 0 };
+  if (outgoing(a)) return { inset: road.half+1, paint: 0 };
   // Neither an abutment nor a crossing at a different elevation is a stop.
   if (arms.some(b => b.road.crossing || b.road.viaduct)) return free;
   if (road.zone === "roundabout") return { inset: road.length + 1, paint: 0 };
@@ -65,10 +76,16 @@ function treatment(network: Network, a: Arm, arms: Arm[]): Approach {
       if (along > .5) narrow = true;
     }
     if (along > .89) continue;
+    if (b.road.oneWay && !outgoing(b)) continue;
     if (along <= -.78) forward.push(b);
     turns |= along <= -.78 ? ahead : across < 0 ? left : right;
   }
   if (circle) return { inset: 6.15, paint: 16 + right };
+  if (road.oneWay) {
+    // A slip lane has only one arrow across its full width. Its nose
+    // yields beyond the overlapping ribbons, never across the trunk.
+    return { inset: clearFork(network,a,Math.min(24,inset+1)), paint: 24+(turns || ahead) };
+  }
   // Keep a through lane continuous where a ramp peels off. Give the
   // smaller arm a yield line, without a pedestrian crossing on the ramp.
   if (slip && !road.name.endsWith("匝道") && (turns & ahead)) return { inset: road.half + 1, paint: turns };
@@ -94,6 +111,21 @@ function treatment(network: Network, a: Arm, arms: Arm[]): Approach {
   return { inset, paint: (slip ? 24 : 8) + turns, fork };
 }
 
+// A two-way bend is a single ribbon. Use the local tangent at
+// the join, not the 12 m lookahead used to classify intersection arrows.
+function bendSeam(arms: Arm[]) {
+  if (arms.length !== 2 || arms.some(({road}) => road.viaduct || road.crossing || road.zone === "roundabout")) return;
+  const [a,b] = arms;
+  const heading = ({road, atStart}: Arm) => road.at(atStart ? 0 : road.length).yaw + (atStart ? 0 : Math.PI);
+  const u = heading(a), v = heading(b);
+  if (Math.cos(u-v) > -.94) return;
+  // Keep the cross-section perpendicular to a straight bridge and its rails.
+  const yaw = a.road.zone === "bridge" ? u : b.road.zone === "bridge" ? v + Math.PI :
+    Math.atan2(Math.sin(u)-Math.sin(v), Math.cos(u)-Math.cos(v));
+  const half = arms.find(r => r.road.zone === "bridge")?.road.half ?? (a.road.half+b.road.half)/2;
+  return { nx: Math.cos(yaw), nz: -Math.sin(yaw), half };
+}
+
 /** Executed once per network. Shader inputs stay constant over each
  * section so paint bends and climbs with the exact drivable triangles. */
 export function planMarkings(network: Network) {
@@ -113,13 +145,37 @@ export function planMarkings(network: Network) {
     }
   }
   for (const arms of nodes.values()) {
+    // Each pair of one-way branches at Qingshui serves its own side
+    // of the divided road. Weld the through lanes as a continuous bend.
+    const main = arms.filter(a => !a.road.oneWay);
+    const paired = arms.length === 4 && main.length === 2 && main[0].road.name === main[1].road.name &&
+      arms.filter(outgoing).length === 1;
+    const through = paired ? main : arms;
+    const seam = bendSeam(through);
     const approaches = arms.map(arm => treatment(network, arm, arms));
     const guide = approaches.some(a => a.fork) &&
       (approaches.some(a => a.inset > 24) || arms.some(a => a.road.zone === "bridge"));
     arms.forEach((arm,i) => {
       const plan = plans.get(arm.road)!;
       const approach = approaches[i];
-      if (guide) approach.guide = true;
+      if (paired && arm.road.oneWay && !outgoing(arm)) {
+        // A driver yielding to the trunk can only join the adjacent lane.
+        approach.paint = 24 + ahead;
+      }
+      if (seam && through.includes(arm)) {
+        const sign = arm.atStart === (arm === through[0]) ? 1 : -1;
+        approach.seam = { nx: sign*seam.nx, nz: sign*seam.nz, half: seam.half };
+        if (paired) {
+          const exit = arms.find(outgoing)!;
+          const rightExit = arm.z*exit.x-arm.x*exit.z > 0;
+          approach.inset = 0;
+          approach.paint = rightExit ? ahead | right : ahead;
+          approach.fork = rightExit;
+          approach.merge = clearFork(network,arm,3,true);
+        } else approach.inset = -80;
+      }
+      // Some winding side roads run parallel long after a T-junction.
+      if (guide || (arm.road.zone === "hill" && approach.inset > 32)) approach.guide = true;
       plan[arm.atStart ? "start" : "end"] = approach;
     });
   }

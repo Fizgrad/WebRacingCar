@@ -5,9 +5,9 @@ import { drivingViews, viewNames, type FollowCamera } from "./camera";
 import type { DriveMonitor } from "./performance";
 
 const hints = {
-  performance: "优先流畅 · 较近的远景，减半远处植被",
-  balanced: "兼顾细节与流畅度 · 动态调节远景和分辨率",
-  quality: "优先清晰 · 远景更开阔，保留更多街景细节",
+  performance: "优先流畅，减少植被和粒子数量",
+  balanced: "兼顾画面细节与流畅度",
+  quality: "优先清晰，保留更多街景细节",
 };
 
 function read(name: string) {
@@ -42,6 +42,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
   smooth.checked = initialSmooth;
   const stats = dialog.querySelector<HTMLInputElement>("#showStats")!;
   const hint = dialog.querySelector("#qualityHint")!;
+  const distanceHint = dialog.querySelector("#viewDistanceHint")!;
 
   const choices = (element: string, name: string, value: string, text: string) => {
     const label = document.createElement("label");
@@ -66,6 +67,8 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
   function select(name: string, value: string) {
     if (name === "quality" && (value === "performance" || value === "quality" || value === "balanced")) {
       resolution.select(value);
+    } else if (name === "viewDistance") {
+      light.quality.viewDistance = value === "near" || value === "medium" || value === "far" ? value : "auto";
     } else if (name === "hour") {
       const n = Number(value);
       atmosphere.hour = Number.isInteger(n) && n >= 0 && n < MEMORY_CHAPTERS.length ? n : null;
@@ -80,6 +83,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
     }
   }
   select("quality", read("graphics") ?? "balanced");
+  select("viewDistance", read("viewDistance") ?? "auto");
   select("weather", read("weather") ?? "clear");
   select("hour", read("hour") ?? "auto");
   select("view", read("view") ?? "chase");
@@ -88,7 +92,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
   function sync() {
     const values: Record<string, string> = {
       hour: String(atmosphere.hour ?? "auto"), quality: light.quality.preset,
-      weather: light.weather, view: camera.view,
+      viewDistance: light.quality.viewDistance, weather: light.weather, view: camera.view,
     };
     for (const input of dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')) {
       input.checked = values[input.name] === input.value;
@@ -96,6 +100,8 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
     steady.checked = camera.reducedMotion;
     stats.checked = monitor.visible;
     hint.textContent = hints[light.quality.preset];
+    const { skyline, forest, ridge } = light.quality.range;
+    distanceHint.textContent = `建筑 ${skyline} 米 · 树林 ${forest} 米 · 远山 ${ridge} 米`;
     cycleButton.title = viewNames[camera.view] + " · 切换视角 (C)";
   }
 

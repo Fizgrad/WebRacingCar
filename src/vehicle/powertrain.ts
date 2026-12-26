@@ -2,7 +2,6 @@ import type { CarSpec } from "./cars";
 
 const IDLE = 900;
 const WATTS_PER_PS = 735.5;
-const SHIFT_TIME = 0.115;
 
 /** A short torque cut and the same slipping clutch drive the tyres, tach and sound.
  * Hysteresis prevents hunting between two ratios in a long bend. */
@@ -23,7 +22,7 @@ export class Powertrain {
 
   /** Return signed force at the driven axle in N. Speed in m/s. */
   step(dt: number, speed: number, forward: number, reverse: number): number {
-    const { gears, redline, powerPS } = this.car;
+    const { gears, redline, powerPS, shiftTime } = this.car;
     const kmh = Math.abs(speed) * 3.6;
     const previous = this.gear;
     if (reverse > 0 || (speed < -0.5 && !forward)) {
@@ -33,8 +32,8 @@ export class Powertrain {
       while (this.gear < gears.length && kmh > gears[this.gear - 1]) this.gear++;
       while (this.gear > 1 && kmh < gears[this.gear - 2] * 0.84) this.gear--;
     }
-    if (previous !== this.gear && previous > 0 && this.gear > 0) this.shifting = SHIFT_TIME;
-    const clutch = 1 - (0.65 * this.shifting) / SHIFT_TIME;
+    if (previous !== this.gear && previous > 0 && this.gear > 0) this.shifting = shiftTime;
+    const clutch = 1 - (0.65 * this.shifting) / shiftTime;
     this.shifting = Math.max(0, this.shifting - dt);
     this.load = Math.max(forward, reverse) * clutch;
     const top = this.gear === -1 ? 54 : gears[this.gear - 1];
@@ -52,6 +51,11 @@ export class Powertrain {
     const torque = 1.14 - 1.1 * (ratio - 0.62) ** 2;
     const limiter = Math.max(0, Math.min(1, (1.025 - fraction) * 40));
     const power = powerPS * WATTS_PER_PS * 0.92;
-    return ((forward - reverse) * clutch * torque * limiter * power) / (gears[Math.max(0, this.gear - 1)] / 3.6);
+    const force = torque * power / (gears[Math.max(0, this.gear - 1)] / 3.6);
+    // Manage rear axle torque in short gears before applying pedal demand.
+    // This keeps half throttle distinct from full throttle at low speeds.
+    // The tyres still determine how much of that force reaches the road.
+    const available = Math.min(force, this.car.maxAxleTorque / this.car.wheelRadiusRear);
+    return (forward * available - reverse * force) * clutch * limiter;
   }
 }

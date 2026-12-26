@@ -13,8 +13,15 @@ export function fieldEdge(x: number, z: number) {
 }
 
 export function planted(x: number, z: number, pad = 0) {
-  if (x < -1425 - pad || z < -680 - pad || x > -598 + pad || z > -180 + pad) return false;
+  if (x < -1425 - pad || z < -711 - pad || x > -598 + pad || z > -180 + pad) return false;
   if (x < -1250) {
+    // Two triangular islands separate the departures from the returns.
+    // Taper their north tips and leave the sight lines at the noses clear.
+    if (z < -669 + pad && z > -711 - pad) {
+      const t = z + 711;
+      if (Math.abs(x+1383-.045*t) < .32*t + pad ||
+          Math.abs(x+1370-.59*t) < .26*t + pad) return true;
+    }
     const w = z + 613, e = z + 620;
     return ((x + 1374 - w * .23) / (21 + pad)) ** 2 + (w / (52 + pad)) ** 2 < 1 ||
       ((x + 1327 - e * .16) / (26 + pad)) ** 2 + (e / (49 + pad)) ** 2 < 1;

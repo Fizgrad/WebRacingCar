@@ -34,7 +34,7 @@ export function trafficIsland(
   island: { x: number; y: number; z: number; radius: number }, entries: number[], bodies: SceneryBodies,
 ) {
   const { x, y, z, radius: r } = island;
-  const g = new Props();
+  const g = new Props(), markings = new Props();
   // The outer kerb is solid. Its collider leaves the entire ring clear,
   // including the innermost lane of each approach.
   bodies.trunk(x, y - .3, z, r, .94);
@@ -49,7 +49,7 @@ export function trafficIsland(
     const color = i % 2 === 0 ? [.96,.69,.19] as const : dark;
     g.quad(color, band(r+.02,a,.09), band(r+.02,a,.31), band(r+.02,b,.31), band(r+.02,b,.09));
     if (i % 2 === 0) {
-      g.quad(paint, band(r+5.87,a,.08), band(r+6.03,a,.08), band(r+6.03,b,.08), band(r+5.87,b,.08));
+      markings.quad(paint, band(r+5.87,a,.08), band(r+6.03,a,.08), band(r+6.03,b,.08), band(r+5.87,b,.08));
     }
     g.soft(i % 4 < 2 ? [.40,.54,.20] : [.85,.39,.28],
       ...band(r-2.32,a,.55), 1.91, .72, 1.92, .72, 7, 3);
@@ -61,7 +61,7 @@ export function trafficIsland(
     const edge = (d: number, t: number): Vertex => [Math.sin(t)*d, .08, Math.cos(t)*d];
     for (const radius of [r+.96, r+10.95]) {
       if (radius > r+6 && entries.some(t => Math.cos((a+b)/2-t) > Math.cos(8.8/radius))) continue;
-      g.quad(paint, edge(radius-.078,a), edge(radius+.078,a), edge(radius+.078,b), edge(radius-.078,b));
+      markings.quad(paint, edge(radius-.078,a), edge(radius+.078,a), edge(radius+.078,b), edge(radius-.078,b));
     }
   }
   for (const [i, entry] of entries.entries()) {
@@ -70,8 +70,8 @@ export function trafficIsland(
     for (const radius of [r+3.45, r+8.48]) {
       const at = (u: number, v: number): Vertex =>
         [(radius+v)*Math.sin(a) + u*Math.cos(a), .085, (radius+v)*Math.cos(a) - u*Math.sin(a)];
-      g.quad(paint, at(-1.82,-.18), at(-1.82,.18), at(.5,.18), at(.5,-.18));
-      g.triangle(paint, at(.48,-.69), at(1.82,0), at(.48,.69));
+      markings.quad(paint, at(-1.82,-.18), at(-1.82,.18), at(.5,.18), at(.5,-.18));
+      markings.triangle(paint, at(.48,-.69), at(1.82,0), at(.48,.69));
     }
   }
   const count = r > 10 ? 5 : 2;
@@ -82,5 +82,5 @@ export function trafficIsland(
     g.soft([.12,.30,.21], dx,h+.4,dz, 5.3,3.28,5.1,.76,9,4);
     g.soft([.24,.42,.24], dx+.43,h+1.56,dz-.44, 4.07,2.62,4.24,.8,8,4);
   }
-  return g;
+  return { island: g, markings };
 }

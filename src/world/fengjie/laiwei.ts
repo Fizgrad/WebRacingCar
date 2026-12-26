@@ -113,6 +113,6 @@ export function laiweiGate() {
   }
   g.box(tint(stone, 1.26), 0, 5.68, -2.88, 2.12, .86, .145);
   g.box(slate, 0, 5.68, -2.96, 1.979, .71, .04);
-  g.gateTablet(5.68, -2.99);
+  g.tablet("gate", 0, 5.68, -2.99, 1.9, .64);
   return { model: g, collision };
 }

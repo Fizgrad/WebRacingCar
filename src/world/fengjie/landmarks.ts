@@ -3,43 +3,18 @@ import { SceneryBodies } from "../../physics/scenery";
 import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
 import type { Vec2 } from "../../track/spline";
-import { civic } from "../county/places";
+import { coachStation, school } from "./entrances";
 import { van } from "../county/remains";
 import { Building } from "../county/signs";
 import type { TownAssets } from "../county/town";
-import { cream, jade, pane, red, slate, step, tile } from "../county/palette";
+import { amber, cream, jade, pane, red, slate, step, tile } from "../county/palette";
 import { move } from "../county/street";
-import { brass, ivory, Props, steel, tau } from "../props";
-import type { Vertex } from "../sceneryMesh";
+import { Props, steel } from "../props";
+import { pagoda, promenade, yidouGate } from "./riverTowers";
+import { hospital, museum } from "./institutions";
 import { laiweiGate } from "./laiwei";
 import { runningTrack } from "./west";
 import type { Fengjie } from "./land";
-
-// Yaokui Pagoda at Baotaping. The white hexagonal storeys narrow toward
-// the bronze finial. Reuse the existing colour palette and solid primitives.
-function pagoda() {
-  const g = new Props();
-  g.disc(step, [0, -1.42, 0], 5.62, 3.54, "y", 6);
-  for (let j = 0; j < 7; ++j) {
-    const y = .34 + 3.48 * j, radius = 4.1 - .365 * j;
-    const at = (i: number, h: number): Vertex => [radius * Math.cos(tau * i / 6), y + h, radius * Math.sin(tau * i / 6)];
-    for (let i = 0; i < 6; ++i) {
-      g.quad(ivory, at(i, 0), at(i + 1, 0), at(i + 1, 3.23), at(i, 3.23));
-      if (i % 2 === j % 2) continue;
-      const a = (i + .5) * tau / 6;
-      const opening = (u: number, v: number): Vertex => {
-        const r = radius * .866 + .04;
-        return [r * Math.cos(a) - u * Math.sin(a), y + v, r * Math.sin(a) + u * Math.cos(a)];
-      };
-      g.quad(pane, opening(-.43, .31), opening(.43, .31), opening(.43, 2.22), opening(-.43, 2.22));
-    }
-    g.turn(slate, [0, y + 3.15, 0], [[0, radius], [.08, radius + .63], [.38, radius + .1], [.4, 0]], "y", 6);
-    g.disc(red, [0, y + 3, 0], radius + .12, .17, "y", 6);
-  }
-  g.turn(slate, [0, 24.63, 0], [[0, 2.63], [1.1, .15]], "y", 6);
-  g.soft(brass, 0, 26, 0, .87, .87, .87, 1, 10, 6);
-  return g;
-}
 
 function ferry() {
   const g = new Props();
@@ -76,35 +51,40 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
       crown.freezeWorldMatrix();
       bodies.trunk(p.x, ground, p.z, .21, 4.3);
     };
-    const put = (g: Props, material = river, p = site, base = y, scale = 1) => {
+    const put = (g: Props, material = river, p = site, base = y, scale = 1, outline?: Props) => {
       const mesh = g.mesh(ctx.scene, "fengjie." + kind, material);
       mesh.parent = root;
       mesh.position.set(p.x, base, p.z);
       mesh.rotation.y = p.yaw;
       mesh.scaling.setAll(scale);
-      mesh.addLODLevel(material === town ? 193 : 578, null);
+      if (outline) {
+        const far = outline.mesh(ctx.scene, "fengjie." + kind + ".far", river);
+        far.parent = mesh;
+        mesh.addLODLevel(121, far);
+      }
+      mesh.addLODLevel(material === town && !outline ? 193 : 578, null);
       mesh.freezeWorldMatrix();
       return mesh;
     };
     if (kind === "field") {
       put(runningTrack());
+    } else if (kind === "museum" || kind === "hospital" || kind === "yidou") {
+      const make = kind === "museum" ? museum : kind === "hospital" ? hospital : yidouGate;
+      const { model, collision } = make(true);
+      const mesh = put(model, town, site, kind === "yidou" ? y + 3.4 : y, 1, make(false).model);
+      bodies.mesh(mesh, ...collision);
     } else if (kind === "station" || kind === "school") {
-      const station = kind === "station";
-      const center = move(site, 0, 5.4);
-      put(civic(station ? 1 : 4, true), town, site, y, 1.2);
-      bodies.box(center.x, y + 4, center.z, 14.52, 10, 10.94, yaw);
-      for (const side of [-1, 1]) {
-        const pillar = move(site, side * 6.49, -2.19);
-        bodies.box(pillar.x, y + 2, pillar.z, .44, 4.3, .48, yaw);
-      }
-      if (station) {
+      const make = kind === "station" ? coachStation : school;
+      const { model, collision } = make(true);
+      bodies.mesh(put(model, town, site, y, 1, make(false).model), ...collision);
+      if (kind === "station") {
         const p = { ...site, ...move(site, 8.9, -6.4) };
         const ground = map.elevation(p.x, p.z);
         put(van(true), town, p, ground);
         bodies.box(p.x, ground + 1.45, p.z, 7.4, 2.9, 2.29, yaw);
       }
     } else if (kind === "tower") {
-      put(pagoda());
+      put(pagoda(true), town, site, y, 1, pagoda(false));
       bodies.box(x, y + 10, z, 7.55, 23, 7.55, yaw);
     } else if (kind === "gate") {
       const gate = laiweiGate();
@@ -118,10 +98,12 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
       put(ferry(), river, site, 0);
     } else if (kind === "square") {
       const paving = new Props();
-      paving.disc(step, [0, 0, 0], 20.8, .044, "y", 48);
-      paving.disc(tile, [0, .021, 0], 19.3, .033, "y", 48);
-      paving.disc(jade, [0, .037, 0], 5, .03, "y", 32);
+      promenade(paving);
+      const column = move(site, -42, 22);
+      bodies.trunk(column.x, y, column.z, 2.53, 24);
       for (const side of [-1, 1]) {
+        const wing = move(site, side * 11.7, 27);
+        bodies.box(wing.x, y + 2.75, wing.z, 6.9, 5.5, 1.44, yaw);
         for (let i = 0; i < 5; ++i) {
           const along = i * 14 - 28;
           plant(side * 31, along);
@@ -133,14 +115,14 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
         for (const along of [-25, 0, 25]) {
           const p = move(site, side * 51, along);
           paving.box(slate, side * 51, 3.91, along, .25, 7.82, .25);
-          paving.disc(ivory, [side * 51, 7.92, along], 1.13, .36);
+          paving.disc(amber, [side * 51, 7.92, along], 1.13, .36, "y", 8);
           bodies.trunk(p.x, y, p.z, .2, 8);
         }
       }
       put(paving);
       const monument = new Building();
       monument.box(step, 0, 1.72, 27, 16.5, 3.48, 1.42);
-      monument.sign(50, 0, 1.74, 26.24, 15.3, 2.77);
+      monument.sign(50, 0, 1.74, 26.24, 15.3, 2.77, true);
       put(monument, town);
       const p = move(site, 0, 27);
       bodies.box(p.x, y + 1.72, p.z, 16.5, 3.48, 1.42, yaw);

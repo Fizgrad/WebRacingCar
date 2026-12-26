@@ -12,8 +12,8 @@ import { qingShui } from "./qingshui";
 import { trafficIsland } from "./island";
 
 /** The far bank and bridge pylons stay legible beyond the street furniture. */
-export function riverMaterial({ scene, daylight }: RenderContext) {
-  const mat = new ShaderMaterial("fengjie.riverfront", scene, {
+export function riverMaterial({ scene, daylight }: RenderContext, markings = false) {
+  const mat = new ShaderMaterial(markings ? "fengjie.ringPaint" : "fengjie.riverfront", scene, {
     vertexSource: `
       precision highp float;
       attribute vec3 position,normal;
@@ -47,11 +47,11 @@ export function riverMaterial({ scene, daylight }: RenderContext) {
           c+=paint.rgb*(.67+catchLight*.77)*dusk;
         }
         float dist = length(point);
-        float fog = valleyMist(dist,point.y+cameraPosition.y) + .14*smoothstep(384.,543.,dist);
-        fog = min(fog,1.);
-        gl_FragColor = vec4(mix(softHighlights(c),haze,fog),1.);
+        float fog = valleyMist(dist,point.y+cameraPosition.y);
+        float opacity = ${markings ? "1.-smoothstep(136.,225.,dist)" : "1."};
+        gl_FragColor = vec4(mix(softHighlights(c),haze,fog),opacity);
       }`,
-  }, { attributes: ["position", "normal", "color"], uniforms: [...relativeUniforms] });
+  }, { attributes: ["position", "normal", "color"], uniforms: [...relativeUniforms], needAlphaBlending: markings });
   daylight.bind(mat);
   mat.backFaceCulling = false;
   return mat;
@@ -95,15 +95,22 @@ function kuimen(g: SceneryMesh, z: number) {
 export function buildBridges(ctx: RenderContext, phys: PhysicsWorld, map: Network, material: ShaderMaterial) {
   const root = new TransformNode("fengjie.bridges", ctx.scene);
   const bodies = new SceneryBodies(phys);
+  // The white rings and turning arrows sit only 2 cm above the asphalt.
+  // Match its slope bias so it cannot cover them from a grazing angle.
+  const ringPaint = riverMaterial(ctx,true);
+  ringPaint.zOffset = ctx.landscape.road.zOffset;
   for (const p of map.islands) {
     const entries = map.roads.filter(r => r.zone === "roundabout")
       .map(r => r.points[0]).filter(q => Math.hypot(q.x-p.x, q.z-p.z) < p.radius + 10)
       .map(q => Math.atan2(q.x-p.x, q.z-p.z));
-    const island = trafficIsland(p, entries, bodies).mesh(ctx.scene, "fengjie.island", material);
-    island.parent = root;
-    island.position.set(p.x, p.y, p.z);
-    island.addLODLevel(235, null);
-    island.freezeWorldMatrix();
+    const { island, markings } = trafficIsland(p, entries, bodies);
+    for (const mesh of [island.mesh(ctx.scene, "fengjie.island", material),
+      markings.mesh(ctx.scene, "fengjie.ringPaint", ringPaint)]) {
+      mesh.parent = root;
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.addLODLevel(235, null);
+      mesh.freezeWorldMatrix();
+    }
   }
   for (const road of map.roads) {
     if (road.zone !== "bridge") continue;
@@ -128,7 +135,7 @@ export function buildBridges(ctx: RenderContext, phys: PhysicsWorld, map: Networ
       bodies.mesh(span, ...structure);
       continue;
     }
-    const length = road.length - 32, half = road.half;
+    const length = road.length - 2 * road.apron, half = road.half;
     const large = road === map.bridge;
     g.box(steel, 0, -1.51, 0, half * 2 - 1, 2.34, length);
     g.box(concrete, 0, -.38, 0, half * 2 + 2.5, .72, length);
@@ -153,9 +160,12 @@ export function buildBridges(ctx: RenderContext, phys: PhysicsWorld, map: Networ
       kuimen(g, -230);
       kuimen(g, 230);
     } else {
+      // Bridge coordinates are relative to the deck. End each pier inside
+      // its cap, keeping the foot half a metre below the waterline.
+      const capY = -3;
       for (let a = -length / 2 + 46; a < length / 2; a += 84) {
-        g.box(concrete, 0, -y * .5, a, half * 1.64, y + 1, 4.9);
-        g.box(ivory, 0, -3, a, half * 1.89, 2.45, 6.16);
+        g.beam(concrete, [0, -y - .5, a], [0, capY, a], half * 1.64, 4.9);
+        g.box(ivory, 0, capY, a, half * 1.89, 2.45, 6.16);
       }
     }
     const span = g.mesh(ctx.scene, "fengjie." + road.name, material);
@@ -168,6 +178,7 @@ export function buildBridges(ctx: RenderContext, phys: PhysicsWorld, map: Networ
     dispose() {
       bodies.dispose();
       root.dispose(false, false);
+      ringPaint.dispose();
     },
   };
 }

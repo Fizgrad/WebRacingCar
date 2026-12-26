@@ -1,12 +1,12 @@
-// A repeatable 3.16 km circuit. Return from the roundabout by the
-// hillside streets and climb back onto the deck via the two west ramps.
+// A repeatable 3.43 km circuit. Return from the roundabout via the hillside
+// streets, pass under Qingshui Bridge and climb back up the west ramp.
 // The sign denotes direction along an edge of the shipped road graph.
 export function westCircuit(map, approach = false) {
   // The optional one-way route has long straights and dense shop fronts.
   // It ends before the first roundabout instead of wrapping back to road 0.
   const edges = approach
     ? [0, 2, 4, 7, 9, 12, 15, 18, 21, 23, 26, 30, 31, 196, 197, 198, 33, 217, 218, 219, 220]
-    : [197, 198, 33, 217, 218, 219, 220, 194, 195, 192, 37, 115, 117, -209, -205];
+    : [197, 198, 33, 217, 218, 219, 220, 194, 195, 192, 37, 115, 117, -200, -34, -199, -203, -202];
   const top = approach ? 48 : 27;
   const path = [];
   let length = 0;
@@ -21,7 +21,21 @@ export function westCircuit(map, approach = false) {
     }
   }
   const count = path.length;
-  const index = i => approach ? Math.max(0, Math.min(count - 1, i)) : (i + count) % count;
+  const start = map.roads[edges[0]];
+  const finish = approach ? count - 22 : count + 9;
+  const update = pathDriver(path, { circuit: !approach, fast: approach });
+  return { update, count, length, start, finish, edges };
+}
+
+export function heading(body) {
+  const r = body.rotation();
+  return Math.atan2(2 * (r.w * r.y + r.x * r.z), 1 - 2 * (r.y * r.y + r.x * r.x));
+}
+
+/** Follow one-metre samples with target speeds in m/s and ordinary controls. */
+export function pathDriver(path, { circuit, fast }) {
+  const count = path.length;
+  const index = i => circuit ? (i + count) % count : Math.max(0, Math.min(count - 1, i));
   const point = i => path[index(i)];
   const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   const bearing = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
@@ -29,10 +43,10 @@ export function westCircuit(map, approach = false) {
     if (distance(point(i - 1), p) > 1.6) throw Error("Broken circuit at " + p.id);
     const a = bearing(point(i - 5), p) - bearing(p, point(i + 5));
     const curvature = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) / 5;
-    return Math.min(p.speed, Math.max(4.5, Math.sqrt((approach ? 5 : 4.1) / curvature)));
+    return Math.min(p.speed, Math.max(4.5, Math.sqrt((fast ? 5 : 4.1) / curvature)));
   });
   // v² = u² + 2 a s. Look far enough ahead to decelerate for the next bend.
-  const braking = approach ? 6 : 4.25, lookahead = approach ? 189 : 100;
+  const braking = fast ? 6 : 4.25, lookahead = fast ? 189 : 100;
   const speeds = corners.map((v, i) => {
     for (let j = -5; j <= lookahead; j++) {
       const target = corners[index(i + j)];
@@ -42,8 +56,7 @@ export function westCircuit(map, approach = false) {
   });
   let progress = 0;
   function update(car, input) {
-    const p = car.body.translation(), r = car.body.rotation();
-    const yaw = Math.atan2(2 * (r.w * r.y + r.x * r.z), 1 - 2 * (r.y * r.y + r.x * r.x));
+    const p = car.body.translation(), yaw = heading(car.body);
     let gap = distance(p, point(progress));
     const end = progress + 14;
     for (let i = progress + 1; i <= end; i++) {
@@ -61,9 +74,7 @@ export function westCircuit(map, approach = false) {
     input.steer = Math.max(-1, Math.min(1, -Math.sin(bearing(p, look) - yaw) * 1.95));
     return { progress, gap, id: point(progress).id, speed };
   }
-  const start = map.roads[edges[0]];
-  const finish = approach ? count - 22 : count + 9;
-  return { update, count, length, start, finish };
+  return update;
 }
 
 function report(name, ms) {

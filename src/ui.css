@@ -13,7 +13,6 @@ body {
   position: fixed;
   inset: 0;
   isolation: isolate;
-  --memory-haze-opacity: 0;
 }
 
 #renderCanvas {
@@ -36,16 +35,6 @@ body {
     repeating-linear-gradient(0deg,#ffffff02 0 1px,transparent 1px 4px),
     linear-gradient(180deg, rgba(151, 169, 224, 0.02), rgba(244, 177, 190, 0.04) 66%, rgba(255, 224, 193, 0.06));
   box-shadow: inset 0 0 16vw rgba(69, 48, 91, 0.12);
-}
-
-#dreamVeil::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  opacity: var(--memory-haze-opacity);
-  background:
-    radial-gradient(circle at 50% 48%, transparent 0 36%, rgba(73, 49, 95, 0.23) 100%),
-    linear-gradient(105deg, rgba(245, 174, 197, 0.12), transparent 38%, rgba(130, 120, 194, 0.14));
 }
 
 @keyframes caption-memory {
@@ -94,7 +83,7 @@ svg:not(.emblem) { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-
   #performance { transform-origin: top left; transform: scale(.78); }
 }
 
-/* The car preview and the drive use the same bridge. */
+/* The garage overlooks Kuimen Bridge. */
 #menu { display: none; }
 #menu.visible {
   position: fixed;
@@ -157,7 +146,7 @@ h1 {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: clamp(63px,10.3vh,104px);
+  min-height: clamp(74px,11.8vh,117px);
   text-align: left;
   padding: 0 6% 0 0;
   border: 1px solid var(--line);
@@ -174,11 +163,12 @@ h1 {
   font: 500 14px var(--mono);
   letter-spacing: .08em;
 }
-.optLabel { font-weight: 600; font-size: clamp(19px,1.65vw,29px); letter-spacing: .02em; }
+.optIcon svg { width: clamp(28px,2.45vw,42px); }
+.optLabel { font-weight: 800; font-size: clamp(21px,1.7vw,32px); letter-spacing: .08em; }
 .optLabel small {
   display: block;
   margin-top: 6px;
-  font: 400 clamp(11px,.88vw,15px)/1.3 var(--mono);
+  font: 500 clamp(12px,.93vw,16px)/1.38 var(--type);
   color: #e1d6e7;
   text-transform: uppercase;
   letter-spacing: .072em;
@@ -192,6 +182,24 @@ h1 {
   box-shadow: -4px 4px 30px #ffb9d32b;
 }
 .current .optIcon { color: #904162; }
+#menuTrials:not(.current) .optIcon { color: #95f0d6; }
+#menuTrials.current { background: linear-gradient(108deg,#f2fff3,#b4f5e3 63%,#87e6d2); border-color: #b9f9e8; }
+#menuTrials.current::before { background: #8ae6ce; }
+#menuTrials.current :is(small,.optIcon) { color: #226459; }
+.garage {
+  margin-top: clamp(13px,2.5vh,32px);
+  display: grid; grid-template-columns: 16% 1fr 16%;
+  min-height: clamp(54px,8.5vh,86px); align-items: stretch;
+  background: #191627a6; border-block: 1px solid var(--line);
+}
+.garage button { display: grid; place-items: center; color: var(--rose); }
+.garage button:hover, .garage label:hover { background: #fff2ed19; }
+.garage button svg { width: 22px; }
+.garage label { display: grid; align-content: center; text-align: center; position: relative; gap: 3px; }
+.garage label:focus-within { outline: 2px solid var(--ivory); }
+.garage select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+#carChoice { font: italic 800 clamp(16px,1.28vw,24px)/1.2 var(--type); }
+#carStats { font: 500 clamp(10px,.8vw,13px)/1.2 var(--mono); letter-spacing: .08em; color: #f8dfea; }
 .current small { color: #5a4862; }
 .current .go { opacity: 1; }
 .opt.current::before {
@@ -374,7 +382,11 @@ option { color: var(--ivory); background: var(--ink); }
   .carTag { bottom: 4vh; }
   .modelName { font-size: 7.1vh; }
   .modelSpec { margin-top: 3px; font-size: 10px; }
-  .opt { min-height: clamp(44px,14vh,60px); }
+  .opt { min-height: clamp(48px,16vh,77px); }
+  .garage { min-height: clamp(40px,12vh,55px); margin-top: 2vh; }
+  .garage label { gap: 1px; }
+  #carChoice { font-size: 14px; }
+  .optIcon svg { width: 24px; }
   .optLabel { font-size: 16px; }
   .choices { gap: 4px; }
 }
@@ -623,11 +635,6 @@ option { color: var(--ivory); background: var(--ink); }
   background: linear-gradient(158deg, #272131, #604455);
 }
 #menuTitle { margin-bottom: .26em; font-size: clamp(34px, 3.8vw, 66px); }
-.chooseHint {
-  margin: 0 0 clamp(14px, 2.8vh, 30px);
-  font: 500 clamp(13px, 1.1vw, 19px)/1.6 var(--type);
-  letter-spacing: .14em;
-}
 .source, .credits a { color: #f4e9ea; text-underline-offset: 3px; }
 .source { font-size: 12px; }
 .minimap canvas { display: block; width: 100%; height: 100%; border-radius: inherit; }
@@ -661,10 +668,11 @@ option { color: var(--ivory); background: var(--ink); }
   background: #251f32;
   padding: 0;
   width: min(94vw, 1350px);
+  max-width: 96vw;
   height: min(90dvh, 920px);
   overscroll-behavior: contain;
 }
-#atlas[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#atlas[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 #atlas::backdrop { background: #171220a6; backdrop-filter: blur(5px); }
 #atlas header, #atlas footer {
   display: flex;
@@ -673,7 +681,7 @@ option { color: var(--ivory); background: var(--ink); }
   gap: 12px;
   padding: 12px clamp(14px, 2vw, 28px);
 }
-#atlas header { border-bottom: 1px solid var(--line); }
+#atlas header { border-bottom: 1px solid var(--line); font: 600 14px/1.2 var(--type); white-space: nowrap; }
 #atlasTitle { margin: 0; font: 500 clamp(20px, 2vw, 30px)/1.2 var(--book); letter-spacing: .08em; }
 #atlasTitle span {
   margin-left: 12px;
@@ -682,20 +690,30 @@ option { color: var(--ivory); background: var(--ink); }
   letter-spacing: .14em;
 }
 #atlas button { min-height: 38px; border-radius: 4px; }
-#findPlace {
-  margin-right: auto;
-  width: 106px;
-  min-height: 36px;
-  padding: 0 8px;
-  background: #342c43;
-  color: var(--rose);
+#atlas header > :is(.placePicker, button) { width: 108px; min-width: 0; }
+#atlas header :is(button, select) {
+  height: 40px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  font-size: 14px;
+  background: #342c43;
+  color: var(--ivory);
 }
-#findPlace:hover { border-color: var(--rose); }
-#closeMap { font-size: 14px; }
-#closeMap span { margin-left: 8px; font-size: 22px; vertical-align: -2px; }
+#atlas header button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+#atlas header svg { width: 1em; height: 1em; pointer-events: none; }
+.placePicker { position: relative; margin-right: auto; }
+.placePicker svg { position: absolute; top: calc(50% - .5em); left: calc(50% + 1.5em + 3px); }
+#findPlace {
+  appearance: none;
+  width: 100%;
+  padding: 0 calc(1em + 6px) 0 0;
+  text-align: center;
+  text-align-last: center;
+}
+#atlas header :is(button, select):hover { background-color: #463953; border-color: var(--rose); color: var(--rose); }
+#atlas header :is(button, select):focus-visible {
+  outline: 2px solid var(--rose);
+  outline-offset: -2px;
+}
 #atlas footer { border-top: 1px solid var(--line); font-size: 14px; }
 #pin { margin-right: auto; word-break: keep-all; overflow-wrap: anywhere; }
 #otherLevel { white-space: nowrap; border: 1px solid var(--line); padding-inline: 10px; color: var(--rose); }
@@ -718,21 +736,25 @@ option { color: var(--ivory); background: var(--ink); }
 }
 @media (max-aspect-ratio: 1/1) {
   #menuTitle { font-size: clamp(26px, 6.7vw, 42px); margin-top: 5px; }
-  .chooseHint { margin-bottom: 1.4vh; }
   #atlas { width: 96vw; height: 94dvh; }
 }
 @media (max-height: 575px) {
   #menuTitle { font-size: clamp(21px, 6vh, 27px); margin-top: 0; }
-  .chooseHint { margin-bottom: 1.2vh; font-size: 12px; }
   #atlas header, #atlas footer { padding: 4px 14px; font-size: 12px; }
   .credits { font-size: 10px; }
   #streetName { font-size: 10px; padding: 4px 7px; }
 }
-@media (max-width: 480px) {
+@media (max-width: 550px) {
   #atlasTitle span { display: none; }
-  #atlas header { gap: 6px; padding-inline: 10px; }
-  #findPlace { margin: auto; width: 86px; font-size: 12px; padding: 0 4px; }
-  #atlas footer, #closeMap { font-size: 12px; }
+  #atlasTitle { font-size: 17px; }
+  #atlas header { gap: 6px; padding-inline: 10px; font-size: 12px; }
+}
+@media (max-width: 375px) {
+  #atlas header { gap: 4px; padding-inline: 6px; }
+  #atlasTitle { font-size: 15px; }
+}
+@media (max-width: 480px) {
+  #atlas footer { font-size: 12px; }
   #atlas footer { gap: 6px; padding-inline: 9px; }
   #otherLevel { padding-inline: 6px; }
   #travel { padding: 0 10px; }
