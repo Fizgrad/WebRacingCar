@@ -6,8 +6,20 @@ export function verifyTiming({ map, buildCourses, TrialRun, crossingFraction, be
   const courses = buildCourses(map);
   const data = new Map();
   const records = { getItem: key => data.get(key), setItem: (key, value) => data.set(key,value) };
-  assert.equal(courses.length, 12);
+  assert.equal(courses.length, 14);
   assert.equal(new Set(courses.map(c => c.info.id)).size, courses.length);
+  const across = courses.find(c => c.info.id === "cross-town");
+  const tour = courses.find(c => c.info.id === "grand-tour");
+  assert.equal(across.spawn.road, map.toll);
+  assert.ok(across.length > 20000 && tour.length > 53000);
+  const finish = across.gates.at(-1), depart = tour.points[0];
+  assert.ok(Math.hypot(finish.x-depart.x,finish.z-depart.z) < .01 && Math.cos(finish.yaw-depart.yaw) < -.999,
+    "long courses must meet at Baotaping facing opposite directions");
+  const node = map.roads[172].points[0];
+  const radius = p => Math.hypot(p.x-node.x,p.z-node.z);
+  const apex = Math.min(...tour.points.map(radius));
+  assert.ok(apex > 15 && apex < 19 && tour.gates.every(p => radius(p) > 23),
+    "round the mountain hairpin on the asphalt and keep its turning area clear");
   assert.equal(formatTime(64123), "1:04.123");
   const covered = new Set();
   for (const course of courses) {

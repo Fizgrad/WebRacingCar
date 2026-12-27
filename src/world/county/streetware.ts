@@ -140,18 +140,18 @@ export function cycle(cart: boolean) {
   const g = new Building();
   const tire = (x: number, z: number) => {
     const point = (i: number): Vertex => [
-      x + 0.329 * Math.cos((i * Math.PI) / 8),
-      0.441 + 0.329 * Math.sin((i * Math.PI) / 8),
+      x + 0.329 * Math.cos((i * Math.PI) / 16),
+      0.441 + 0.329 * Math.sin((i * Math.PI) / 16),
       z,
     ];
     g.pipe(
       soot,
-      Array.from({ length: 16 }, (_, i) => point(i)),
+      Array.from({ length: 32 }, (_, i) => point(i)),
       0.036,
       6,
       true,
     );
-    for (let i = 0; i < 8; i++) g.beam(zinc, point(i), point(i + 8), 0.011);
+    for (let i = 0; i < 16; i += 2) g.beam(zinc, point(i), point(i + 16), 0.011);
     g.disc(rust, [x, 0.441, z], 0.048, 0.13, "z", 6);
   };
   tire(-0.61, 0);

@@ -16,6 +16,14 @@
 #trials header { border-bottom: 1px solid var(--line); }
 #trials h2, #finish h2 { font: 900 italic 27px/1.2 var(--type); margin: 0; }
 #trials h2 span { margin-left: 8px; font: 600 12px var(--mono); color: var(--rose); letter-spacing: .14em; }
+#trialRadio {
+  margin-left: auto; width: min(185px,38vw); min-width: 0; padding: 6px 8px;
+  font-size: 13px; border-radius: 5px; border: 1px solid var(--line); background: #352f45;
+}
+@media (max-width: 550px) {
+  #trials h2 span { display: none; }
+  #trialRadio { font-size: 12px; padding-inline: 4px; flex: 1; }
+}
 #closeTrials { font-size: 26px; width: 36px; height: 36px; }
 #closeTrials:focus-visible { outline-offset: 0; }
 .stageBody { display: grid; grid-template-columns: min(47vw,488px) minmax(0,1fr); min-height: 0; }
@@ -69,11 +77,11 @@
 #retryTrial { width: 100%; margin-bottom: 10px; }
 #finish div { display: flex; justify-content: space-between; }
 
-.racing :is(#dreamRadio,#dreamCaption,#driveHints) { display: none; }
+.racing :is(#dreamRadio,#driveHints) { display: none; }
 #timer {
   display: flex; flex-direction: column; gap: 2px;
   position: fixed; z-index: 5; top: var(--inset); left: 50%; translate: -50%;
-  width: clamp(270px,24vw,352px); padding: 9px 15px 12px;
+  width: clamp(270px,24vw,352px); padding: 9px 15px;
   border-radius: 6px; overflow: hidden; background: #1f1935dc;
   border: 1px solid #fff8e150; font-size: 13px;
 }
@@ -81,7 +89,53 @@
 #timer small { font-size: 12px; font-variant-numeric: tabular-nums; }
 #timer strong { font: bold 24px var(--mono); }
 #timer b { font-weight: 500; }
-#timer i { position: absolute; bottom: 0; left: 0; width: 100%; height: 4px; background: #6effd1; transform-origin: left; }
+/* Leave the steering controls and speedometer clear below the start. */
+#runProgress {
+  --progress: 0;
+  --hud-room: 190px;
+  position: fixed; z-index: 5; pointer-events: none;
+  left: calc(max(var(--edge),env(safe-area-inset-left)) + 10px);
+  top: calc(var(--inset) + 33px);
+  bottom: calc(var(--above-steering,var(--bottom)) + var(--hud-room));
+  margin-block: auto; max-height: min(45vh,430px); width: 4px;
+  background: linear-gradient(to top,#68f3cf calc(100% * var(--progress)),#fff7ed92 0);
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px #211a34d9, 0 2px 6px #100b22b3;
+}
+#runProgress::before {
+  content: ""; position: absolute; bottom: calc(100% + 13px); left: -7px;
+  width: 20px; height: 15px; transform: skewX(-9deg);
+  background: repeating-conic-gradient(#251d38 0 25%,var(--ivory) 0 50%) 0 0/10px 10px;
+  box-shadow: 0 0 0 1px var(--ivory), 0 0 0 3px #251d38;
+}
+#runProgress::after {
+  content: ""; position: absolute; bottom: -4px; left: -2px;
+  width: 8px; height: 8px; border-radius: 50%; background: #68f3cf; box-shadow: 0 0 0 2px #251d38;
+}
+#runPercent {
+  position: absolute; left: 16px; bottom: calc(100% * var(--progress)); translate: 0 50%; z-index: 1;
+  padding: 4px 7px; border-radius: 4px; background: #251d38e8;
+  color: var(--ivory); font: 700 14px/1 var(--mono);
+}
+#runProgress i {
+  position: absolute; left: 50%; bottom: calc(100% * var(--progress)); translate: -50% 50%; z-index: 1;
+  box-sizing: content-box;
+  width: 10px; height: 10px; border-radius: 50%; background: #ff98be;
+  border: 2px solid var(--ivory); box-shadow: 0 0 0 2px #251d38;
+}
+.touch #runProgress { top: calc(var(--inset) + 84px); }
+#performance:not([hidden]) ~ #runProgress { display: none; }
+@media (max-width: 960px), (max-height: 600px) {
+  #runProgress { --hud-room: 122px; }
+  #runPercent { font-size: 12px; }
+}
+@media (max-height: 440px) {
+  /* Short landscape screens share the top row with the finish flag.
+     Keep the label below the tools even as the marker reaches the flag. */
+  .racing.touch:has(#performance[hidden]) #driveTools { margin-left: 34px; }
+  .touch #runProgress { top: calc(var(--inset) + 33px); --hud-room: 116px; }
+  .touch #runPercent { bottom: min(calc(100% * var(--progress)),100% - 29px); }
+}
 #runGates, #runDelta.ahead { color: #8dffdc; }
 #timer .warning { color: #ffca8f; }
 #runDelta { color: #fac8d7; }
@@ -142,7 +196,7 @@
 }
 @media (max-width: 690px) and (min-height: 510px) {
   .stageBody { grid-template-columns: 100%; grid-template-rows: clamp(200px,38dvh,329px) minmax(0,1fr); }
-  #routes { grid-auto-rows: minmax(0,1fr); }
+  #routes { grid-auto-rows: minmax(38px,1fr); }
   #routes button { padding: 0 8px; gap: 2px; }
   #routes b { font-size: clamp(12px,3.6vw,16px); }
   .routeDetail { border-left: none; }
@@ -161,6 +215,7 @@
   #trials footer button, #trialCar { font-size: 12px; }
   #routes button { padding-inline: 5px; }
   #timer { padding-inline: 5px; }
+  #timer strong { font-size: 16px; }
   #routes em { font-size: 10px; }
 }
 #atlas .racePin {

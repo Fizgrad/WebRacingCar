@@ -3,7 +3,8 @@ import type { Paving } from "./paving";
 import type { Asphalt } from "./roads";
 
 type Point = Pick<RoadPoint,"x" | "y" | "z">;
-const white = -2, yellow = -3, brokenWhite = -4, brokenYellow = -5;
+export const white = -2, yellow = -3, brokenWhite = -4, brokenYellow = -5, etcBlue = -6;
+type Tile = (p: RoadPoint) => Asphalt;
 
 // Signed IDs point away from the junction. Hand off the two edge lines
 // to the curved splitter at this distance from the end of each ramp.
@@ -17,14 +18,12 @@ function between(a: Point, b: Point, t: number) {
   return { x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t, z: a.z+(b.z-a.z)*t };
 }
 
-/** The three Y junctions and five merge/turn areas at Qingshui. All
- * offsets are in road metres. Reuse the local asphalt batch and its
- * clipping pass, so paint adds neither colliders nor material draws. */
-export function paintRamps(map: Network, paving: Paving, tile: (p: RoadPoint) => Asphalt) {
-  if (map.roads[198]?.name !== "清水桥") return;
-  const batch = tile(map.roads[198].points[0]);
+/** Offsets are in road metres, positive to the left when moving away
+ * from the junction. Reuse the asphalt batch and its clipping pass so
+ * paint adds neither colliders nor material draws. */
+export function paintBrush(map: Network, paving: Paving, batch: Asphalt) {
   function at(id: number, d: number, w = 0) {
-    const r = map.roads[Math.abs(id)], sign = Math.sign(id);
+    const r = map.roads[Math.abs(id)], sign = id < 0 ? -1 : 1;
     const s = sign > 0 ? d : r.length-d;
     const p = r.at(s), a = r.at(s-2), b = r.at(s+2);
     const k = w*sign/Math.hypot(b.z-a.z,b.x-a.x);
@@ -34,14 +33,13 @@ export function paintRamps(map: Network, paving: Paving, tile: (p: RoadPoint) =>
     return at(id,d,side*(map.roads[Math.abs(id)].half-.22));
   }
 
-  function line(a: Point, b: Point, paint = white, bend?: Point, width = .1) {
-    const n = Math.max(bend ? 4 : 1,Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/1.2));
-    const sample = (t: number) => bend ?
-      between(between(a,bend,t),between(bend,b,t),t) : between(a,b,t);
-    let prev = a, distance = 0;
+  function stroke(n: number, sample: (i: number) => Point, paint: number, width: number, bend?: Point) {
+    let prev = sample(0), distance = 0;
     for (let k = 0; k <= n; ++k) {
-      const p = sample(k/n), next = sample(Math.min(1,(k+1)/n));
-      const dx = next.x-prev.x, dz = next.z-prev.z;
+      const p = sample(k), next = sample(Math.min(n,k+1));
+      // Use the exact end tangent where two short curves meet.
+      const lo = bend && k === n ? bend : prev, hi = bend && k === 0 ? bend : next;
+      const dx = hi.x-lo.x, dz = hi.z-lo.z;
       const len = Math.hypot(dx,dz);
       distance += Math.hypot(p.x-prev.x,p.z-prev.z);
       const i = batch.vertices.length/3;
@@ -57,6 +55,21 @@ export function paintRamps(map: Network, paving: Paving, tile: (p: RoadPoint) =>
       prev = p;
     }
   }
+  function line(a: Point, b: Point, paint = white, bend?: Point, width = .1) {
+    const n = Math.max(bend ? 4 : 1,Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/1.2));
+    const sample = (i: number) => {
+      const t = i/n;
+      return bend ? between(between(a,bend,t),between(bend,b,t),t) : between(a,b,t);
+    };
+    stroke(n,sample,paint,width,bend);
+  }
+  return { at, edge, line, stroke };
+}
+
+/** The three Y junctions and five merge/turn areas at Qingshui. */
+export function paintRamps(map: Network, paving: Paving, tile: Tile) {
+  if (map.roads[198]?.name !== "清水桥") return;
+  const { at, edge, line } = paintBrush(map, paving, tile(map.roads[198].points[0]));
 
   // Split the two-way centre into a tapered, striped median. Keep
   // the wide end open: it joins the two inside edges of the ramps.

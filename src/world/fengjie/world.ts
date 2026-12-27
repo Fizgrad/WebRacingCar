@@ -6,6 +6,7 @@ import type { RenderContext } from "../../render/scene";
 import type { Vec2 } from "../../track/spline";
 import { buildBridges, riverMaterial } from "./bridges";
 import { Fengjie } from "./land";
+import { hillFork } from "./junctions";
 import type { MapData, Network, Road } from "./network";
 import { buildRoads } from "./roads";
 import { buildScenery } from "./scenery";
@@ -35,6 +36,11 @@ export function onMap(map: Fengjie, { x, z }: Vec2, snap: number, level?: "deck"
   const street = map.nearest(x, z, Infinity, level);
   if (!street) return;
   const { road, distance, yaw } = street;
+  // The last few metres and the station behind the stop line are closed.
+  // A map jump here should face the gate with space to turn around.
+  if (road === map.toll && street.s > road.length - 13 && distance < 34) {
+    return { road, arrival: inbound(road, true, 26), reason: "收费站关闭" };
+  }
   const lane = onRoad(road, street.s, yaw);
   if (level || distance <= Math.max(road.half + 2, snap) || road.zone === "roundabout" && distance <= 22) {
     return { road, arrival: lane, reason: "" };
@@ -135,6 +141,9 @@ export function roadStarts(map: Network) {
       (near(r.points[0]) || near(r.points.at(-1)!)));
     if (r) starts.push({ name: island.name, arrival: inbound(r, near(r.points.at(-1)!), 51) });
   }
+  const fork = hillFork(map);
+  if (fork) starts.push({ name: "盘山岔路口", arrival: inbound(fork.entry, true, 27) });
+  if (map.toll) starts.push({ name: map.toll.name, arrival: inbound(map.toll, true, 47) });
   return starts;
 }
 

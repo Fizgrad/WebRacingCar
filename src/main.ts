@@ -19,7 +19,7 @@ import { Cartography, Minimap, type MapPose } from "./game/minimap";
 import { createAtlas } from "./game/atlas";
 import { DriveAudio } from "./game/audio";
 import { mixer } from "./game/mixer";
-import { DREAM_TRACKS } from "./game/score";
+import { radioControls } from "./game/radioControls";
 import { createMenu } from "./game/menu";
 import { createHud } from "./game/hud";
 import { TireEffects } from "./game/tireEffects";
@@ -27,9 +27,6 @@ import { TireEffects } from "./game/tireEffects";
 const canvas = document.getElementById("renderCanvas") as HTMLCanvasElement | null;
 const menuEl = document.getElementById("menu");
 const appRoot = document.getElementById("app");
-const musicTrack = document.getElementById("musicTrack") as HTMLSelectElement | null;
-const musicToggle = document.getElementById("musicToggle") as HTMLButtonElement | null;
-const musicStatus = document.getElementById("musicStatus");
 const dreamCaption = document.getElementById("dreamCaption");
 const wreck = document.getElementById("wreck")!;
 const restartRun = document.getElementById("restartRun")!;
@@ -69,48 +66,8 @@ const minimap = new Minimap(chart);
 const updateHud = createHud(appRoot);
 const sound = new DriveAudio();
 const disposeMixer = mixer(sound);
-const dreamRadio = sound.radio;
+const radio = radioControls(sound.radio,request.get("station"));
 const tireEffects = new TireEffects(ctx);
-
-musicTrack?.replaceChildren();
-for (const trackOption of DREAM_TRACKS) {
-  const option = document.createElement("option");
-  option.value = trackOption.id;
-  option.textContent = trackOption.label;
-  musicTrack?.appendChild(option);
-}
-
-function syncRadioUi(): void {
-  const playing = dreamRadio.isPlaying;
-  if (musicTrack) musicTrack.value = dreamRadio.currentTrack;
-  if (musicToggle) {
-    const label = playing ? "暂停电台" : "播放电台";
-    musicToggle.setAttribute("aria-label", label);
-    musicToggle.title = label + " (G)";
-    musicToggle.setAttribute("aria-pressed", playing ? "true" : "false");
-  }
-  if (musicStatus) {
-    musicStatus.textContent = playing ? "ON AIR · TAPE" : "DREAM RADIO";
-  }
-  document.getElementById("dreamRadio")?.classList.toggle("playing", playing);
-}
-
-const onMusicTrackChange = (): void => {
-  const value = musicTrack?.value;
-  if (value) dreamRadio.setTrack(value);
-  if (mode === "drive") musicTrack?.blur();
-  syncRadioUi();
-};
-let radioAutoStart = true;
-const onMusicToggle = (event: MouseEvent): void => {
-  if (event.detail > 0) musicToggle?.blur();
-  dreamRadio.toggle();
-  radioAutoStart = dreamRadio.isPlaying;
-  syncRadioUi();
-};
-musicTrack?.addEventListener("change", onMusicTrackChange);
-musicToggle?.addEventListener("click", onMusicToggle);
-syncRadioUi();
 
 // ── mobile touch controls ──────────────────────────────────────────────────
 
@@ -172,7 +129,6 @@ let journeyDistance = 0;
 let captionUntil = 0;
 let memoryMood = 2;
 let nextSky = 0, nextChapter = 0;
-let chapter = "FAMILIAR AFTERNOON";
 const menu = createMenu(ctx, menuEl, world.spawn, startDrive);
 function suspend() {
   input.clear();
@@ -257,7 +213,6 @@ function showMenu(): void {
   nextSky = 0;
   sound.stop();
   menu.show(selectedCar);
-  syncRadioUi();
 }
 
 function startDrive(car: CarSpec, raceStart?: Arrival): void {
@@ -320,10 +275,9 @@ const onGlobalKeyDown = (e: KeyboardEvent): void => {
   sound.start();
   if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.target instanceof HTMLSelectElement) return;
   if (e.target instanceof HTMLInputElement && e.target.closest("#mixer")) return;
-  if (radioAutoStart && !dreamRadio.isPlaying && !(e.target instanceof Element && e.target.closest("#dreamRadio"))
+  if (!(e.target instanceof Element && e.target.closest("#dreamRadio"))
       && ["Enter", "ArrowUp", "ArrowDown", "KeyW"].includes(e.code)) {
-    dreamRadio.start();
-    syncRadioUi();
+    radio.autoplay();
   }
   if ((e.code === "KeyJ" || (trials.run && e.code === "Escape")) && !atlas.visible) {
     e.preventDefault();
@@ -336,10 +290,9 @@ const onGlobalKeyDown = (e: KeyboardEvent): void => {
     atlas.toggle();
   } else if (e.code === "KeyT" && mode === "drive" && !atlas.visible) {
     showMenu();
-  } else if (e.code === "KeyG") {
-    dreamRadio.toggle();
-    radioAutoStart = dreamRadio.isPlaying;
-    syncRadioUi();
+  } else if (!atlas.visible) {
+    const message = radio.shortcut(e.code);
+    if (message && trials.run) showDreamCaption(message,2);
   }
 };
 window.addEventListener("keydown", onGlobalKeyDown);
@@ -356,9 +309,8 @@ window.addEventListener("resize", onResize);
 const onFirstPointerDown = (event: PointerEvent): void => {
   sound.start();
   const target = event.target;
-  if (target instanceof Element && target.closest("#dreamRadio")) return;
-  if (radioAutoStart) dreamRadio.start();
-  syncRadioUi();
+  if (target instanceof Element && target.closest("#dreamRadio, #trialRadio")) return;
+  radio.autoplay();
   window.removeEventListener("pointerdown", onFirstPointerDown);
 };
 window.addEventListener("pointerdown", onFirstPointerDown);
@@ -432,7 +384,6 @@ function drive(car: Vehicle, dt: number) {
   if (driveElapsed >= nextChapter) {
     const atmosphere = memoryAtmosphere.update(driveElapsed);
     memoryMood = atmosphere.mood;
-    chapter = atmosphere.chapterName;
     nextChapter = driveElapsed + 1/16;
   }
   if (driveElapsed > captionUntil) dreamCaption?.classList.remove("visible");
@@ -443,8 +394,6 @@ function drive(car: Vehicle, dt: number) {
   tireEffects.update(car, yaw, speed, dt, selectedCar, impact);
   const dusk = 1 - ctx.daylight.climate.x;
   sound.update(car, selectedCar, speed, dusk);
-  const status = dreamRadio.isPlaying ? chapter : "DREAM RADIO";
-  if (musicStatus && musicStatus.textContent !== status) musicStatus.textContent = status;
   hudDue -= dt;
   if (hudDue <= .001 || car.wrecked) {
     if (run) trials.hud(pose,speed);
@@ -517,8 +466,7 @@ import.meta.hot?.dispose(() => {
   restartRun.removeEventListener("click", onMobileResetClick);
   leaveRun.removeEventListener("click", onMobileMenuClick);
   btnTilt?.removeEventListener("click", onMobileTiltClick);
-  musicTrack?.removeEventListener("change", onMusicTrackChange);
-  musicToggle?.removeEventListener("click", onMusicToggle);
+  radio.dispose();
   trials.dispose();
   atlas.dispose();
   settings.dispose();

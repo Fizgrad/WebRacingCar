@@ -1,5 +1,6 @@
 import { field, fieldEdge, planted } from "./west";
 import { grade } from "./grading";
+import { tollSite } from "./toll";
 import { Network, type MapData, type Projection } from "./network";
 
 interface Edge {
@@ -31,9 +32,10 @@ export class Fengjie extends Network {
   readonly square: Network["places"][number];
   readonly gate: Network["places"][number];
   private readonly fieldHeight: number;
+  private readonly station?: ReturnType<typeof tollSite>;
   private readonly hall: { x: number; z: number; y: number; sin: number; cos: number };
   readonly sites: {
-    kind: Network["places"][number]["kind"] | "field" | "museum" | "hospital" | "yidou";
+    kind: Network["places"][number]["kind"] | "field" | "museum" | "hospital" | "yidou" | "toll";
     x: number; z: number; yaw: number; radius: number;
   }[];
 
@@ -83,6 +85,10 @@ export class Fengjie extends Network {
       }
     }
     this.sites.push(field);
+    if (this.toll) {
+      this.station = tollSite(this.toll);
+      this.sites.push(this.station);
+    }
     for (const ring of data.banks) {
       for (let i = 2; i < ring.length; i += 2) {
         const x = ring[i - 2], z = ring[i - 1], dx = ring[i] - x, dz = ring[i + 1] - z;
@@ -119,6 +125,7 @@ export class Fengjie extends Network {
   }
 
   reserved(x: number, z: number, radius: number) {
+    if (this.station && this.station.edge(x,z) < radius+5) return true;
     if (planted(x, z, radius) || fieldEdge(x, z) < radius + 6) return true;
     if (this.islands.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.radius + 18 + radius) ** 2)) return true;
     for (const c of this.cuts) {
@@ -177,6 +184,11 @@ export class Fengjie extends Network {
     // alongside the quay. Never switch to a second bank at a road bisector.
     const coast = ease(-2, 47, shore);
     let natural = shore < 0 ? -5 * ease(0, -12, shore) : this.relief(x, z) * coast;
+    if (this.station) {
+      const edge = this.station.edge(x,z);
+      if (edge < 5) return this.station.y;
+      if (edge < 23) natural = this.station.y + (natural-this.station.y)*ease(5,23,edge);
+    }
     const fieldDistance = fieldEdge(x, z);
     if (fieldDistance < 5) return this.fieldHeight;
     if (fieldDistance < 34) natural = this.fieldHeight + (natural - this.fieldHeight) * ease(5, 34, fieldDistance);

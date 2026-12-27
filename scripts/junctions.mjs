@@ -111,9 +111,12 @@ export function verifyJunctions({ map, scene }) {
   // A marking can be clear of every triangle but still be buried or
   // suspended over the wrong arm. Check the visible asphalt at corners
   // and inside every splitter and turn guide after clipping.
-  const styles = new Set();
+  const styles = new Set(), fork = new Set(), toll = new Set();
+  const node = map.roads[171].points.at(-1), gate = map.toll.points.at(-1);
   for (const { a,b,c } of rampLines) {
     styles.add(a.ink);
+    if (Math.hypot(a.x-node.x,a.z-node.z)<22) fork.add(a.ink);
+    if (Math.hypot(a.x-gate.x,a.z-gate.z)<27) toll.add(a.ink);
     for (const p of [a,b,c,{ x:(a.x+b.x+c.x)/3, y:(a.y+b.y+c.y)/3, z:(a.z+b.z+c.z)/3 }]) {
       const onSurface = buckets.get(key(cell(p.x),cell(p.z)))?.some(t => {
         if (t.a.guide || cross(t.a,t.b,p) < -.0001 || cross(t.b,t.c,p) < -.0001 ||
@@ -124,7 +127,20 @@ export function verifyJunctions({ map, scene }) {
       assert.ok(onSurface, "misplaced ramp paint at " + p.x + ", " + p.z);
     }
   }
-  assert.deepEqual(styles,new Set([2,3,4,5]),"missing solid or dashed ramp paint");
+  assert.deepEqual(styles,new Set([2,3,4,5,6]),"missing road paint style");
+  assert.deepEqual(fork,new Set([2,4,5]),"missing outside edges, broken edge or centre guide");
+  assert.deepEqual(toll,new Set([2,3,6]),"missing stop bars, turnaround or blue ETC lanes");
+  // The centre guide stays on the through road. Leave the spur mouth
+  // free of forked yellow lines and the old striped triangular median.
+  const main = map.roads[120], spur = map.roads[172];
+  const inkNear = (p, ink) => rampLines.some(({a}) =>
+    a.ink === ink && Math.hypot(a.x-p.x,a.z-p.z)<.85);
+  for (const d of [3,6,9,12,14.6,16,18,20]) {
+    const a = main.at(main.length-d), b = spur.at(d);
+    assert.ok(inkNear(a,5), "gap in main road centre guide at " + d);
+    assert.ok(!inkNear(b,5), "yellow line entering uphill spur at " + d);
+    assert.ok(!inkNear({x:(a.x+b.x)/2,z:(a.z+b.z)/2},2), "white hook across fork at " + d);
+  }
 
   // A missing arm also has zero overlap. Check the asphalt beneath both
   // lanes and the centre, independently on the upper and lower roads.

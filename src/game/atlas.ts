@@ -178,6 +178,14 @@ export function createAtlas(
         ?? label(place.name, x, y - 16, "#ffc8d8", size - 1);
       if (box) spots.push({ ...box, place });
     }
+    const toll = chart.map.toll;
+    if (toll) {
+      const p = toll.points.at(-1)!;
+      // The Wansheng time-trial flag sits above the gate at county scale.
+      for (const offset of [-18,-53,48]) {
+        if (label(toll.name + "（关闭）", px(p.x), py(p.z)+offset, "#ffc8d8", size)) break;
+      }
+    }
     if (scale >= .12) for (const { name, x, z } of bridges) {
       label(name, px(x), py(z) - 17, "#ffd49c", size);
     }

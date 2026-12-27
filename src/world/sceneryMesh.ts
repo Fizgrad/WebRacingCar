@@ -70,6 +70,25 @@ export class SceneryMesh {
     }
   }
 
+  /** A closed surface with one shared vertex at either pole. Only the
+   * interior rings need a full complement of vertices and normals. */
+  ovoid(
+    tint: Tint, around: number, rows: number,
+    at: (i: number, j: number) => Vertex,
+    shade: (i: number, j: number) => number,
+  ): void {
+    const lower = this.positions.length / 3;
+    this.surface(tint, around, rows-2, (i,j) => at(i,j+1), (i,j) => shade(i,j+1));
+    const upper = lower + (rows-2)*around;
+    const bottom = upper + around, top = bottom+1;
+    this.vertex(at(0,0), tint, shade(0,0));
+    this.vertex(at(0,rows), tint, shade(0,rows));
+    for (let i = 0; i < around; i++) {
+      const next = (i+1)%around;
+      this.indices.push(bottom,lower+next,lower+i, upper+i,upper+next,top);
+    }
+  }
+
   /** Square or rectangular section between arbitrary endpoints. */
   beam(tint: Tint, start: Vertex, end: Vertex, width: number, depth = width): void {
     const a = Vector3.FromArray(start),

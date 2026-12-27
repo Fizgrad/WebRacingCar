@@ -27,7 +27,7 @@
 [data-mode="menu"] #driveTools button:not(#openSettings) { display: none; }
 [data-mode="drive"] #driveTools {
   right: max(var(--edge),env(safe-area-inset-right));
-  bottom: max(var(--edge),env(safe-area-inset-bottom));
+  bottom: var(--bottom);
 }
 #performance:not([hidden]) ~ :is(#hud,#driveHints) { display: none; }
 #performance { background: #141520f7; }
@@ -112,7 +112,7 @@
 #doneSettings:hover { background: var(--rose); }
 .touch #settings kbd { display: none; }
 .touch[data-mode="drive"] #driveTools {
-  top: calc(var(--inset) + 157px);
+  top: var(--inset);
   left: max(var(--edge),env(safe-area-inset-left)); bottom: auto; right: auto;
 }
 @media (max-height: 850px), (max-width: 490px) {
@@ -123,8 +123,7 @@
   #settings .switch { min-height: 36px; }
 }
 @media (max-width: 740px), (max-height: 520px) {
-  [data-mode="menu"] #driveTools { top: calc(var(--top) + 51px); }
-  .touch[data-mode="drive"] #driveTools { top: calc(var(--inset) + 111px); }
+  [data-mode="menu"] #driveTools { top: calc(var(--top) + 58px); }
   #driveTools button { width: 36px; height: 35px; }
 }
 @media (max-height: 430px) {

@@ -75,7 +75,14 @@ float junctionPaint(float code, float d, float side, float width, vec2 aa, bool 
   bool inside = side < width*.5;
   float lateral = side - width*(two ? (inside ? .25 : .75) : .5);
   if (yieldLine) {
-    float bars = strip(abs(d-stop)-.245,.104,aa.y)*strip(mod(side,1.04)-.52,.337,aa.x);
+    // Fit four complete bars between the centre and edge lines on a
+    // narrow, yield-only approach. A fixed pitch cuts off the last bar.
+    bool narrow = !slip && code == 24. && width < 4.5;
+    float pitch = narrow ? (width-.73)*.25 : 1.04;
+    float across = narrow ? side-.3 : side;
+    float bars = strip(abs(d-stop)-.245,.104,aa.y)
+      *strip(mod(across,pitch)-.5*pitch,narrow ? .324*pitch : .337,aa.x);
+    if (narrow) bars *= strip(across-2.*pitch,2.*pitch,aa.x);
     float h = d-stop-.93;
     float edge = abs(lateral)-(2.44-h)*.37;
     float tri = max(edge,max(-h,h-2.44));

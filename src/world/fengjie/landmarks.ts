@@ -17,6 +17,7 @@ import { fengjieHotel, yangyang } from "./downtown";
 import { countyHall } from "./countyHall";
 import { laiweiGate } from "./laiwei";
 import { runningTrack } from "./west";
+import { tollBooth } from "./tollBooth";
 import type { Fengjie } from "./land";
 
 function ferry() {
@@ -68,11 +69,39 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
         far.parent = mesh;
         mesh.addLODLevel(121, far);
       }
-      mesh.addLODLevel(material === town && !outline ? 193 : 578, null);
+      mesh.addLODLevel(material === town && !outline && kind !== "toll" ? 193 : 578, null);
       mesh.freezeWorldMatrix();
       return mesh;
     };
-    if (kind === "field") {
+    if (kind === "toll") {
+      const g = tollBooth();
+      // Join the water barriers to the side walls and enclose the islands.
+      // The approach remains wide enough to turn a coach before the gate.
+      const base = y+.06;
+      const barrier = move(site,0,-8.72);
+      bodies.box(barrier.x,base+.48,barrier.z,43.5,.96,.56,yaw);
+      bodies.box(x,base+2.4,z,43.5,4.8,16.9,yaw);
+      for (const side of [-1,1]) {
+        const u = side*22;
+        const wall = move(site,u,-4);
+        g.box(step,u,.42,-4,.55,.92,28);
+        g.box(tile,u,.9,-4,.6,.14,28);
+        for (let d=-17; d<10; d+=3) g.box(amber,u-side*.29,.7,d,.06,.16,.35);
+        bodies.box(wall.x,base+.48,wall.z,.6,.97,28,yaw);
+        for (const d of [-21,-13,-5,3,11]) plant(side*26,d);
+        plant(side*21,-32);
+        plant(side*14,-39);
+      }
+      // The advance warning sits clear of the sight line to the booths.
+      const sign = move(site,-10.6,-46.85);
+      g.box(slate,-10.6,2.18,-46.85,.14,4.36,.14);
+      g.box(tile,-10.6,3.2,-47,4.1,2.46,.125);
+      g.tablet("tollRoad",-10.6,3.79,-47.087,4,1.17);
+      g.tablet("tollClosed",-10.6,2.6,-47.087,4,1.12);
+      bodies.trunk(sign.x,base,sign.z,.12,4.36);
+      const mesh = put(g,town,site,base);
+      ctx.landscape.shade.add(mesh, { ...site, w:43,d:11,h:10 });
+    } else if (kind === "field") {
       put(runningTrack());
     } else if (kind === "museum" || kind === "hospital" || kind === "yidou" || historic) {
       const make = { museum, hospital, yidou: yidouGate, primary: primarySchool,

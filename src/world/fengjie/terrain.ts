@@ -6,6 +6,7 @@ import type { RenderContext } from "../../render/scene";
 import { waterSurface } from "../terrain";
 import { SceneryMesh } from "../sceneryMesh";
 import { planted } from "./west";
+import { plazaWidth } from "./toll";
 import { ease, type Fengjie } from "./land";
 import { canopyShade } from "./canopy";
 import type { Projection } from "./network";
@@ -137,7 +138,9 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
       } else {
         level.cuts[k] = level.cuts[k+1] = 0;
       }
-      const apron = street && street.road.zone !== "hill" && street.road.zone !== "bridge"
+      const apron = street && street.road === map.toll
+        ? 1 - ease(1, 5, street.distance - plazaWidth(street.road,street.s))
+        : street && street.road.zone !== "hill" && street.road.zone !== "bridge"
         ? (planted(x, z, 8) ? 1 - ease(.4, 4.9, street.distance - street.road.half)
           : 1 - ease(8, 27, street.distance - street.road.half)) : 0;
       // The school faces a rural road, beyond the regular town paving.

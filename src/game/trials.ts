@@ -34,7 +34,7 @@ export function createTrials(scene: Scene, chart: Cartography, hooks: Hooks) {
   const timer = el("timer");
   const countdown = el("countdown");
   const clock = el("runTime"), next = el("runNext"), delta = el("runDelta"), gates = el("runGates");
-  const bar = timer.querySelector("i")!;
+  const progress = el("runProgress"), percent = el("runPercent");
   let selected = courses[0];
   let run: TrialRun | undefined;
   let markers: ReturnType<typeof createMarkers> | undefined;
@@ -62,7 +62,7 @@ export function createTrials(scene: Scene, chart: Cartography, hooks: Hooks) {
     const drop = course.points[0].y - course.points.at(-1)!.y;
     const slope = drop > 10 ? "下降 " + Math.round(course.rise + drop) : "爬升 " + Math.round(course.rise);
     el("routeStats").textContent = [distance(course.length), course.gates.length + " 旗门",
-      slope + " m"].join("　/　");
+      slope + " m"].join(course.gates.length >= 100 ? " / " : "　/　");
     el("routeHelp").textContent = run && !run.complete ? "关闭菜单可继续比赛，重新出发将放弃本次成绩。" :
       "倒数结束后沿箭头依次过门。点击计时器可暂停。";
     el("launchTrial").textContent = run && selected === run.course && car.value === run.car ? "重新出发" : "开始计时赛";
@@ -87,7 +87,7 @@ export function createTrials(scene: Scene, chart: Cartography, hooks: Hooks) {
     markers = undefined;
     chart.setTrial();
     run = undefined;
-    timer.hidden = countdown.hidden = true;
+    timer.hidden = countdown.hidden = progress.hidden = true;
     el("app").classList.remove("racing");
     el("btnReset").textContent = "复位";
     el("btnReset").setAttribute("aria-label","回到路面");
@@ -117,7 +117,7 @@ export function createTrials(scene: Scene, chart: Cartography, hooks: Hooks) {
     el("btnReset").textContent = "重跑";
     el("btnReset").setAttribute("aria-label","重跑计时赛");
     el("restartRun").innerHTML = "<kbd>R</kbd>重跑计时赛";
-    timer.hidden = countdown.hidden = false;
+    timer.hidden = countdown.hidden = progress.hidden = false;
     put(countdown, "3");
     hud(run.course.points[0],0);
   }
@@ -126,8 +126,17 @@ export function createTrials(scene: Scene, chart: Cartography, hooks: Hooks) {
     if (run) launch(run.course, hooks.currentCar());
   }
 
+  function showProgress(value: number) {
+    const label = String(value);
+    if (progress.getAttribute("aria-valuenow") === label) return;
+    progress.setAttribute("aria-valuenow",label);
+    progress.style.setProperty("--progress",String(value / 100));
+    put(percent,label + "%");
+  }
+
   function finish(attempt: TrialRun) {
     hooks.pause();
+    showProgress(100);
     markers?.dispose();
     markers = undefined;
     chart.setTrial();
@@ -151,14 +160,17 @@ export function createTrials(scene: Scene, chart: Cartography, hooks: Hooks) {
     const done = run.splits[n-1], best = run.best?.[n-1];
     const split = best !== undefined && run.elapsed - done < 5000;
     put(clock,formatTime(run.elapsed));
-    put(gates,(n === total-1 ? "终点" : "旗门 " + (n+1) + "/" + total) + " · " + remaining + " m");
+    const gate = n === total-1 ? "终点" : (total >= 100 ? "" : "旗门 ") + (n+1) + "/" + total;
+    put(gates,gate + " · " + remaining + " m");
     const note = run.course.note(s,speed);
     put(next,warning || note || run.course.info.name);
     next.classList.toggle("warning", !!warning || !!note);
     put(delta,split ? "分段 " + offset(done - best) + " s" :
       run.best ? "最佳 " + formatTime(run.best.at(-1)) : "点击暂停");
     delta.classList.toggle("ahead",split && done < best);
-    bar.style.transform = "scaleX(" + s/run.course.length + ")";
+    // Follow the current leg by distance. Missing the finish gate at
+    // full distance still requires a valid crossing to earn 100%.
+    showProgress(Math.min(99.9,Math.floor(1000*s/run.course.length)/10));
   }
 
   function frame() {
@@ -177,7 +189,7 @@ export function createTrials(scene: Scene, chart: Cartography, hooks: Hooks) {
   listen("menuTrials", () => open());
   listen("timer", () => open());
   panel.addEventListener("keydown", e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.target === car) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.target instanceof HTMLSelectElement) return;
     if (e.code === "KeyJ") {
       e.preventDefault();
       panel.close();

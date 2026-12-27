@@ -50,7 +50,7 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const town: TownBlock[] = [];
   const anchors: HillAnchor[] = [];
   for (const road of map.roads) {
-    if (road.zone === "bridge" || road.zone === "roundabout") continue;
+    if (road === map.toll || road.zone === "bridge" || road.zone === "roundabout") continue;
     if (road.zone === "hill") {
       for (let s = 12; s < road.length - 8; s += HILL_STEP) {
         const { x, z, yaw } = road.at(s);

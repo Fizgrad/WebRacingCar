@@ -287,21 +287,24 @@ kbd {
 .radioSignal i:last-child { animation-delay: -.7s; }
 .playing .radioSignal i { animation-name: equalizer; animation-duration: .58s; animation-iteration-count: infinite; animation-direction: alternate; }
 @keyframes equalizer { from { transform: scaleY(.32); } to { transform: scaleY(1.34); } }
-.tuning { position: relative; margin-top: 2px; }
-.tuning svg { position: absolute; right: 0; top: 4px; width: 14px; pointer-events: none; }
-#musicStatus { display: block; color: var(--rose); font: 10px/1.25 var(--mono); letter-spacing: .17em; }
-#musicTrack {
+.radioCopy { width: 144px; }
+.stationRow { display: flex; align-items: center; justify-content: space-between; color: var(--rose); }
+.tuning { position: relative; }
+.tuning svg { position: absolute; right: 0; top: 50%; translate: 0 -50%; width: 14px; pointer-events: none; }
+#musicStatus { font: 10px/1.25 var(--mono); letter-spacing: .04em; }
+#musicStation, #musicTrack {
   display: block;
   width: 100%;
-  min-width: 144px;
   appearance: none;
-  padding: 2px 19px 2px 0;
+  padding: 1px 16px 1px 0;
   background: transparent;
   border: 0;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: .055em;
 }
+#musicStation { font: 600 12px/1.5 var(--type); }
+.tuning:hover { color: #9cfbde; }
 option { color: var(--ivory); background: var(--ink); }
 #musicToggle {
   background: var(--ivory);
@@ -354,11 +357,13 @@ option { color: var(--ivory); background: var(--ink); }
   .brand small { font-size: 9px; margin-top: 6px; letter-spacing: .38em; }
   .emblem { width: 2.3em; }
   #dreamRadio { gap: 8px; padding: 4px 5px 4px 11px; min-height: 44px; }
-  #musicTrack { font-size: 12px; letter-spacing: .028em; min-width: 77px; }
+  #musicTrack { font-size: 12px; letter-spacing: .028em; }
   .radioCopy { width: 79px; }
-  .tuning { margin: 0; }
-  .tuning svg { top: 2px; width: 12px; }
-  #musicStatus { font-size: 8px; letter-spacing: .04em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tuning svg { width: 12px; }
+  .stationRow .tuning { width: 100%; }
+  #musicStation { font-size: 11px; }
+  #musicStation, #musicTrack { padding-right: 13px; min-height: 20px; }
+  #musicStatus { display: none; }
   #musicToggle { width: 36px; height: 36px; }
   .radioSignal { width: 35px; height: 36px; margin: 0 -6px 0 -9px; gap: 2px; }
   #mixer { width: 213px; }
@@ -391,7 +396,11 @@ option { color: var(--ivory); background: var(--ink); }
   .choices { gap: 4px; }
 }
 /* Instruments use the outer corners so the vanishing point stays clear. */
-#app { --edge: clamp(16px, 2.5vw, 48px); --inset: max(var(--edge),env(safe-area-inset-top)); }
+#app {
+  --edge: clamp(16px, 2.5vw, 48px);
+  --inset: max(var(--edge),env(safe-area-inset-top));
+  --bottom: max(var(--edge),env(safe-area-inset-bottom));
+}
 #app:not([data-mode="drive"]) :is(#hud,#driveHints,#wreck,.minimap) { display: none; }
 #app[data-mode="drive"] :is(#hud,#dreamRadio) {
   background: linear-gradient(115deg, #251d38df, #211932cc);
@@ -399,7 +408,7 @@ option { color: var(--ivory); background: var(--ink); }
 }
 #hud, #driveHints, #dreamCaption { position: fixed; z-index: 4; pointer-events: none; }
 #hud {
-  top: var(--inset);
+  bottom: var(--bottom);
   left: max(var(--edge),env(safe-area-inset-left));
   width: clamp(158px,13.8vw,220px);
   padding: 12px 17px 15px;
@@ -448,7 +457,7 @@ option { color: var(--ivory); background: var(--ink); }
 .condition.low :is(span,i,b) { color: #ffac86; }
 .keys {
   left: max(var(--edge),env(safe-area-inset-left));
-  top: calc(var(--inset) + clamp(162px,11vw,187px));
+  top: var(--inset);
   display: grid;
   gap: 9px;
   padding: 11px 14px;
@@ -536,9 +545,15 @@ option { color: var(--ivory); background: var(--ink); }
   #wreck kbd { display: none; }
 }
 
+.touch {
+  --steer: clamp(56px,10vw,88px);
+  --handbrake: 41px;
+  --control-gap: 9px;
+  --above-steering: calc(var(--bottom) + var(--steer) + var(--handbrake) + 2 * var(--control-gap));
+}
+.touch #hud { bottom: var(--above-steering); }
 #mobileControls { display: none; }
 #mobileControls.visible.driving {
-  --steer: clamp(56px,10vw,88px);
   --pedal: clamp(62px,11vw,100px);
   display: block;
   position: fixed;
@@ -560,13 +575,13 @@ option { color: var(--ivory); background: var(--ink); }
 }
 #mobileControls button.pressed { transform: scale(.93); background: #fff5ec; color: var(--ink); }
 #mobileControls .active { color: var(--ink); background: var(--rose); }
-.steeringCluster, .pedalCluster, .mobileTopBar, .steeringRow { display: flex; gap: 9px; }
-.steeringCluster, .pedalCluster { position: absolute; bottom: max(var(--edge),env(safe-area-inset-bottom)); }
+.steeringCluster, .pedalCluster, .mobileTopBar, .steeringRow { display: flex; gap: var(--control-gap); }
+.steeringCluster, .pedalCluster { position: absolute; bottom: var(--bottom); }
 .steeringCluster { left: max(var(--edge),env(safe-area-inset-left)); flex-direction: column; }
 .pedalCluster, .mobileTopBar { right: max(var(--edge),env(safe-area-inset-right)); }
 .mobileTopBar { position: absolute; top: var(--inset); gap: 6px; }
 #mobileControls .utilityBtn { min-height: 40px; padding: 5px 11px; font-size: 12px; }
-#mobileControls .handbrakeBtn { min-height: 41px; letter-spacing: .11em; }
+#mobileControls .handbrakeBtn { min-height: var(--handbrake); letter-spacing: .11em; }
 #mobileControls .steerBtn { width: var(--steer); height: var(--steer); font-size: 24px; }
 #mobileControls .pedal { height: var(--pedal); width: var(--pedal); border-radius: 50%; }
 #mobileControls .brake { background: #873e64ce; }
@@ -584,13 +599,23 @@ option { color: var(--ivory); background: var(--ink); }
   .touch .minimap { top: calc(var(--inset) + 51px); }
   .keys { gap: 4px; padding: 7px; }
   .keys kbd, .keys span { font-size: 10px; }
-  #driveHints { top: calc(var(--inset) + 119px); }
 }
 .touch #dreamCaption {
-  bottom: calc(max(var(--edge),env(safe-area-inset-bottom)) + clamp(56px,10vw,88px) + 57px);
+  bottom: var(--above-steering);
   font-size: 11px;
   line-height: 1.35;
   padding: 3px 9px;
+}
+@media (max-width: 600px) {
+  #app:not(.touch) #dreamCaption { bottom: calc(var(--bottom) + 110px); }
+}
+@media (max-width: 600px) and (min-height: 521px) {
+  .touch #dreamCaption {
+    left: auto;
+    right: max(var(--edge),env(safe-area-inset-right));
+    max-width: calc(100vw - 2 * var(--edge) - 132px);
+    transform: none;
+  }
 }
 @media (max-width: 740px) and (min-height: 521px), (max-width: 539px) {
   [data-mode="drive"] #dreamRadio {
@@ -611,8 +636,8 @@ option { color: var(--ivory); background: var(--ink); }
     font-size: 10px;
     letter-spacing: .045em;
   }
-  #mobileControls.visible.driving { --steer: clamp(52px,17vh,78px); --pedal: clamp(55px,19vh,84px); }
-  #mobileControls .handbrakeBtn { min-height: 36px; }
+  .touch { --steer: clamp(52px,17vh,78px); --handbrake: 36px; }
+  #mobileControls.visible.driving { --pedal: clamp(55px,19vh,84px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -621,7 +646,7 @@ option { color: var(--ivory); background: var(--ink); }
 }
 @media (max-width: 360px) {
   .radioCopy { width: 72px; }
-  #musicTrack { min-width: 72px; }
+  #musicStation { font-size: 10px; }
   #mobileControls .utilityBtn { padding-inline: 5px; }
 }
 

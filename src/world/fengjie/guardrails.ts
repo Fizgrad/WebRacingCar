@@ -45,7 +45,7 @@ function exposed(map: Fengjie, p: Edge) {
 function ranges(map: Fengjie) {
   const list: Range[] = [];
   for (const road of map.roads) {
-    if (road.zone === "bridge" || road.zone === "roundabout") continue;
+    if (road === map.toll || road.zone === "bridge" || road.zone === "roundabout") continue;
     const count = Math.ceil(road.length / 4);
     for (let begin = 0; begin < count; begin += 20) {
       const end = Math.min(begin + 20, count);

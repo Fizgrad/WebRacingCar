@@ -69,7 +69,9 @@ export function createMarkers(scene: Scene, course: Course) {
   const paint = new SceneryMesh();
   for (let s = 9; s < course.length - 4;) {
     const p = course.at(s);
-    const bend = Math.abs(Math.sin(course.at(s+10).yaw - course.at(s-10).yaw));
+    // A near U-turn must stay amber even as its sine falls back to zero.
+    const turn = course.at(s+10).yaw - course.at(s-10).yaw;
+    const bend = Math.cos(turn) < 0 ? 1 : Math.abs(Math.sin(turn));
     const grade = (course.at(s+1).y - course.at(s-1).y) * .5;
     const color: Tint = bend > .52 ? [1,.72,.31] : mint;
     paint.place(p.x,p.y+.148,p.z,p.yaw, () => {

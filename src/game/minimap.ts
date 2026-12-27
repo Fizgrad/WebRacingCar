@@ -148,7 +148,7 @@ export class Cartography {
     }
   }
 
-  paint(ctx: CanvasRenderingContext2D, scale: number, local: boolean, preview = false) {
+  paint(ctx: CanvasRenderingContext2D, scale: number, local: boolean, preview = false, rotation = 0) {
     const layers = local ? this.close : this.layers;
     const racing = local && !!this.trial;
     if (!local) {
@@ -174,6 +174,24 @@ export class Cartography {
       ctx.lineWidth = width;
       ctx.strokeStyle = colors[i];
       ctx.stroke(layers[i]);
+    }
+    // Keep the no-entry bar horizontal on the rotating compass.
+    const stop = this.map.toll?.points.at(-1);
+    if (stop && !preview && (!local || Math.hypot(stop.x-this.focusX,stop.z-this.focusZ) < this.extent)) {
+      const r = Math.max(6/scale,7.5);
+      ctx.save();
+      ctx.translate(stop.x,stop.z);
+      ctx.rotate(-rotation);
+      ctx.beginPath();
+      ctx.arc(0,0,r,0,Math.PI*2);
+      ctx.fillStyle = "#cf4356";
+      ctx.fill();
+      ctx.lineWidth = 1.2/scale;
+      ctx.strokeStyle = "#fff4e8";
+      ctx.stroke();
+      ctx.fillStyle = "#fff4e8";
+      ctx.fillRect(-r*.7,-r*.17,r*1.4,r*.34);
+      ctx.restore();
     }
     // Keep direction marks off the route highlight and distant overview.
     if (scale >= .66 && !racing) {
@@ -298,7 +316,7 @@ export class Minimap {
     ctx.scale(scale, scale);
     ctx.translate(-x, -z);
     this.chart.focus(x, z, driverY/scale);
-    this.chart.paint(ctx, scale, true);
+    this.chart.paint(ctx, scale, true, false, yaw + Math.PI);
     ctx.restore();
     ctx.strokeStyle = "#fff1eb60";
     ctx.lineWidth = 1;

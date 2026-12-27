@@ -1,4 +1,4 @@
-import type { Network, Road } from "../world/fengjie/network";
+import { Road, type Network, type RoadPoint } from "../world/fengjie/network";
 
 interface Itinerary {
   id: string;
@@ -46,6 +46,18 @@ const itineraries: Itinerary[] = [
   // road remain open for untimed driving after the result screen.
   { id: "fengli", name: "奉利长途", via: "夔门大桥南口 · 奉利路 · 南岸山腰", kind: "山路耐力",
     edges: [182], start: 44, runout: 5500 },
+  // Start on the open side of the toll plaza. Stay on the decks at
+  // Qingshui and Zhengtong, then follow the river up to Meixi Bridge.
+  { id: "cross-town", name: "横贯夔州", via: "奉节收费站 · 夔州路 · 梅溪河大桥 · 宝塔坪", kind: "东西穿城",
+    edges: [-223,0,2,4,7,9,12,15,18,21,23,26,30,31,196,197,198,33,217,218,219,220,
+      194,195,36,221,213,210,39,191,42,47,50,52,215,216,54,56,58,60,61,63,64,67,95,174,175,176,177],
+    start: 17, runout: 340 },
+  // Depart from the same point on Shicheng East Road in the opposite
+  // direction. Turn north after Zhengtong Bridge to reach the lower road.
+  { id: "grand-tour", name: "两岸天路", via: "宝塔坪 · 北山 · 夔门广场 · 长江大桥 · 奉利路", kind: "跨江耐力",
+    edges: [-177,-176,-175,-174,-173,-172,-120,-118,-115,-37,193,194,195,36,221,213,210,39,191,
+      42,48,-43,45,-133,-131,-80,79,81,83,86,87,89,91,182,184],
+    start: 340, runout: 675 },
 ];
 
 export interface CoursePoint {
@@ -64,6 +76,34 @@ interface Leg {
   to: number;
 }
 
+// The two outbound roads meet at a point on the map. Following that
+// point would demand an instant 153° change of heading. Round the racing
+// line on the level fork apron, preserving the road graph for free roam.
+function racingLine(map: Network, edges: number[]) {
+  const roads = edges.map(id => map.roads[Math.abs(id)]);
+  const i = edges.findIndex((id, j) => id === -172 && edges[j+1] === -120);
+  if (i < 0) return roads;
+  const a = roads[i], b = roads[i+1], trim = 22;
+  const node = a.at(0), inPoint = a.at(trim), outPoint = b.at(b.length-trim);
+  // Cubic controls lie 26% along each tangent towards the node.
+  const arc = Array.from({ length: 25 }, (_, j) => {
+    const t = j/24, u = 1-t;
+    const k = u*u*(u+3*.74*t), l = t*t*(t+3*.74*u);
+    return {
+      x: node.x + (inPoint.x-node.x)*k + (outPoint.x-node.x)*l,
+      z: node.z + (inPoint.z-node.z)*k + (outPoint.z-node.z)*l, y: node.y,
+    };
+  });
+  // Both roads run backwards. Share the apex so checkpoints stay clear
+  // of the turn, and measure the two legs along the actual driving line.
+  const fit = (road: Road, path: Omit<RoadPoint,"s">[]) => new Road({
+    name: road.name, zone: road.zone, width: road.half*2, points: path.flatMap(p => [p.x,p.z,p.y]),
+  },road.id);
+  roads[i] = fit(a,[...arc.slice(0,13).reverse(), ...a.points.filter(p => p.s > trim)]);
+  roads[i+1] = fit(b,[...b.points.filter(p => p.s < b.length-trim), ...arc.slice(12).reverse()]);
+  return roads;
+}
+
 export class Course {
   private readonly legs: Leg[] = [];
   readonly points: CoursePoint[] = [];
@@ -74,8 +114,10 @@ export class Course {
 
   constructor(readonly info: Itinerary, map: Network) {
     let from = -info.start;
-    for (const id of info.circuit ? [...info.edges, info.edges[0]] : info.edges) {
-      const road = map.roads[Math.abs(id)];
+    const edges = info.circuit ? [...info.edges, info.edges[0]] : info.edges;
+    const roads = racingLine(map,edges);
+    for (const [i,id] of edges.entries()) {
+      const road = roads[i];
       const to = from + road.length;
       this.legs.push({ road, reverse: id < 0, from, to });
       from = to;

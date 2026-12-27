@@ -104,14 +104,14 @@ function verifyGraph() {
     }
   }
   assert.deepEqual(map.overpasses.map(r => r.name).sort(), ["政通桥", "清水桥"].sort());
-  assert.equal(map.deadEnds.size, 8);
+  assert.equal(map.deadEnds.size, 9);
   const north = map.bridge.at(150);
   const approach = map.nearest(north.x, north.z);
   assert.match(map.warning(approach, north.yaw + Math.PI, 52), /150 m/);
   assert.equal(map.warning(approach, north.yaw, 52), "");
   for (const end of map.deadEnds) {
     const spot = map.nearest(end.x, end.z);
-    assert.match(map.warning(spot, spot.yaw + (spot.s < 1 ? Math.PI : 0), 0), /道路尽头/);
+    assert.match(map.warning(spot, spot.yaw + (spot.s < 1 ? Math.PI : 0), 0), spot.road === map.toll ? /收费站关闭/ : /道路尽头/);
   }
   for (const ring of map.banks) assert.deepEqual(ring.slice(0, 2), ring.slice(-2));
   console.log(map.roads.length, "links,", junctions.length, "junctions,", (distance / 1000).toFixed(2), "km");
@@ -142,6 +142,15 @@ function verifySurfaces() {
         rays++;
       }
     }
+  }
+  // Beyond the split, the two original ribbons leave a gap. The fitted
+  // junction must support wheels across that gap up to the rounded verge.
+  const main = map.roads[120], spur = map.roads[172];
+  for (let d = 16; d <= 21; d += .25) {
+    const a = main.at(main.length-d), b = spur.at(d);
+    const hit = down({ x:(a.x+b.x)/2, y:a.y, z:(a.z+b.z)/2 }, WHEEL_QUERY);
+    assert.ok(hit && Math.abs(hit.timeOfImpact-2.94)<.01, "gap in hill fork at " + d);
+    rays++;
   }
   console.log(rays, "wheel rays, maximum height difference", highestError.toFixed(3), "m");
 }
@@ -581,6 +590,9 @@ function verifyQingshuiMarkings(paint) {
 
 function verifyMarkings() {
   const paint = planMarkings(map);
+  assert.equal(paint.get(map.roads[171]).end.paint, 5, "straight and uphill exits");
+  assert.equal(paint.get(map.roads[120]).end.paint, 1, "main road continues");
+  assert.equal(paint.get(map.roads[172]).start.paint, 24, "uphill spur must yield");
   verifyQingshuiMarkings(paint);
   const approaches = [...paint.values()].flatMap(({ start, end }) => [start, end]);
   for (const deck of [...map.overpasses, ...map.viaducts]) {
@@ -756,7 +768,7 @@ function verifyStructures() {
       driveTurn(island.name + " exit " + (i+1), start, [...path].reverse().concat(arc,exit));
     }
   }
-  assert.equal(roadStarts(map).length, 15);
+  assert.equal(roadStarts(map).length, 17);
   for (const [name, id, s] of [["盘山公路",120,3988.55],["清水桥西口",31,249.48]]) {
     const {position, yaw} = namedStart(map,name).arrival;
     const spot = map.nearest(position.x,position.z);
@@ -780,6 +792,41 @@ function verifyStructures() {
     assert.ok(!down(arrival.position, CAMERA_QUERY, 1), "blocked landmark start");
   }
   console.log("Both bridge levels, exits, ramps, recovery and three full roundabout laps passed");
+}
+
+function verifyToll() {
+  const r = map.toll;
+  const { position, yaw } = namedStart(map, r.name).arrival;
+  const start = map.nearest(position.x,position.z);
+  assert.equal(start.road, r);
+  assert.equal(map.warning(start,yaw,12), "收费站关闭");
+  assert.equal(map.warning(start,yaw+Math.PI,12), "");
+  const end = r.at(r.length);
+  county.reset(position);
+  assert.ok(scene.getMeshByName("fengjie.toll"));
+  const dx = Math.sin(end.yaw), dz = Math.cos(end.yaw);
+  // The full width of each bay has a drivable stop line and the same
+  // continuous physical barrier, including the two outside ETC lanes.
+  for (let u = -20; u <= 20; ++u) {
+    const p = { x:end.x+u*dz, y:end.y+.53, z:end.z-u*dx };
+    const hit = world.castRay(new rapier.Ray(p,{ x:dx,y:0,z:dz }), 8, true, undefined, CAMERA_QUERY);
+    assert.ok(hit && Math.abs(hit.timeOfImpact-3.72)<.02, "toll closure at " + u);
+    assert.ok(Math.abs(down(p,WHEEL_QUERY).timeOfImpact-3.47)<.02, "unlevel plaza at " + u);
+    const pick = onMap(map, { x:p.x+13*dx,z:p.z+13*dz }, 1);
+    assert.equal(pick.reason, "收费站关闭");
+    assert.ok(gap(pick.arrival.position,end)>19);
+  }
+  for (const road of map.roads.slice(0,2)) {
+    for (let s = 0; s <= 42; s+=2) {
+      const p = road.at(s);
+      for (const side of [-1,0,1]) {
+        const u = side*(road.half-.9);
+        assert.ok(!down({ x:p.x+u*Math.cos(p.yaw), y:p.y, z:p.z-u*Math.sin(p.yaw) }, CAMERA_QUERY, 2),
+          road.name + " obstructed by toll plaza at " + s);
+      }
+    }
+  }
+  console.log("Seven closed toll lanes, map recovery and both open approaches passed");
 }
 
 function verifyTurns() {
@@ -1193,6 +1240,7 @@ try {
     verifyMeixiTurn();
     verifyWestExit();
     verifyStructures();
+    verifyToll();
     verifyTerrainSeams();
     verifyForestRidges();
     verifyTerrainContact();

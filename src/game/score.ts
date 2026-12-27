@@ -1,14 +1,18 @@
 /** Original short scores. Chords run bass first; melody entries give the
  * (fractional) beat within that bar, MIDI note number, and optional accent.
  * Empty bars let both the instrument and the room decay. */
-type Measure = [number[], [beat: number, key: number, accent?: number][]];
+export type Note = [beat: number, key: number, accent?: number, duration?: number];
+export type Measure = [number[], Note[]];
+export type DreamVoice = "felt" | "glass" | "box";
+export type ChamberVoice = "piano" | "harp" | "cello" | "flute" | "violin";
+export type DanceVoice = "house" | "breaks" | "garage" | "wave" | "trance";
 
 export interface Score {
   id: string;
   label: string;
   bpm: number;
   beats: number;
-  voice: "felt" | "glass" | "box";
+  voice: DreamVoice | ChamberVoice | DanceVoice;
   bars: Measure[];
 }
 

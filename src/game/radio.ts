@@ -1,24 +1,36 @@
 import { filter, gain, glide, oscillator } from "./acoustics";
-import { DREAM_TRACKS, type Score } from "./score";
+import { Ensemble } from "./ensemble";
+import { stations } from "./stations";
+import type { DreamVoice, Score } from "./score";
 
 const frequency = (key: number) => 438 * 2 ** ((key - 69) / 12);
 
-/** A lightly warped tape. A whole bar is queued against the audio clock,
- * so rendering a new section of highway cannot interrupt a phrase. */
+/** Queue each bar against the audio clock. The dream station uses
+ * a lightly warped tape, the dance station a strict tempo. */
 export class DreamRadio {
   private readonly dry: GainNode;
   private readonly air: BiquadFilterNode;
   private readonly send: GainNode;
   private readonly wow: OscillatorNode;
   private readonly wobble: GainNode;
-  private readonly voices = new Map<OscillatorNode, GainNode>();
+  private readonly voices = new Map<AudioScheduledSourceNode, GainNode>();
+  private readonly ensemble: Ensemble;
   private readonly left: StereoPannerNode;
   private readonly right: StereoPannerNode;
   private timer: number | undefined;
   private nextBar = 0;
   private bar = 0;
-  private score = DREAM_TRACKS[0];
+  private station = stations[0];
+  private score = this.station.tracks[0];
+  private dusk = 0;
+  onChange?: () => void;
   private level = 1;
+
+  // The drum kit and continuous bass roughly double the mean amplitude
+  // of the other two stations. Match levels before the shared room send.
+  private get outputLevel() {
+    return this.level * (this.station.id === "electronic" ? .58 : 1);
+  }
 
   constructor(
     private readonly ctx: AudioContext,
@@ -42,6 +54,16 @@ export class DreamRadio {
     this.wobble = gain(ctx, 5);
     this.wow.connect(this.wobble);
     this.wow.start();
+    this.ensemble = new Ensemble(ctx,this.air,this.left,this.right,this.play.bind(this));
+  }
+
+  get currentStation() {
+    return this.station;
+  }
+
+  nextTrack() {
+    const list = this.station.tracks;
+    this.setTrack(list[(list.indexOf(this.score)+1)%list.length].id);
   }
 
   get currentTrack() {
@@ -52,30 +74,42 @@ export class DreamRadio {
   }
 
   setTrack(id: string) {
-    const track = DREAM_TRACKS.find((item) => item.id === id);
+    const station = stations.find(s => s.tracks.some(track => track.id === id));
+    if (!station) return;
+    const track = station.tracks.find(item => item.id === id);
     if (!track || this.score === track) return;
     if (this.isPlaying) this.release();
+    this.station = station;
     this.score = track;
+    this.atmosphere(this.dusk);
     this.bar = 0;
     this.nextBar = this.ctx.currentTime + 0.15;
-    if (this.isPlaying) this.schedule();
+    if (this.isPlaying) {
+      glide(this.dry.gain,this.outputLevel,this.ctx.currentTime,.045);
+      this.schedule();
+    }
+    this.onChange?.();
   }
 
   start() {
     if (this.isPlaying) return;
     void this.ctx.resume();
-    glide(this.dry.gain, this.level, this.ctx.currentTime, 0.16);
+    glide(this.dry.gain, this.outputLevel, this.ctx.currentTime, 0.16);
     this.nextBar = this.ctx.currentTime + 0.06;
     this.timer = window.setInterval(() => this.schedule(), 225);
     this.schedule();
+    this.onChange?.();
   }
 
   stop() {
     if (!this.isPlaying) return;
     window.clearInterval(this.timer);
     this.timer = undefined;
+    // A pause can interrupt a bar already queued on the audio clock.
+    this.bar = Math.max(0,this.bar-1);
     this.release();
     glide(this.dry.gain, 0, this.ctx.currentTime, 0.06);
+    this.onChange?.();
   }
 
   toggle() {
@@ -85,18 +119,21 @@ export class DreamRadio {
 
   volume(value: number) {
     this.level = 1.75 * value ** 2;
-    if (this.isPlaying) glide(this.dry.gain, this.level, this.ctx.currentTime);
+    if (this.isPlaying) glide(this.dry.gain, this.outputLevel, this.ctx.currentTime);
   }
 
   atmosphere(dusk: number) {
     const now = this.ctx.currentTime;
-    glide(this.air.frequency, 3370 - 1100 * dusk, now, 0.46);
-    glide(this.send.gain, 1.06 + 0.53 * dusk, now, 0.55);
-    glide(this.wobble.gain, 5, now, 0.83);
+    this.dusk = dusk;
+    const dream = this.station.id === "dream", club = this.station.id === "electronic";
+    glide(this.air.frequency, (dream ? 3370 : club ? 11900 : 7750) - 1100*dusk, now, .46);
+    glide(this.send.gain, dream ? 1.06 + .53*dusk : club ? .12 : .48, now, .55);
   }
 
   dispose() {
+    this.onChange = undefined;
     this.stop();
+    this.ensemble.dispose();
     this.wow.stop();
     this.dry.disconnect();
     this.send.disconnect();
@@ -104,15 +141,38 @@ export class DreamRadio {
 
   private schedule() {
     const now = this.ctx.currentTime;
-    if (this.nextBar > now + 0.82) return;
-    // Background tabs may throttle the timer. Never play the missed bars at once.
-    const start = Math.max(now + 0.01, this.nextBar);
-    const { bpm, beats, bars, voice } = this.score;
-    const index = this.bar % bars.length;
-    const repeat = Math.floor(this.bar / bars.length);
+    if (this.nextBar > now + .46) return;
+    if (this.bar === this.score.bars.length) {
+      // A natural transition keeps the reverb tail and the musical clock.
+      const tracks = this.station.tracks;
+      this.score = tracks[(tracks.indexOf(this.score)+1)%tracks.length];
+      this.bar = 0;
+      this.onChange?.();
+    }
+    // Never bunch up missed bars when the browser wakes up.
+    const start = Math.max(now+.01,this.nextBar);
+    this.nextBar = start + this.renderBar(this.score,this.bar++,start);
+  }
+
+  private renderBar({ bpm, beats, bars, voice }: Score, index: number, start: number) {
+    const beat = 60 / bpm;
+    const measure = bars[index];
+    if (voice === "house" || voice === "breaks" || voice === "garage" || voice === "wave" || voice === "trance") {
+      this.ensemble.club(voice,measure,start,beat,index);
+      return beats*beat;
+    }
+    if (voice === "felt" || voice === "box" || voice === "glass") {
+      const tapeBeat = beat * (1 + .019*Math.sin(index*2.53) + (index === bars.length-1 ? .04 : 0));
+      this.dream(voice,bars,index,start,tapeBeat,beats*tapeBeat);
+      return beats*tapeBeat;
+    }
+    const rubato = beat * (1 + .012*Math.sin(.81*index) + (index === bars.length-1 ? .12 : 0));
+    this.ensemble.chamber(voice,measure,start,rubato,beats,index);
+    return beats*rubato;
+  }
+
+  private dream(voice: DreamVoice, bars: Score["bars"], index: number, start: number, beat: number, length: number) {
     const [chord, melody] = bars[index];
-    const beat = (60 / bpm) * (1 + 0.019 * Math.sin(this.bar * 2.53) + (index === bars.length - 1 ? 0.04 : 0));
-    const length = beat * beats;
     for (const [i, key] of chord.entries()) {
       const onset = start + i * 0.073;
       if (!i) {
@@ -128,23 +188,20 @@ export class DreamRadio {
     if (voice === "box") this.strike("felt", chord[2], start + beat, 0.4);
 
     for (const [i, [offset, key, accent = 1]] of melody.entries()) {
-      if (repeat % 3 === 2 && i === 1) continue;
       const when = start + offset * beat;
       this.strike(voice, key, when, accent);
-      if (i === 0 && (this.bar + repeat) % 3 === 0) {
+      if (i === 0 && index % 3 === 0) {
         this.tone(key + 12, when + 1.46 * beat, 0.011, 3.28, 0.41, this.right, 1.005);
       }
     }
     // A bowed swell breathes backwards into the next chord.
-    if (index % 4 === 3 || (voice === "glass" && index % 2 === 0)) {
+    if (index+1 < bars.length && (index % 4 === 3 || (voice === "glass" && index % 2 === 0))) {
       const next = bars[(index + 1) % bars.length][0][2];
       this.tone(next + 12, start + length * 0.39, 0.015, length * 0.71, length * 0.59, this.left, 0.992);
     }
-    this.bar++;
-    this.nextBar = start + length;
   }
 
-  private strike(voice: Score["voice"], key: number, when: number, accent: number) {
+  private strike(voice: DreamVoice, key: number, when: number, accent: number) {
     const level = (voice === "glass" ? 0.049 : 0.061) * accent;
     const attack = voice === "glass" ? 0.31 : voice === "box" ? 0.009 : 0.021;
     const decay = voice === "glass" ? 6.84 : voice === "box" ? 2.43 : 4.5;
@@ -166,16 +223,21 @@ export class DreamRadio {
 
   private tone(key: number, at: number, level: number, length: number, attack: number, channel: AudioNode, partial = 1) {
     const osc = oscillator(this.ctx, frequency(key) * partial);
-    this.wobble.connect(osc.detune);
     const env = gain(this.ctx, 0);
     env.gain.setValueAtTime(0, at);
     env.gain.linearRampToValueAtTime(level, at + attack);
     env.gain.exponentialRampToValueAtTime(0.00001, at + length);
-    osc.connect(env).connect(channel);
+    env.connect(channel);
+    this.play(osc,env,at,length,this.wobble);
+  }
+
+  private play(osc: AudioScheduledSourceNode, env: GainNode, at: number, length: number, lfo?: GainNode) {
+    if (lfo && osc instanceof OscillatorNode) lfo.connect(osc.detune);
+    osc.connect(env);
     this.voices.set(osc, env);
     osc.onended = () => {
       this.voices.delete(osc);
-      this.wobble.disconnect(osc.detune);
+      if (lfo && osc instanceof OscillatorNode) lfo.disconnect(osc.detune);
       osc.disconnect();
       env.disconnect();
     };

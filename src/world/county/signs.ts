@@ -88,11 +88,44 @@ const tablets = {
   yangyang: [9, "洋洋百货", "#b01c37", "#fff6bf"],
   countyHall: [10, "奉节县人民政府", "#fdf8e9", "#261d18"],
   countyRoad: [11, "县政路 88 号", "#215977", "#f8f5e4"],
+  tollClosed: [12, "入口关闭", "#b71b22", "#fff8ec"],
+  tollRoad: [13, "G42 沪蓉高速", "#00694b", "#fffdf2"],
+  tollName: [14, "奉节", "#739bb6", "#991324"],
+  tollETC: [15, "ETC 专用", "#0a1b1c", "#51f7a4"],
 } as const;
 type Tablet = keyof typeof tablets;
 const tabletU = (slot: number) => slot % 4 * COL + (slot % 8 < 4 ? COL - 100 : 100);
 const tabletV = (slot: number) => (14 + Math.floor(slot / 8)) * ROW + ROW / 2;
 const verticalTablet = (id: number) => id === tablets.tower[0] || id === tablets.hotel[0] || id === tablets.countyHall[0];
+
+// Two ink-wash banks frame a gap in the hills on the station fascia.
+function gorge(c: CanvasRenderingContext2D, u: number, v: number) {
+  c.save();
+  c.translate(u, v);
+  const light = c.createLinearGradient(0,-31,0,31);
+  light.addColorStop(0,"#88b7de");
+  light.addColorStop(.63,"#eef6ed");
+  light.addColorStop(1,"#a7cce4");
+  c.fillStyle = light;
+  c.fillRect(-94,-32,188,64);
+  for (const side of [-1,1]) {
+    c.save();
+    c.scale(side,1);
+    for (let i=0;i<3;i++) {
+      c.fillStyle = ["#719ac56b","#477cbf69","#195984ac"][i];
+      c.beginPath();
+      c.moveTo(94,32);
+      for (let x=94;x>=6+i*19;x-=2) {
+        const y = 19+i*9-.4*x+6*Math.sin(x*.095+i+side)+2*Math.sin(x*.43);
+        c.lineTo(x,y);
+      }
+      c.lineTo(6+i*19,32);
+      c.fill();
+    }
+    c.restore();
+  }
+  c.restore();
+}
 const paint = [
   ["#9e3222", "#fff2b4"],
   ["#e1d3ad", "#ad271c"],
@@ -191,12 +224,19 @@ export function signAtlas(scene: Scene) {
         const u = tabletU(slot), v = tabletV(slot), advance = 168 / name.length;
         c.fillStyle = paper;
         c.fillRect(u - 94, v - 32, 188, 64);
+        if (slot === tablets.tollName[0]) gorge(c,u,v);
         c.fillStyle = ink;
-        c.font = slot === tablets.hospital[0] || slot >= 6 ? '900 41px "Noto Sans CJK SC", sans-serif' :
+        c.font = slot === tablets.tollName[0] ? 'bold 51px "Kaiti SC", "KaiTi", "Noto Serif CJK SC", serif' :
+          slot === tablets.hospital[0] || slot >= 6 ? '900 41px "Noto Sans CJK SC", sans-serif' :
           'bold 47px "Kaiti SC", "KaiTi", "Noto Serif CJK SC", serif';
+        if (slot === tablets.tollRoad[0] || slot === tablets.tollETC[0]) {
+          c.fillText(name,u,v+1,163);
+          continue;
+        }
         for (const [i, glyph] of Array.from(name).entries()) {
           c.save();
-          c.translate(u + advance * (i - (name.length - 1) / 2), v + 1);
+          c.translate(u + (slot === tablets.tollName[0] ? 62 : advance) * (i - (name.length - 1) / 2), v + 1);
+          if (slot === tablets.tollName[0]) c.scale(.51,1);
           if (verticalTablet(slot)) {
             c.rotate(-Math.PI / 2);
             c.scale(1, Math.min(1, advance/45));
@@ -281,7 +321,8 @@ export class Building extends Props {
     const slot = tablets[key][0], u = tabletU(slot), v = tabletV(slot);
     const a: Vertex = [x+w/2,y-h/2,z], b: Vertex = [x-w/2,y-h/2,z];
     const c: Vertex = [x-w/2,y+h/2,z], d: Vertex = [x+w/2,y+h/2,z];
-    const lit = key === "hospital" || key === "hotelEntry" || key === "roofHotel" || key === "yangyang";
+    const lit = key === "hospital" || key === "hotelEntry" || key === "roofHotel" || key === "yangyang" ||
+      key === "tollClosed" || key === "tollETC" || key === "tollName";
     const pigment: Tint = [1,1,1,lit ? Finish.lamp : Finish.enamel];
     if (verticalTablet(slot)) this.quad(pigment,d,a,b,c);
     else this.quad(pigment,a,b,c,d);

@@ -463,6 +463,9 @@ void main() {
     vec3 chalk = vec3(.95,.94,.88)*(.43+.53*skyColor+.13*dapple);
     tar = mix(tar,chalk,mask*clamp(flecks+.19,.54,1.));
   }
+  // A gap in the lane paint must not extend asphalt over the whole
+  // gravel strip. Blend the shoulder even beside an unmarked fork.
+  tar = mix(unmarked,tar,paintMask);
   if (edge > -.13) {
     vec3 dirt = paved > .5 ? mix(tar, vec3(.34,.32,.28), .47) :
       mix(turf * vec3(.74,.565,.56), tar, .26) + grit*.269 + (fine.g-.5)*.14;
@@ -471,13 +474,14 @@ void main() {
     vec3 verge = section.x < 0. ? hillside(toSurface+cameraPosition,vec3(0.,1.,0.),dist) : field(p,paved);
     tar = mix(tar, verge, smoothstep(.25,.86,jagged + .15*(slab.b-.5)));
   }
-  tar = mix(unmarked,tar,paintMask);
   if (detail.x > 4.5) tar = deckFinish(tar,-edge,dist,alongAA,fine.g);
   if (section.y < -1.5) {
     // White and yellow ramp guides share the asphalt lighting and wear.
-    float dash = section.y < -3.5 ? dashes(road.y,3.,.83,dashAA) : 1.;
+    bool etc = section.y < -5.5;
+    float dash = section.y < -3.5 && !etc ? dashes(road.y,3.,.83,dashAA) : 1.;
     if (dash < .01) discard;
     vec3 dye = paint*vec3(1.02,1.,.94)*(.72+.21*smoothstep(.29,.65,slab.b)+.07*stripe);
+    if (etc) dye *= vec3(.09,.42,.88);
     float coverage = strip(road.x,detail.y,aa);
     tar = mix(tar,dye,coverage*dash*clamp(flecks+.074*dapple,.46,1.));
   } else if (section.y < -.5) {

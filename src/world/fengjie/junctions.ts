@@ -8,6 +8,8 @@ interface Arm {
 }
 
 interface Approach {
+  /** Length replaced by a single, fitted intersection surface. */
+  cut?: number;
   /** Distance from the node to the first clear cross-section. */
   inset: number;
   /** Five bits per approach. The low three are straight, left and right.
@@ -24,6 +26,16 @@ interface Approach {
 }
 
 export interface Markings { start: Approach; end: Approach }
+
+/** The westbound hill road bends by 8 degrees, the uphill spur by 35.
+ * All three have equal widths and no street names in the map data. */
+export function hillFork(map: Network) {
+  const entry = map.roads[171], through = map.roads[120], branch = map.roads[172];
+  const node = entry?.points.at(-1);
+  if (!node || !through || !branch || entry.half !== through.half || entry.half !== branch.half) return;
+  const meets = (p: typeof node) => p.x === node.x && p.z === node.z;
+  if (meets(through.points.at(-1)!) && meets(branch.points[0])) return { entry, through, branch, node };
+}
 
 const ahead = 1, left = 2, right = 4;
 const outgoing = (a: Arm) => a.road.oneWay === (a.atStart ? 1 : -1);
@@ -60,6 +72,12 @@ function treatment(network: Network, a: Arm, arms: Arm[]): Approach {
   if (arms.some(b => b.road.crossing || b.road.viaduct)) return free;
   if (road.zone === "roundabout") return { inset: road.length + 1, paint: 0 };
   if (arms.length < 3) return { inset: road.half + 1, paint: 0 };
+  if (network.toll && arms.some(b => b.road === network.toll)) {
+    // The closed spur isn't a through route. Direct traffic around the
+    // bend between Kuizhou West and Ziyun, yielding from the forecourt.
+    if (road === network.toll) return { inset: 10, paint: 24 + left + right };
+    return road.name === "紫云街" ? { inset: 9, paint: right } : { inset: 16, paint: left };
+  }
   const circle = arms.some(b => b.road.zone === "roundabout");
   const slip = arms.some(b => b.road.name.endsWith("匝道"));
   let turns = 0, inset = road.half, narrow = false;
@@ -180,6 +198,14 @@ export function planMarkings(network: Network) {
       if (guide || (arm.road.zone === "hill" && approach.inset > 32)) approach.guide = true;
       plan[arm.atStart ? "start" : "end"] = approach;
     });
+  }
+  const hill = hillFork(network);
+  if (hill) {
+    // Keep the split arrow on the stem. A sharp turn between the two
+    // upper arms would be a U-turn, so don't advertise it on either arm.
+    plans.get(hill.entry)!.end = { cut: 8, inset: 9, paint: ahead | right, fork: true };
+    plans.get(hill.through)!.end = { cut: 23, inset: 24, paint: ahead };
+    plans.get(hill.branch)!.start = { cut: 23, inset: 25, paint: 24 };
   }
   for (const [road, { start, end }] of plans) {
     const length = road.length - Math.max(0, start.inset) - Math.max(0, end.inset);

@@ -119,7 +119,8 @@
         <span><kbd>WASD</kbd> 行驶</span><span><kbd>空格</kbd> 手刹</span>
         <span><kbd>R</kbd> 回到路面</span><span><kbd>M</kbd> 地图重生</span>
         <span><kbd>V</kbd> 视角</span><span><kbd>P</kbd> 自由摄影</span>
-        <span><kbd>F2</kbd> 设置</span><span><kbd>T</kbd> 主菜单</span><span><kbd>G</kbd> 电台</span>
+        <span><kbd>F2</kbd> 设置</span><span><kbd>T</kbd> 主菜单</span><span><kbd>G</kbd> 电台开关</span>
+        <span><kbd>H</kbd> 换台</span><span><kbd>N</kbd> 下一首</span>
       </div>
       <section id="wreck" aria-labelledby="wreckTitle" hidden>
         <span>FENGJIE</span>
@@ -174,12 +175,17 @@
       <button type="button" id="timer" hidden aria-haspopup="dialog" aria-label="计时赛菜单">
         <span><strong id="runTime"></strong><small id="runGates"></small></span>
         <span><b id="runNext"></b><small id="runDelta"></small></span>
-        <i></i>
       </button>
+      <div id="runProgress" role="progressbar" aria-label="赛道进度" aria-valuenow="0" hidden>
+        <i></i><b id="runPercent">0%</b>
+      </div>
       <div id="countdown" role="status" hidden></div>
       <dialog id="trials" aria-labelledby="trialsTitle">
         <header>
           <h2 id="trialsTitle">竞速模式 <span>TIME TRIAL</span></h2>
+          <select id="trialRadio" aria-label="计时赛电台" title="计时赛电台">
+            <option value="">电台已暂停</option>
+          </select>
           <button id="closeTrials" aria-label="关闭计时赛菜单" autofocus>×</button>
         </header>
         <div class="stageBody">
@@ -210,7 +216,7 @@
         <div><button id="moreTrials">换条线路</button><button id="freeDrive">自由驾驶</button></div>
       </dialog>
 
-      <div id="dreamRadio" role="group" aria-label="梦境电台">
+      <div id="dreamRadio" role="group" aria-label="奉节电台">
         <button class="radioSignal" id="mixerToggle" type="button" aria-label="调整音量"
           title="调整音量" aria-expanded="false" aria-controls="mixer">
           <i></i><i></i><i></i><i></i><i></i>
@@ -220,9 +226,15 @@
           <label>音效<input id="effectsLevel" type="range" min="0" max="100" value="70"><output for="effectsLevel">70%</output></label>
         </div>
         <div class="radioCopy">
-          <span id="musicStatus">DREAM RADIO</span>
+          <div class="stationRow">
+            <div class="tuning">
+              <select id="musicStation" aria-label="选择电台频道" title="切换频道 (H)" aria-keyshortcuts="H"></select>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+            </div>
+            <span id="musicStatus"></span>
+          </div>
           <div class="tuning">
-            <select id="musicTrack" aria-label="选择梦境电台配乐"></select>
+            <select id="musicTrack" aria-label="选择电台曲目" title="下一首 (N)" aria-keyshortcuts="N"></select>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
           </div>
         </div>

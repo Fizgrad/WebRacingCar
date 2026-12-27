@@ -78,8 +78,8 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
     stem(near,false,young ? 5 : 8,young ? .68 : 1);
     stem(far,false,young ? 3 : 4,young ? .68 : 1);
   }
-  const radii = [.004,.75,1,.81,.004], rise = [-.76,-.53,-.041,.5,.75];
-  const distantRadii = [.004,1.04,.95,.004], distantRise = [-.75,-.26,.35,.75];
+  const radii = [0,.76,1.03,.8,0], rise = [-.76,-.53,-.021,.5,.75];
+  const distantRadii = [0,1.04,.95,0], distantRise = [-.75,-.26,.35,.75];
   for (let i = 0; i<count; i++) {
     const a = i*2.399+rng()*.48, f = i/(count-1);
     const spread = (shrub ? .77 : young ? .86 : 1.55)*(.81+.28*rng())*Math.sqrt(1-f*f);
@@ -99,29 +99,18 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
     const tone = rng()*.395+.445*f+(young ? .19 : .06);
     const leaf: Tint = [.164+.205*tone, .302+.202*tone, .154+.115*tone];
     const point = (angle: number, t: number, h: number): Vertex => {
-      const reach = r*t*(1+.051*Math.sin(angle*3+a));
-      return [x+reach*Math.sin(angle), y+r*(h+t*.06*Math.sin(angle*2+a)), z+reach*Math.cos(angle)];
+      const reach = r*t*(1+.035*Math.sin(angle*3+a));
+      return [x+reach*Math.sin(angle), y+r*(h+t*.04*Math.sin(angle*2+a)), z+reach*Math.cos(angle)];
     };
-    const n = young ? 6 : shrub ? 7 : 8;
-    near.surface(leaf,n,4,(j,k) => point(tau*j/n+a+(k%2)*Math.PI/n,radii[k],rise[k]),
+    // Spend the triangles saved at the poles on the curved outline.
+    // Offset each ring by half a step to keep both diagonals equally short.
+    const n = young ? 8 : shrub ? 9 : 11;
+    near.ovoid(leaf,n,4,(j,k) => point(a+tau*(j+1-k*.5)/n,radii[k],rise[k]),
       (j,k) => .622+.143*k+.045*Math.sin(j*4.82+a));
-    // Small secondary crowns grow out of the lower boughs. They are
-    // tucked into the main mass before the distance switch. Finish.hide
-    // identifies these close details in the shared instanced leaf shader.
-    if (!shrub && !young && i < 6) {
-      const tuft: Tint = [.27+.12*tone,.398+.14*tone,.175+.063*tone,Finish.hide];
-      const [u,v,w] = point(a+.37,.81,.26);
-      const edge = (j: number): Vertex =>
-        [u+.48*r*Math.sin(a+j*Math.PI/2),v+.046*r*Math.cos(j*Math.PI),w+.48*r*Math.cos(a+j*Math.PI/2)];
-      for (let j=0;j<4;j++) {
-        near.triangle(tuft,edge(j),edge(j+1),[u,v+.29*r,w],.98,1.13);
-        near.triangle(tuft,edge(j+1),edge(j),[u,v-.33*r,w],.98,.56);
-      }
-    }
     // Keep the outer shoulders and the top, simplifying the overlapping centre.
     if (type === "orchard" || (i%2 && (young || i>=3))) continue;
-    const sides = shrub || young ? 4 : 6;
-    far.surface(leaf,sides,3,(j,k) => point(tau*j/sides+a+(k%2)*.52*Math.PI/sides,
+    const sides = shrub || young ? 6 : 9;
+    far.ovoid(leaf,sides,3,(j,k) => point(a+tau*(j+.75-k*.5)/sides,
       distantRadii[k],distantRise[k]), (_,k) => .622+.19*k);
   }
   if (type === "orchard") return near.mesh(scene,"tree.proto",mat);

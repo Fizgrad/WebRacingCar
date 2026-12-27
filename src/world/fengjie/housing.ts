@@ -62,6 +62,8 @@ function* lots(map: Fengjie, cx: number, cz: number, size: number) {
       if (!map.nearTown(x,z) || map.shore(x,z)<28 || map.reserved(x,z,14) || openSpace(x,z)) continue;
       const road = map.nearest(x,z,224,"land");
       if (!road || road.road.zone === "hill" || road.road.zone === "bridge") continue;
+      // Leave the expressway cutting behind the toll canopy wooded.
+      if (road.road === map.toll && road.s >= road.road.length - 1) continue;
       if (road.road.zone === "bank" && z>road.z) continue;
       const core = x > -920 && x < 2190 && z < 435-.29*x && z > -975-.21*x;
       const west = x < -1450 && z > -1400;

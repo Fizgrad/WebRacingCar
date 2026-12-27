@@ -108,6 +108,7 @@ const key = (x: number, z: number) => x + z * 1024;
 export class Network {
   readonly roads: Road[];
   readonly bridge: Road;
+  readonly toll?: Road;
   readonly overpasses: Road[];
   readonly viaducts: Road[];
   readonly islands: NonNullable<MapData["islands"]>;
@@ -121,6 +122,7 @@ export class Network {
   constructor(data: MapData) {
     this.roads = data.roads.map((r, i) => new Road(r, i));
     this.bridge = this.roads.find(r => r.name === "夔门长江大桥")!;
+    this.toll = this.roads.find(r => r.name === "奉节收费站");
     this.overpasses = this.roads.filter(r => r.crossing > 0);
     this.viaducts = this.roads.filter(r => r.viaduct);
     this.islands = data.islands ?? [];
@@ -169,9 +171,11 @@ export class Network {
   /** Give fast cars more time to brake at the two T junctions and at
    * the outer ends of the network. Distances follow the road around bends. */
   warning(spot: Projection | undefined, yaw: number, speed: number): string {
-    if (!spot || spot.distance > spot.road.half + 1) return "";
+    if (!spot) return "";
     const { road, s } = spot;
     const forward = Math.cos(yaw - spot.yaw) >= 0;
+    if (road === this.toll && forward && spot.distance < 22) return "收费站关闭";
+    if (spot.distance > road.half + 1) return "";
     const distance = forward ? road.length - s : s;
     if (distance > Math.max(80, speed * 1.6 + speed * speed / 16)) return "";
     const end = forward ? road.points.at(-1)! : road.points[0];
