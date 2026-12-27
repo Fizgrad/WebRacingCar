@@ -50,7 +50,7 @@ export class Powertrain {
     const ratio = Math.max(0.35, this.rpm / redline);
     const torque = 1.14 - 1.1 * (ratio - 0.62) ** 2;
     const limiter = Math.max(0, Math.min(1, (1.025 - fraction) * 40));
-    const power = powerPS * WATTS_PER_PS * 0.92;
+    const power = powerPS * WATTS_PER_PS * this.car.wheelPowerFactor;
     const force = torque * power / (gears[Math.max(0, this.gear - 1)] / 3.6);
     // Manage rear axle torque in short gears before applying pedal demand.
     // This keeps half throttle distinct from full throttle at low speeds.

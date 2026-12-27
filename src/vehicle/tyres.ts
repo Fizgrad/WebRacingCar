@@ -35,7 +35,7 @@ export class TyrePatch {
     // Give a firm pedal more bite at highway speeds. This arcade boost
     // affects only service braking on pavement. It fades out below 72 km/h.
     const fast = Math.min(1, Math.max(0, (Math.abs(forward) - 20) / 34));
-    const boost = meadow ? 1 : 1 + .56 * brake * fast * fast * (3 - 2 * fast);
+    const boost = meadow ? 1 : 1 + car.fastBrakeBoost * brake * fast * fast * (3 - 2 * fast);
     const maxLong = load * grip * (rear ? car.tireLongMaxMuRear : car.tireLatMaxMuFront) * boost;
 
     // ABS: reserve room to steer while slowing down. Don't reverse a slow

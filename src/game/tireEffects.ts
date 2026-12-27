@@ -85,14 +85,15 @@ export class TireEffects {
       if (changed) this.upload();
       return;
     }
+    const bike = car.id === "motorcycle";
     const { rearX, rearZ } = car.wheelLocalPos;
     const dx = Math.sin(yaw), dz = Math.cos(yaw);
     const dust = Math.min(.87, speedMs / 52 + .23 * slip);
     let emitting = false;
-    for (const side of [-1, 1]) {
+    for (const side of bike ? [0] : [-1, 1]) {
       const k = side > 0 ? 0 : 1;
       // Bits 2 and 3 are the rear +X and -X suspension contacts.
-      const mask = 1 << (2 + k);
+      const mask = bike ? 12 : 1 << (2 + k);
       if (!(vehicle.groundedWheels & mask)) {
         this.last[k] = undefined;
         continue;
@@ -107,7 +108,7 @@ export class TireEffects {
         const vx = x - previous.x, vz = z - previous.z;
         const d = Math.hypot(vx, vz);
         if (d > 0.015 && d < 9) {
-          const w = 0.152 / d;
+          const w = (car.profile ? car.profile.tyreWidth/2 : .152) / d;
           const u = vz * w, v = -vx * w;
           const idx = this.mark * 2 + k;
           const lastY = this.height(previous.x, previous.z, pos.y) + .082, y = this.height(x, z, pos.y) + .082;
@@ -124,7 +125,7 @@ export class TireEffects {
         const idx = (TRAIL_PAIRS + this.puff) * 2 + k;
         const y = this.height(x, z, pos.y) + .306;
         for (let i = 0; i < 4; i++) this.positions.set([x, y, z], idx * 12 + i * 3);
-        this.stamp(idx, spray ? dust : strength, side * (spray ? 3 : grass ? 2 : 1));
+        this.stamp(idx, spray ? dust : strength, (side || 1) * (spray ? 3 : grass ? 2 : 1));
       }
       this.last[k] = marking ? { x, z } : undefined;
     }

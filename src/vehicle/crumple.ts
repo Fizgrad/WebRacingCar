@@ -11,7 +11,7 @@ export class Crumple {
   private finishes?: Float32Array;
   private scratched?: Float32Array;
 
-  constructor(private readonly shell: Mesh) {}
+  constructor(private readonly shell: Mesh, private readonly panelVertices: number, private readonly endZ: number) {}
 
   dent(hit: Impact, loss: number) {
     if (!this.original) {
@@ -23,10 +23,11 @@ export class Crumple {
     const out = this.deformed ??= src.slice();
     const colors = this.scratched ??= this.finishes!.slice();
     const depth = Math.sqrt(loss);
-    const end = Math.abs(hit.z) > 1.65;
+    const end = Math.abs(hit.z) > this.endZ;
     const roof = hit.y > .4;
     const radius = .46 + depth * .94;
-    for (let i = 0; i < src.length; i += 3) {
+    // The rider shares a draw call with the bike but never dents with it.
+    for (let i = 0; i < this.panelVertices * 3; i += 3) {
       const x = src[i], y = src[i + 1], z = src[i + 2];
       const dx = x - hit.x, dy = y - hit.y, dz = z - hit.z;
       const w = Math.max(0, 1 - (dx * dx + dy * dy + dz * dz) / (radius * radius));

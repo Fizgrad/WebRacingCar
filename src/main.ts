@@ -11,7 +11,7 @@ import { createPhysicsWorld } from "./physics/world";
 import { buildFengjie, inCounty, namedStart, onRoad, scenicStart, type Arrival } from "./world/fengjie/world";
 import type { MapData } from "./world/fengjie/network";
 import { createVehicle, type Vehicle } from "./vehicle/vehicle";
-import { APEX_RS, type CarSpec } from "./vehicle/cars";
+import { APEX_RS, findCar, type CarSpec } from "./vehicle/cars";
 import { Input } from "./game/input";
 import { DriveMonitor } from "./game/performance";
 import { FollowCamera } from "./game/camera";
@@ -56,7 +56,8 @@ const drivingResolution = new DrivingResolution(ctx.engine, ctx.daylight.quality
 const horizon = buildHorizon(ctx);
 const memoryAtmosphere = new MemoryAtmosphere();
 const world = buildFengjie(ctx, phys, data);
-const requestedStart = namedStart(world.map, new URLSearchParams(location.search).get("start"));
+const request = new URLSearchParams(location.search);
+const requestedStart = namedStart(world.map, request.get("start"));
 const departure = requestedStart ?? scenicStart(world.map);
 menuEl.querySelector("#roamStart")!.textContent = departure.name;
 const weather = createWeather(ctx);
@@ -163,7 +164,7 @@ if (isTouchDevice && mobileControls) {
 }
 
 let mode: "menu" | "drive" = "menu";
-let selectedCar = APEX_RS;
+let selectedCar = findCar(request.get("car") ?? "") ?? APEX_RS;
 let vehicle: Vehicle | null = null;
 let pose: MapPose | undefined;
 let driveElapsed = 0;
@@ -261,7 +262,9 @@ function showMenu(): void {
 
 function startDrive(car: CarSpec, raceStart?: Arrival): void {
   selectedCar = car;
-  const start = world.arrive(raceStart ?? departure.arrival);
+  const start = world.arrive(raceStart ?? departure.arrival, car);
+  followCam.car = car;
+  settings.sync();
   vehicle = createVehicle(ctx, phys, start, selectedCar);
   phys.world.updateSceneQueries();
   monitor.reset();
@@ -278,7 +281,7 @@ function startDrive(car: CarSpec, raceStart?: Arrival): void {
 
 function relocate(point: Arrival) {
   if (!vehicle) return;
-  const spawn = world.arrive(point);
+  const spawn = world.arrive(point, selectedCar);
   monitor.reset();
   hudDue = 0;
   vehicle.reset(spawn.position, spawn.yaw);
@@ -327,7 +330,7 @@ const onGlobalKeyDown = (e: KeyboardEvent): void => {
     trials.open();
   } else if (e.code === "KeyP" && mode === "drive" && !atlas.visible) {
     photo.toggle();
-  } else if (e.code === "KeyC" && mode === "drive" && !atlas.visible) {
+  } else if (e.code === "KeyV" && mode === "drive" && !atlas.visible) {
     settings.cycle();
   } else if (e.code === "KeyM" && mode === "drive") {
     atlas.toggle();
@@ -362,7 +365,7 @@ window.addEventListener("pointerdown", onFirstPointerDown);
 
 showMenu();
 loading.hidden = true;
-const trialId = new URLSearchParams(location.search).get("trial");
+const trialId = request.get("trial");
 const firstCourse = trials.courses.find(c => c.info.id === trialId);
 if (firstCourse) trials.open(firstCourse);
 

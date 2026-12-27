@@ -1,6 +1,9 @@
 import type { CarSpec } from "./cars";
-import { carbon, Coachwork, glass, mix, recess, type Finish, type Point } from "./coachwork";
-import { addFascias, addWing } from "./fascias";
+import { carbon, Coachwork, grille, mix, recess, type Finish, type Point } from "./coachwork";
+import { addCabin } from "./sportCabin";
+import { addNose } from "./sportNoses";
+import { addTail } from "./sportTails";
+import { addAero } from "./sportAero";
 
 const sides = [-1, 1];
 
@@ -21,7 +24,9 @@ export function buildBody(car: CarSpec): Coachwork {
   const nose = (z: number) => Math.max(0, (z - frontZ) / (length - frontZ));
   const end = (z: number) => Math.max(0, (Math.abs(z) - 1.68) / (length - 1.68));
   const fenders = (z: number) => bump((z - frontZ) / 0.53) + bump((z + rearZ) / 0.66);
-  const half = (z: number) => width - 0.067 + 0.091 * fenders(z) - 0.055 * end(z) ** 2;
+  const waist = (z: number) => bump((z + .15) / .61);
+  const half = (z: number) => width - .067 + .091 * fenders(z) - .055 * end(z) ** 2
+    - (apex ? .019 : retro ? .003 : .043) * waist(z);
   const belt = (z: number) => 0.307 - 0.052 * (z / length) + 0.065 * fenders(z)
     - (retro ? 0.11 : 0.14) * nose(z) ** 1.7;
   const deck = (z: number) => 0.426 - 0.078 * (z / length) - 0.17 * nose(z) ** 1.5;
@@ -41,7 +46,11 @@ export function buildBody(car: CarSpec): Coachwork {
   const sidePoint = (s: number, z: number, f: number, offset = 0): Point => {
     const cover = 1 - Math.min(1, 1.7 * fenders(z));
     const crease = 0.024 * Math.sin(Math.PI * f) - 0.041 * (1 - f) ** 3 - 0.027 * bump((f - 0.274) / 0.185) * Math.sin(Math.PI * f);
-    return [s * (half(z) + cover * crease + offset), mix(floor(z), top(1, z)[1], f), sweep(1, z)];
+    // The door tucks under the rear haunch. Follow the same section with
+    // the shut lines, sill and scoop to keep them attached in profile.
+    const flute = waist(z) * (retro ? .009 : apex ? .026 : .058) * Math.sin(Math.PI*f) *
+      bump((f - (.41 - z*.29)) / .186);
+    return [s * (half(z) + cover * crease - flute + offset), mix(floor(z), top(1, z)[1], f), sweep(1, z)];
   };
   body.quad(recess, [-0.74, -0.287, -length], [0.74, -0.287, -length], [0.74, -0.287, length], [-0.74, -0.287, length]);
 
@@ -82,23 +91,27 @@ export function buildBody(car: CarSpec): Coachwork {
         p[1] -= 0.035 * v;
         return p;
       });
+      // Turn the painted lip out above the liner. Taper it into the
+      // body at both ends, with clearance under the low front fender.
+      body.patch(paint,26,4,(u,v)=>{
+        const a = u*Math.PI;
+        const z0 = z+(radius-.0001)*Math.cos(a);
+        const p = sidePoint(s,z0,0,(.004+.012*Math.sin(Math.PI*v))*(1-v**3));
+        const room = top(1,z0)[1] - p[1];
+        p[1] += .009 + v*Math.min(.031,room*.39)*Math.sin(a);
+        return p;
+      });
     }
-    // Sculpted rocker and a tapered intake ahead of the rear wheel.
-    body.fin(carbon, s * 0.89, 0.155, [[-0.327, -0.79], [-0.202, -0.72], [-0.26, 0.75], [-0.322, 0.802]]);
-    body.patch(carbon, 12, 4, (u, v) =>
-      sidePoint(s, mix(-0.735, apex ? -0.51 : 0.18, u), mix(0.12 + u * 0.18, 0.83 - 0.44 * u, v), 0.007));
-    body.patch(recess, 12, 3, (u, v) =>
-      sidePoint(s, mix(-0.702, apex ? -0.54 : 0.075, u), mix(0.21 + 0.12 * u, 0.74 - 0.36 * u, v), 0.012));
-    for (const z of [-0.43, 0.63]) {
-      body.patch(carbon, 1, 8, (u, v) => sidePoint(s, z + 0.009 * u + 0.07 * v, v, 0.005));
-    }
-    body.patch(carbon, 5, 1, (u, v) => sidePoint(s, -0.325 + u * 0.176, 0.87 + v * 0.036, 0.006));
   }
 
   // Close the nose and tail using exactly the same outline as the upper loft.
   for (const s of sides) {
     body.patch(paint, 36, 12, (u, v) => {
       const [x, y, z] = top(u * 2 - 1, s * length);
+      // Reuse the exact boundary coordinates. Even the small tail of the
+      // bevel can put coincident vertices in different normal-weld bins.
+      if (v === 1) return [x, y, z];
+      if (u === 0 || u === 1) return sidePoint(2*u-1,s*length,v);
       const bevel = 0.056 * (1 - v) ** 4 - 0.012 * Math.sin(v * Math.PI) + 0.019 * bump((v - 0.34) / 0.139);
       const corner = sidePoint(1, s * length, v)[0];
       return [x * corner / half(s * length),
@@ -106,97 +119,142 @@ export function buildBody(car: CarSpec): Coachwork {
     });
   }
   body.closeShell();
-  addCabin(body, car, paint);
-  addFascias(body, car, bend, half(length), half(-length), top);
-  addWing(body, car, paint);
+  for (const s of sides) {
+    const flank = (z: number, t: number, d = 0) => sidePoint(s, z, t, d);
+    const panel = (x: number, z: number, d: number) => {
+      const p = top(s*x, z);
+      p[1] += d;
+      return p;
+    };
+    addSide(body, car, paint, flank, panel);
+  }
+  addCabin(body, car, paint, top);
+  addNose(body, car, bend, half(length), top);
+  addTail(body, car, bend, half(-length), top);
+  addAero(body, car, paint, top);
   return body;
 }
 
-function addCabin(body: Coachwork, car: CarSpec, paint: Finish): void {
-  const apex = car.id === "apex-rs";
-  const retro = car.id === "retro-wedge";
-  const roofY = apex ? 0.91 : retro ? 0.79 : 0.75;
-  const front = apex ? 0.23 : 0.36;
-  const back = apex ? -0.53 : -0.385;
-  const rearDeck = apex ? -1.66 : -1.5;
-  const windshield = apex ? 1.04 : retro ? 1.16 : 1.39;
-  const roof = (x: number, z: number): Point => [
-    x * 0.635, roofY - 0.057 * x ** 4 - 0.024 * ((z - 0.5) * 2) ** 2, mix(back, front, z),
-  ];
-  body.patch(retro ? paint : carbon, 20, 10, (u, v) => roof(2 * u - 1, v));
-  for (const s of sides) {
-    const end = s > 0 ? windshield : rearDeck;
-    const windowPoint = (x: number, v: number): Point => {
-      const [rx, ry, rz] = roof(x, s > 0 ? 1 : 0);
-      const flare = 0.06 * Math.sin(Math.PI * v) * (1 - 0.4 * x ** 2);
-      return [
-        mix(rx, 0.816 * x, v),
-        mix(ry, (s > 0 ? 0.358 : 0.448) - 0.115 * x ** 6, v) + flare,
-        mix(rz, end - s * 0.16 * x ** 2, v),
-      ];
-    };
-    body.patch(glass, 24, 10, (u, v) => windowPoint(2 * u - 1, v));
-    for (const from of [0, 0.977]) {
-      body.patch(recess, 24, 1, (u, v) => {
-        const [x, y, z] = windowPoint(2 * u - 1, from + 0.022 * v);
-        return [x, y + 0.003, z + s * 0.004];
-      });
-    }
-    for (const edge of sides) {
-      // Bridge the different curvature of the windshield and side glass.
-      body.patch(paint, 1, 10, (u, v) => {
-        const p = windowPoint(edge, v);
-        return [p[0] + edge * 0.018 * Math.sin(Math.PI * v) * u, p[1], p[2]];
-      });
-      body.patch(paint, 4, 12, (u, v) => {
-        const p = windowPoint(edge * (1 - u * (s > 0 ? 0.066 : 0.148)), v);
-        return [p[0] + edge * 0.005, p[1] + 0.009, p[2] + s * 0.009];
-      });
-    }
-    if (s < 0) {
-      const slots = apex ? 5 : retro ? 9 : 6;
-      for (let i = 0; i < slots; i++) {
-        const start = apex ? 0.68 + i * 0.05 : 0.18 + i * 0.083;
-        body.patch(carbon, 14, 2, (u, v) => {
-          const p = windowPoint((2 * u - 1) * 0.823, start + v * (apex ? 0.032 : 0.059));
-          return [p[0], p[1] + 0.012 + 0.014 * v, p[2]];
-        });
-      }
-    }
+// Flank coordinates use longitudinal distance and the fraction of the
+// section between sill and belt. The bonnet uses half-width and distance.
+type Surface = (u: number, v: number, offset: number) => Point;
+const graphite: Finish = [.188,.203,.218,3];
+const signal: Finish = [.964,.322,.04,5];
 
-    const side = (u: number, v: number): Point => {
-      const [x, y, z] = roof(s, u);
-      return [
-        mix(x, s * 0.816, v) + s * 0.018 * Math.sin(Math.PI * v),
-        mix(y, 0.333 - 0.09 * u, v) + 0.036 * Math.sin(Math.PI * v),
-        mix(z, mix(rearDeck + 0.16, windshield - 0.16, u), v),
-      ];
+function addSide(body: Coachwork, car: CarSpec, paint: Finish, side: Surface, top: Surface) {
+  const apex = car.id === "apex-rs", retro = car.id === "retro-wedge";
+  const { frontZ, rearZ } = car.wheelLocalPos;
+  const length = car.chassisHalf.z;
+  const aftClearance = car.wheelRadiusRear+.082, foreClearance = car.wheelRadiusFront+.082;
+  const start = -rearZ+aftClearance, end = frontZ-foreClearance;
+
+  // A folded, closed outer sill sweeps up in front of the rear tyre.
+  const rocker: Surface = (u, v, offset) => {
+    const kick = (1-u)**5;
+    const z = mix(start, end, u);
+    const p = side(z, 0, .086 + .028*kick + .012*u**5 + offset);
+    p[1] += mix(-.051, (retro ? .105 : .074) + (apex ? .082 : retro ? .035 : .222)*kick, v);
+    return p;
+  };
+  const fold = (m: Finish, a: number, b: number, da: number, db: number) =>
+    body.patch(m, 24, 1, (u,v) => rocker(u, mix(a,b,v), mix(da,db,v)));
+  fold(recess,0,0,-.174,0);
+  fold(carbon,0,.24,0,.009);
+  fold(graphite,.24,.31,.009,.007);
+  fold(retro ? paint : carbon,.31,1,.007,-.032);
+  fold(retro ? paint : graphite,1,1,-.032,-.137);
+  for (const t of [0,1]) body.patch(carbon,1,1,(u,v)=>rocker(t,v,mix(-.14,-.032*v,u)));
+
+  // Inner mesh, bevel, and a rolled lip give the inlet real depth at a
+  // grazing angle. The upper retro scoop feeds the engine above the belt.
+  const scoop: Surface = (u,v,d) => {
+    if (retro) return side(-.705 + u*.46 + .053*v, .619 + u*.133 + (.339-.281*u)*v, d);
+    if (apex) return side(-.775 + u*.258 + .054*v, .233 + u*.156 + (.557-.381*u)*v, d);
+    return side(-.703 + u*.732 + (.127+.144*u)*v + .054*Math.sin(v*Math.PI)*u,
+      .251 - .039*u + (.663-.484*u)*v, d);
+  };
+  body.patch(grille,12,8,(u,v)=>scoop(u,v,.009));
+  for (const edge of [0,1]) {
+    const bevel = (mat: Finish, from: number, to: number, a: number, b: number) => {
+      const point = (u: number,v: number,t: number) => {
+        const inset = mix(from,to,t);
+        return scoop(mix(u,.5,inset),mix(v,.5,inset),mix(a,b,t));
+      };
+      body.patch(mat,12,1,(u,v)=>point(u,edge,v));
+      body.patch(mat,6,1,(u,v)=>point(edge,u,v));
     };
-    body.patch(glass, 10, 10, side);
-    for (const from of [0, 0.943]) {
-      body.patch(carbon, 22, 2, (u, v) => {
-        const [x, y, z] = side(u, from + 0.057 * v);
-        return [x + s * 0.004, y + 0.005, z];
+    bevel(apex ? carbon : paint,-.104,0,-.008,.049);
+    bevel(graphite,0,.054,.049,.043);
+    bevel(recess,.054,.198,.043,.008);
+  }
+  if (!retro) {
+    for (let i=0;i<3;i++) body.patch(carbon,7,1,(u,v)=>scoop(.109+.766*u,.226+.229*i+.05*v,.018+.012*v));
+    // The GT has horizontal flicks, the V10 carries a swept carbon blade.
+    if (!apex) {
+      body.patch(carbon,14,2,(u,v)=>scoop(.072+.9*u,.032+.12*v+.46*u,.053+.012*v));
+      body.patch(graphite,14,1,(u,v)=>scoop(.072+.9*u,.152+.014*v+.46*u,.065-.009*v));
+    } else {
+      for (let i=0;i<3;i++) body.patch(paint,1,2,(u,v)=>rocker(.14+.042*i+.024*u+.043*v,.38+.539*v,.01-.022*v));
+    }
+  } else {
+    // Split the rubbing strip and the rear cooling flutes at each tyre.
+    for (const [z0,z1] of [[-length,-rearZ-aftClearance],[start,end],[frontZ+foreClearance,length]]) {
+      body.patch(recess,24,2,(u,v)=>{
+        const z = mix(z0,z1,u);
+        const f = (.029+.032*v-side(z,0,0)[1])/(side(z,1,0)[1]-side(z,0,0)[1]);
+        return side(z,f,.009);
       });
     }
-    for (const [from, to] of [[0, 0.21], [0.344, 0.375], [0.953, 1]]) {
-      body.patch(from === 0.344 ? carbon : paint, 3, 10, (u, v) => {
-        const p = side(mix(from, to, u), v);
-        return [p[0] + s * 0.009, p[1] + 0.003, p[2]];
-      });
+    for (let i=0;i<4;i++) {
+      const z = -1.639 - .064*i;
+      body.patch(recess,1,4,(u,v)=>side(z+.03*u-.077*v,.59+.362*v,.006));
+      body.patch(paint,1,4,(u,v)=>side(z+.03+.012*u-.077*v,.59+.362*v,.02-.021*u));
     }
-    // Stalks and streamlined mirror caps.
-    body.quad(carbon, [s * 0.78, 0.41, 0.60], [s * 1.04, 0.493, 0.53], [s * 1.02, 0.53, 0.61], [s * 0.78, 0.48, 0.65]);
-    body.patch(apex ? carbon : paint, 18, 8, (u, v) => {
-      const a = u * 2 * Math.PI;
-      const b = v * Math.PI;
-      return [s * (1.008 + 0.145 * Math.cos(a) * Math.sin(b)),
-        0.531 + 0.063 * Math.cos(b), 0.56 + 0.089 * Math.sin(a) * Math.sin(b)];
+  }
+  const shut = (u: number,v: number) => {
+    const z = u ? .665+.062*v : retro ? -.513+.021*v : apex ? -.447+.055*v : -.582+.114*v;
+    return z + (u ? -.042 : .088)*(1-v)**6;
+  };
+  for (const edge of [0,1]) {
+    body.patch(carbon,1,13,(u,v)=>side(shut(edge,v)+.008*u,.139+.861*v,.005));
+    // Blend the shut line over the shoulder up to the window gasket.
+    body.patch(carbon,6,1,(u,v)=>top(1-.16*u,shut(edge,1)+.008*v,.004));
+  }
+  // The filler is on one side only. The machined surround sits in a
+  // painted recess on the shoulder, well outside the rear quarter light.
+  if (side(0,0,0)[0] < 0) {
+    const fuel = (a: number,r: number,d: number) => {
+      const z = (apex ? 1.614 : retro ? -1.536 : -1.601)+.065*r*Math.sin(a);
+      const p = side(z,0,d);
+      p[1] = (apex ? .224 : .308)+.056*r*Math.cos(a);
+      return p;
+    };
+    body.patch(carbon,24,1,(u,v)=>fuel(u*2*Math.PI,1-.104*v,.004+.003*v));
+    body.patch(retro ? graphite : paint,24,4,(u,v)=>fuel(u*2*Math.PI,.896*v,.007));
+    if (retro) body.patch(graphite,4,1,(u,v)=>{
+      const p = side(-1.571+.07*u,.8,.014);
+      p[1] = .295+.022*v;
+      return p;
     });
-    // Inset rear-facing glass inside the painted mirror cap.
-    body.patch(glass, 20, 4, (u, v) => {
-      const a = u * Math.PI * 2;
-      return [s * (1.016 + 0.118 * v * Math.cos(a)), 0.531 + 0.049 * v * Math.sin(a), 0.467 + 0.039 * v * v];
-    });
+  }
+  const grip = apex ? -.359 : retro ? -.118 : -.36;
+  body.patch(recess,8,3,(u,v)=>side(grip+.183*u,.846+.074*v,.006));
+  body.patch(retro ? carbon : paint,8,3,(u,v)=>side(grip+.008+.166*u,.871+.042*v,.012+.018*Math.sin(u*Math.PI)));
+  body.patch(graphite,8,1,(u,v)=>side(grip+.011+.156*u,.903+.009*v,.014+.018*Math.sin(u*Math.PI)));
+
+  // The hood perimeter threads between each lamp and the pair of extractors.
+  body.patch(carbon,1,24,(u,v)=>top(.454+.009*u+(apex ? .204 : .149)*v**3,
+    mix(length-.055,apex ? 1.036 : retro ? 1.174 : 1.353,v),.005));
+  body.patch(carbon,10,1,(u,v)=>top(.455*u,length-.055-.009*v,.005));
+  const marker = frontZ+.47;
+  const indicator = retro ? .798 : .56;
+  body.patch(carbon,7,2,(u,v)=>side(marker+.152*u,indicator+.077*v-.05*u,.006));
+  body.patch(signal,6,1,(u,v)=>side(marker+.009+.132*u,indicator+.02+.033*v-.05*u,.012));
+  if (!apex) return;
+  const outlet: Surface = (u,v,d)=>top(.754+.171*u-.072*v,1.414-.435*v-.021*u,d);
+  body.patch(recess,6,10,(u,v)=>outlet(u,v,.009));
+  for (let i=0;i<5;i++) {
+    body.patch(carbon,6,2,(u,v)=>outlet(.018+.964*u,.033+i*.186+.128*v,.012+.021*v));
+    body.patch(graphite,6,1,(u,v)=>outlet(.018+.964*u,.161+i*.186+.014*v,.033-.004*v));
   }
 }

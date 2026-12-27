@@ -16,6 +16,7 @@ import { DriverControls } from "./controlLogic";
 import { Powertrain } from "./powertrain";
 import { TyrePatch } from "./tyres";
 import { Damage, type Impact } from "./damage";
+import { cabinShape } from "./cabins";
 import { Crumple } from "./crumple";
 
 /**
@@ -60,6 +61,8 @@ export interface Vehicle {
   /** Filtered pedal pressure and suspension response for the camera. */
   brake: number;
   heave: number;
+  /** Rider lean relative to the upright suspension frame, in radians. */
+  readonly bank: number;
   /** Bit masks in wheel order (front left, front right, rear left, rear right). */
   groundedWheels: number;
   meadowWheels: number;
@@ -90,6 +93,7 @@ export function createVehicle(
 ): Vehicle {
   const { scene, daylight, elevation: height = elevation } = ctx;
   const { world, rapier } = phys;
+  const bike = spec.id === "motorcycle";
 
   const RAY_LENGTH =
     spec.suspensionRest +
@@ -124,11 +128,8 @@ export function createVehicle(
   world.createCollider(colDesc, body);
   // A low beam can clear the bonnet but hit the windshield. This second
   // shell belongs to the same rigid body and contributes no extra mass.
-  const roof = spec.id === "apex-rs" ? .91 : spec.id === "retro-wedge" ? .79 : .75;
-  const cabin = rapier.ColliderDesc.convexHull(new Float32Array([
-    -.83,.14,-1.62, .83,.14,-1.62, -.83,.14,1.27, .83,.14,1.27,
-    -.61,roof,-.48, .61,roof,-.48, -.61,roof,.27, .61,roof,.27,
-  ]));
+  const { roof, points } = cabinShape(spec);
+  const cabin = rapier.ColliderDesc.convexHull(points);
   if (cabin) {
     world.createCollider(cabin.setCollisionGroups(CHASSIS).setDensity(0).setFriction(.32), body);
   }
@@ -163,7 +164,7 @@ export function createVehicle(
   // ── visual ──
   const model = createCarModel(scene, daylight, spec, ctx.landscape?.shade);
   const { root, shadow } = model;
-  const panels = new Crumple(model.shell);
+  const panels = new Crumple(model.shell, model.panelVertices, spec.profile ? half.z * .75 : 1.65);
   const damage = new Damage(world, body, (hit, loss) => panels.dent(hit, loss));
   const unsubscribe = phys.listen(damage);
 
@@ -177,7 +178,8 @@ export function createVehicle(
   ];
 
   const wheels: Wheel[] = wheelConfigs.map((cfg, i) => {
-    const mesh = model.wheels[i];
+    // On a bike each pair of probes straddles a single tyre's contact patch.
+    const mesh = model.wheels[bike ? i >> 1 : i];
     return {
       cfg, mesh,
       grounded: false, compression: 0,
@@ -194,6 +196,9 @@ export function createVehicle(
   const tmpSteerQ = new Quaternion();
   const tmpSpinQ = new Quaternion();
   const tmpWheelQ = new Quaternion();
+  const bankQ = new Quaternion();
+  const bankOffset = new Vector3();
+  let bank = 0;
 
   let previousSpeed = 0;
   const controls = new DriverControls();
@@ -223,6 +228,8 @@ export function createVehicle(
     transmission.reset();
     v.tireSlip = v.groundedWheels = v.meadowWheels = 0;
     v.brake = v.heave = previousSpeed = model.shell.rotation.x = 0;
+    bank = model.shell.rotation.z = 0;
+    model.shell.position.setAll(0);
     model.setLights(0, false);
     for (const wheel of wheels) {
       wheel.spinAngle = wheel.lastSteerAngle = 0;
@@ -252,7 +259,7 @@ export function createVehicle(
     else controls.step(dt, input, speed, signedForwardSpeed, spec);
     const longitudinal = disabled
       ? { forwardDrive: 0, reverseDrive: 0, serviceBrake: .6 }
-      : controls.longitudinal(signedForwardSpeed);
+      : controls.longitudinal(signedForwardSpeed, bike);
     const drive = disabled ? 0 : transmission.step(
       dt, signedForwardSpeed, longitudinal.forwardDrive, longitudinal.reverseDrive,
     );
@@ -268,6 +275,7 @@ export function createVehicle(
     const axleForce = drive * (1 - .62 * damage.fraction ** 2) - Math.sign(signedForwardSpeed) * coast;
     const steerAngle = controls.angle;
     let grip = 0;
+    let lateralForce = 0;
     let scrub = 0;
     v.groundedWheels = v.meadowWheels = 0;
 
@@ -348,6 +356,7 @@ export function createVehicle(
       const load = nominalLoad * contact * (.38 + .62 * measured);
       grip += contact * .25;
       tyre.solve(cfg.drives, load, vFwd, vLat, axleForce, longitudinal, controls.slide, meadow);
+      if (bike) lateralForce += tyre.lateral * Math.cos(wheel.lastSteerAngle) - tyre.longitudinal * Math.sin(wheel.lastSteerAngle);
       scrub = Math.max(scrub, tyre.scrub * (cfg.drives ? 1 : .45));
 
       // Apply below the centre of mass: real pitch/roll load the outside
@@ -367,6 +376,19 @@ export function createVehicle(
 
     const drag = -spec.drag * speed;
     body.addForce({ x: drag * linvel.x, y: 0, z: drag * linvel.z }, true);
+
+    if (bike && grip > 0) {
+      // The rider balances the contact patch by countering its roll moment.
+      // Bank the wheels and rider about the tread using measured cornering
+      // force, leaving the suspension rays vertical even in a tight turn.
+      const roll = 2 * (r.w*r.z + r.x*r.y);
+      const inertia = spec.mass * (half.x ** 2 + half.y ** 2) / 3;
+      const correction = inertia * grip * (190 * roll + 25 * dot(forward, angvel));
+      const moment = .30 * lateralForce - correction;
+      body.addTorque({ x: forward.x * moment, y: 0, z: forward.z * moment }, true);
+      const target = clamp(Math.atan2(lateralForce, spec.mass * 9.81), -.61, .61);
+      bank += (target * Math.min(1, speed/5) - bank) * (1 - Math.exp(-8*dt));
+    }
 
     // A bounded yaw moment, never a velocity or orientation rewrite. Allow
     // intentional slip under handbrake; progressively catch the tail on exit.
@@ -409,13 +431,22 @@ export function createVehicle(
     shadow.rotation.z = Math.atan(riseX);
     shadow.rotation.x = -Math.atan(riseZ);
 
-    for (const wheel of wheels) {
-      const attach = localToWorld(t, tmpQ, wheel.cfg.localPos, tmpV);
+    if (bike) {
+      model.shell.rotation.z = bank;
+      model.shell.position.set(-.46*Math.sin(bank), .46*(Math.cos(bank)-1), 0);
+      bankQ.set(0, 0, Math.sin(bank / 2), Math.cos(bank / 2));
+      tmpQ.multiplyToRef(bankQ, bankQ);
+    }
+    for (let i = 0; i < wheels.length; i += bike ? 2 : 1) {
+      const wheel = wheels[i];
+      const { localPos, radius } = wheel.cfg;
+      const offset = bike ? bankOffset.set(-radius*Math.sin(bank), localPos.y + radius*(Math.cos(bank)-1), localPos.z) : localPos;
+      const attach = localToWorld(t, tmpQ, offset, tmpV);
       placeWheelMesh(
         wheel,
         attach,
-        tmpQ,
-        wheel.lastSpringLen,
+        bike ? bankQ : tmpQ,
+        bike ? (wheel.lastSpringLen + wheels[i+1].lastSpringLen) / 2 : wheel.lastSpringLen,
         wheel.lastSteerAngle,
         tmpSteerQ,
         tmpSpinQ,
@@ -446,6 +477,7 @@ export function createVehicle(
     root,
     speedKmh,
     driveLoad: () => damage.wrecked ? 0 : transmission.load,
+    get bank() { return bank; },
     get gear() { return damage.wrecked ? 0 : transmission.gear; },
     get rpm() { return damage.wrecked ? 0 : transmission.rpm; },
     get damage() { return damage.fraction; },
@@ -519,7 +551,7 @@ function rotateAroundYToRef(v: Vector3, angle: number, out: Vector3): Vector3 {
   return out;
 }
 
-function dot(a: Vector3, b: Vector3): number { return a.x * b.x + a.y * b.y + a.z * b.z; }
+function dot(a: Vector3, b: RAPIER.Vector): number { return a.x * b.x + a.y * b.y + a.z * b.z; }
 function clamp(x: number, lo: number, hi: number): number { return x < lo ? lo : x > hi ? hi : x; }
 function wrapAngle(angle: number): number {
   const tau = Math.PI * 2;

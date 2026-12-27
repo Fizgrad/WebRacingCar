@@ -2,6 +2,7 @@ import { MeshBuilder, Scene, ShaderMaterial } from "../babylon";
 import { cloudGLSL, Daylight, daylightGLSL, moonGLSL } from "../render/daylight";
 import { streetShadeGLSL, type StreetShade } from "../render/streetShade";
 import type { CarSpec } from "./cars";
+import { rimScale } from "./wheels";
 
 const vertexSource = `
 precision highp float;
@@ -31,6 +32,7 @@ ${cloudGLSL}
 #endif
 uniform vec3 cameraPosition;
 uniform float brake, reversing, rollSpeed;
+uniform vec3 dimensions;
 varying vec3 vNormal, vWorld, vLocal;
 varying vec4 vSurface;
 
@@ -79,12 +81,14 @@ void main() {
   if (finish < .5) {
     float carbon = smoothstep(.045,.089,base.g);
     c += (.012 + .062*carbon + .148*grazing) * env + .124 * pow(spec, 26.);
+    #ifndef STREET_VEHICLE
     if (vLocal.y > .55 && vLocal.z < -1.48) {
       // Satin reflections and a subtle alternating weave on the aerofoil.
       vec2 uv = vec2(vLocal.x,vLocal.z+vLocal.y);
       float weave = sin((uv.x+uv.y)*386.) * sin((uv.x-uv.y)*231.);
       c += .155*env + vec3(.024+.011*weave);
     }
+    #endif
   } else if (finish < 1.5) {
     // A coloured, fine-grained base coat under a clear specular layer.
     // Curved panels reflect light primarily at grazing angles. Overspray
@@ -106,6 +110,14 @@ void main() {
     lacquer += base * (.183+.49*grain) * pow(spec,5.);
     c = (lacquer * (1.-.38*coat) + coat*env) * occlusion;
     c += sunColor * (.28 * pow(spec, 34.) + 1.11 * pow(spec, 323.));
+    #ifdef STREET_VEHICLE
+    // A soft reflection rolls across curved shoulders. Suppress it on
+    // flat upright panels such as the walls of the cargo box.
+    float flank = smoothstep(.11,.46,abs(n.x)) * (1.-smoothstep(.35,.79,abs(n.y)));
+    float shoulder = smoothstep(-.12,.12,n.y)*(1.-smoothstep(.15,.41,n.y));
+    c += flank * shoulder * (.025+.053*sun) * skyColor;
+    c *= 1.-.13*flank*(1.-smoothstep(-.15,.23,vLocal.y));
+    #else
     // The curved top of the bumper and lip under the lamps catch the
     // horizon. Under the engine lid the same lacquer falls into shade.
     float deck = smoothstep(1.49,1.93,-vLocal.z)*(1.-smoothstep(.495,.616,vLocal.y));
@@ -122,6 +134,7 @@ void main() {
     c *= 1.-rear*(.48*pocket+.27*(1.-smoothstep(.087,.133,vLocal.y))*(1.-smoothstep(.38,.66,side)));
     float led = (1.-smoothstep(.023,.099,abs(vLocal.y-.233))) * smoothstep(.16,.51,side);
     c += rear * led * (.078+.35*brake) * vec3(1.,.032,.008);
+    #endif
     // Low sun catches the ridge of the rear quarters and roof.
     float back = smoothstep(.08,.88,dot(-view,sunDir));
     c += sunColor*(.09+.39*back)*grazing*smoothstep(.0,.63,n.y+.23)*(1.-.7*climate.z);
@@ -136,12 +149,31 @@ void main() {
   } else if (finish < 2.5) {
     // Dark cabin behind coated glass. A ceramic frit at the edge, headrests
     // and fine heater traces read through the reflection at shallow angles.
+    #ifdef STREET_VEHICLE
+    // Normalise the shaded cabin to each vehicle's own roof. Keep the
+    // coloured seat and curtain panels visible through the glass coating.
+    float h = (vLocal.y+.46)/dimensions.y;
+    float edge = smoothstep(.66,.93,abs(vLocal.x)/dimensions.x);
+    vec3 tint = mix(vec3(.042,.057,.068),vec3(.128,.176,.213), smoothstep(.41,.92,h));
+    float window = smoothstep(.43,.66,h)*(1.-.54*edge);
+    c = base*(.57+.22*light) + tint*window*(.36+.44*light);
+    c += env * (.169+.56*grazing+.052*height);
+    if (vLocal.z < -.56 && n.z < -.32 && h > .51 && dimensions.y < 2.) {
+      float heater = 1.-smoothstep(.03,.19,abs(sin(vLocal.y*62.+vLocal.x*vLocal.x)));
+      c += vec3(.047,.036,.028)*heater*(1.-edge);
+    }
+    #else
     float pane = smoothstep(.284,.414,vLocal.y);
     float edge = smoothstep(.466,.699,abs(vLocal.x));
     float window = smoothstep(.314,.49,vLocal.y) * (1.-smoothstep(.714,.871,abs(vLocal.x)));
-    float headrest = length(vec2((abs(vLocal.x)-.329)*6.4,(vLocal.y-.514)*5.4));
-    float shade = 1. - .73 * (1.-smoothstep(.81,1.12,headrest))*window;
+    // Rounded bucket seats and harness slots seen through the tint.
+    vec2 seat = vec2(abs(abs(vLocal.x)-.329),vLocal.y-.533);
+    float width = mix(.142,.081,smoothstep(-.06,.089,seat.y));
+    float bucket = length(max(vec2(.0),vec2(seat.x-width,seat.y-.092)));
+    float slot = length(max(vec2(.0),abs(seat-vec2(.058,-.016))-vec2(.018,.012)));
+    float shade = 1.-.71*(1.-smoothstep(.023,.053,bucket))*window;
     vec3 interior = mix(vec3(.035,.047,.061), vec3(.119,.157,.174), height) * shade;
+    interior += vec3(.049,.051,.052)*(1.-smoothstep(.0,.016,slot))*window;
     float transmission = pane * (1.-.63*edge) * (1.-grazing);
     c = mix(base*.57,interior,transmission) + env*(.215+.61*grazing);
     c *= 1.-.31*edge*pane;
@@ -149,6 +181,7 @@ void main() {
       float heater = 1.-smoothstep(.04,.25,abs(sin(vLocal.z*38. + .91*vLocal.x*vLocal.x)));
       c += vec3(.076,.051,.024)*heater*(1.-edge);
     }
+    #endif
     c += .281 * pow(spec, 190.);
   } else if (finish < 3.5) {
     vec3 metal = mix(env,skyColor,.132) * 1.62 + illumination * .31;
@@ -173,7 +206,14 @@ void main() {
   } else if (finish < 8.5) {
     // Staggered perforations in the engine screen. Fade the holes out
     // before their spacing falls below a pixel to avoid a moving moire.
-    vec2 grid = vLocal.xy * vec2(37.,45.);
+    vec2 uv = vLocal.xy;
+    #ifndef STREET_VEHICLE
+    // Map the perforations along the door on side intakes and across the
+    // engine cover on top, so rows don't stretch into stripes at an angle.
+    if (abs(vLocal.z) < 1.) uv.x = vLocal.z;
+    else if (vLocal.y > .397) uv.y = vLocal.z;
+    #endif
+    vec2 grid = uv * vec2(37.,45.);
     grid.x += mod(floor(grid.y),2.)*.5;
     vec2 hole = fract(grid)-.5;
     float fade = 1.-smoothstep(8.,15.,length(cameraPosition-vWorld));
@@ -189,7 +229,7 @@ void main() {
   if (wheel && rollSpeed > 6.) {
     // At speed the rotating spokes blend into an annulus. Retain the
     // hub, polished rim and tyre edge even at full shutter blur.
-    float radius = length(vLocal.yz) / fract(vSurface.a);
+    float radius = length(vLocal.yz) / (fract(vSurface.a)*dimensions.z);
     float spinning = smoothstep(6.,25.,rollSpeed) * smoothstep(.16,.28,radius)
                    * (1.-smoothstep(.70,.76,radius));
     vec3 ring = (.207+.046*sin(54.*radius))*(.24+skyColor*.84+sunColor*.22);
@@ -202,8 +242,9 @@ void main() {
 }
 `;
 
-export function carFinish(scene: Scene, daylight: Daylight, shade?: StreetShade): ShaderMaterial {
+export function carFinish(scene: Scene, daylight: Daylight, car: CarSpec, shade?: StreetShade): ShaderMaterial {
   const defines = daylight.noise ? ["#define MOVING_CLOUDS"] : [];
+  if (car.profile) defines.push("#define STREET_VEHICLE");
   if (shade) defines.push("#define STREET_SHADE");
   const mat = new ShaderMaterial("car.finish", scene, { vertexSource, fragmentSource }, {
     attributes: ["position", "normal", "color"],
@@ -215,6 +256,7 @@ export function carFinish(scene: Scene, daylight: Daylight, shade?: StreetShade)
     mat.setVector3("shadeFrame",shade.frame);
   }
   mat.backFaceCulling = false;
+  mat.setArray3("dimensions", [car.chassisHalf.x, car.profile?.height ?? 1.3, rimScale(car)]);
   mat.setFloat("brake", 0);
   mat.setFloat("reversing", 0);
   mat.setFloat("rollSpeed", 0);
@@ -258,10 +300,11 @@ export function carShadow(scene: Scene, spec: CarSpec, light: Daylight) {
         shade = max(shade, .98*contact * (1. - smoothstep(.0,.203,tyres)));
         // Project the cabin and body onto the tarmac in the car's frame.
         float shell = roundedBox(local + .79*direction,halfSize-vec2(.207,.18)) - .155;
-        float roof = roundedBox(local + 1.18*direction,vec2(.52,.831)) - .161;
+        bool bike = halfSize.x < .5;
+        float roof = roundedBox(local + 1.18*direction,bike ? vec2(.11,.31) : vec2(.52,.831)) - .161;
         float penumbra = 1.-smoothstep(-.066,.304,min(roof,shell));
         shade = mix(shade,1.,penumbra*(.18+.32*climate.x)*(1.-.66*climate.z));
-        vec2 delta = (p - vec2(.632,-halfSize.y-.14)) * vec2(2.6,1.86);
+        vec2 delta = (p - vec2(bike ? .0 : .632,-halfSize.y-.14)) * vec2(2.6,1.86);
         float spill = brake * (.28+.11*climate.z) * exp(-dot(delta,delta));
         gl_FragColor = vec4(mix(vec3(.016,.012,.033), vec3(.84,.032,.016), spill/(.001+spill+shade)),
           min(.96,shade+spill));

@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "../../babylon";
 import { CAMERA_QUERY, WHEEL_QUERY } from "../../physics/scenery";
 import type { PhysicsWorld } from "../../physics/world";
+import type { CarSpec } from "../../vehicle/cars";
 import type { RenderContext } from "../../render/scene";
 import type { Vec2 } from "../../track/spline";
 import { buildBridges, riverMaterial } from "./bridges";
@@ -139,15 +140,17 @@ export function roadStarts(map: Network) {
 
 /** Check the streamed colliders on confirmation. A car must fit here
  * and have ground under all four tyres. Never hit the player's old body. */
-function clearGround(phys: PhysicsWorld, { position: { x, y, z }, yaw }: Arrival) {
+function clearGround(phys: PhysicsWorld, { position: { x, y, z }, yaw }: Arrival, car?: CarSpec) {
   const { world, rapier } = phys;
   const rotation = Quaternion.RotationYawPitchRoll(yaw, 0, 0);
-  if (world.intersectionWithShape({ x, y: y + .4, z }, rotation,
-    new rapier.Cuboid(1.45, 1.1, 3), undefined, CAMERA_QUERY)) return false;
+  const height = Math.max(2.2, (car?.profile?.height ?? 0) + .35);
+  const length = Math.max(3, (car?.chassisHalf.z ?? 0) + .3);
+  if (world.intersectionWithShape({ x, y: y + height/2 - .7, z }, rotation,
+    new rapier.Cuboid(1.45, height/2, length), undefined, CAMERA_QUERY)) return false;
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   const ray = new rapier.Ray({ x, y: y + 1, z }, { x: 0, y: -1, z: 0 });
   for (const u of [-.9, .9]) {
-    for (const v of [-1.55, 1.55]) {
+    for (const v of [-Math.max(1.55, car?.wheelLocalPos.rearZ ?? 0), Math.max(1.55, car?.wheelLocalPos.frontZ ?? 0)]) {
       ray.origin.x = x + u * cos + v * sin;
       ray.origin.z = z - u * sin + v * cos;
       const hit = world.castRay(ray, 2, true, undefined, WHEEL_QUERY);
@@ -236,9 +239,9 @@ export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapDa
     follow(p, 0);
     phys.world.updateSceneQueries();
   }
-  function arrive(point: Arrival): Arrival {
+  function arrive(point: Arrival, car?: CarSpec): Arrival {
     reset(point.position);
-    if (!point.fallback || clearGround(phys, point)) return point;
+    if (!point.fallback || clearGround(phys, point, car)) return point;
     reset(point.fallback.position);
     return point.fallback;
   }

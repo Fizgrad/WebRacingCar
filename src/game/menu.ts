@@ -29,7 +29,7 @@ export function createMenu(
     preview?.select(car);
     choice.textContent = name.textContent = car.label;
     description.textContent = car.description;
-    index.textContent = String(picker.selectedIndex + 1).padStart(2, "0");
+    index.textContent = [picker.selectedIndex + 1, CARS.length].map(n => String(n).padStart(2, "0")).join(" / ");
     stats.textContent = car.powerPS + " PS　/　" + car.mass + " KG";
   }
 

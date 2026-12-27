@@ -36,7 +36,7 @@ npm run dev
 
 | 线路 | 距离 | 旗门（含终点） | 路况 |
 | --- | ---: | ---: | --- |
-| [夔门飞渡](http://localhost:5173/WebRacingCar/?trial=kuimen) | 794 米 | 4 | 从北向南过桥，适合比较三车加速 |
+| [夔门飞渡](http://localhost:5173/WebRacingCar/?trial=kuimen) | 794 米 | 4 | 从北向南过桥，适合比较各车的加速表现 |
 | [宝塔坪小环](http://localhost:5173/WebRacingCar/?trial=terraces) | 1.12 公里 | 6 | 宝塔坪北坡的街巷短环和折返弯 |
 | [海成穿拱](http://localhost:5173/WebRacingCar/?trial=underpass) | 1.99 公里 | 11 | 从夔门广场出发，穿过政通桥下驶向人和街 |
 | [夔州穿城](http://localhost:5173/WebRacingCar/?trial=old-town) | 2.06 公里 | 11 | 人和街转盘、政通桥和明良街转盘 |
@@ -67,7 +67,7 @@ npm run dev
 | 计时赛 | J 打开线路菜单，比赛中可点计时器或按 Esc 暂停 |
 | 返回主菜单 | T |
 | 画面和驾驶设置 | F2，切换画质、渲染距离、时间、天气和视角。可减弱镜头动态 |
-| 切换视角 | C，依次切换跟车、远距跟车、引擎盖、前保险杠 |
+| 切换视角 | V，依次切换跟车、远距跟车、引擎盖、前保险杠。中巴和货车用前风挡视角，摩托车用骑手和前轮视角 |
 | 摄影 | P 暂停驾驶进入摄影，再按 P 或 Esc 退出。拖动画面转向，WASD 移动，Q / E 调整高度，滚轮变焦，F 对准车身，H 隐藏工具，空格导出 PNG |
 | 性能面板 | F3，查看帧率、慢帧、物理与分块耗时、GPU 时间、绘制数量、实际分辨率和碰撞体 |
 | 电台 | G 播放或暂停。点击波形调节音乐和音效 |
@@ -78,18 +78,28 @@ npm run dev
 
 ## 车辆调校
 
-三台车使用本项目的动力、自动变速箱和轮胎模型。低挡受后轴扭矩上限约束，每台车的油门响应和换挡时间分别调节。以下为游戏内平路静止全油门和刹车实测，使用 `npm run test:handling` 复核。
+漫游和 12 条计时赛道都可选择九辆车。按 T 回主菜单，点车名可直接选择，左右方向键可以轮换预览。也能用链接预选车辆，例如[驾驶中巴跑清水桥环线](http://localhost:5173/WebRacingCar/?car=minibus&trial=qingshui)。
+
+九辆车使用本项目的动力、自动变速箱和轮胎模型。低挡受后轴扭矩上限约束，每台车的油门响应和换挡时间分别调节。以下为游戏内平路静止全油门和刹车实测，使用 `npm run test:handling` 复核。
 
 | 车辆 | 0–50 km/h | 0–100 km/h | 0–200 km/h | 100–0 km/h |
 | --- | ---: | ---: | ---: | ---: |
-| Apex RS | 2.15 秒 | 4.32 秒 | 10.98 秒 | 26.23 米 |
-| Retro Wedge | 2.23 秒 | 4.47 秒 | 10.48 秒 | 29.14 米 |
-| V10 Strada | 1.90 秒 | 3.80 秒 | 8.60 秒 | 25.44 米 |
+| Apex RS | 1.52 秒 | 3.28 秒 | 10.92 秒 | 26.10 米 |
+| Retro Wedge | 1.87 秒 | 3.83 秒 | 10.62 秒 | 38.10 米 |
+| V10 Strada | 1.30 秒 | 2.70 秒 | 8.48 秒 | 27.91 米 |
+| [清风轿车](http://localhost:5173/WebRacingCar/?car=sedan) | 3.47 秒 | 10.87 秒 | — | 51.04 米 |
+| [云岭 SUV](http://localhost:5173/WebRacingCar/?car=suv) | 2.73 秒 | 6.90 秒 | — | 39.23 米 |
+| [山途皮卡](http://localhost:5173/WebRacingCar/?car=pickup) | 4.52 秒 | 11.77 秒 | — | 49.95 米 |
+| [夔州中巴](http://localhost:5173/WebRacingCar/?car=minibus) | 6.88 秒 | 30.43 秒 | — | 49.08 米 |
+| [江运厢式货车](http://localhost:5173/WebRacingCar/?car=truck) | 6.85 秒 | 30.75 秒 | — | 47.92 米 |
+| [赤羽摩托车](http://localhost:5173/WebRacingCar/?car=motorcycle) | 2.28 秒 | 5.62 秒 | — | 33.30 米 |
+
+200 km/h 加速只测三款跑车。[车辆数据与调校依据](docs/vehicle-data.md)列出参考车型、单位换算和调校前后差异。中巴的 101 路灯牌是装饰。摩托车带辅助平衡，每只轮胎左右各有一条悬挂射线，骑手和车身按过弯受力一起倾斜。停车后按住刹车可低速往后推车。
 
 ## 保留的游戏系统
 
-- Apex RS、Retro Wedge 和 V10 Strada 三辆车，各有动力曲线、自动变速箱和引擎声音。
-- Babylon.js 右手系场景，Rapier 单车身和四轮射线悬挂。固定 60 Hz 更新力和碰撞，再同步车身、车轮、相机和特效。
+- 三款跑车、轿车、SUV、皮卡、中巴、厢式货车和摩托车各有独立车身、悬挂和传动参数。
+- Babylon.js 右手系场景，Rapier 单车身和四条悬挂射线。固定 60 Hz 更新力和碰撞，再同步车身、车轮、相机和特效。
 - 车身损伤、可撞动的路边物件、轮胎印、投影、昼夜氛围和原有三首 Web Audio 电台配乐。
 - 老街、新区、滨江和宝塔坪采用不同的住宅、店面和楼顶。山路沿线布置本地风格的民居、树林、果园和草丛，临崖路段设可撞断的分段护栏。[实景参考和地标](docs/fengjie.md)列出了取材地点。
 - 山坡近处用多簇树冠和灌木，远处的山体继续显示林冠起伏。可从[夔门长江大桥](http://localhost:5173/WebRacingCar/?start=夔门长江大桥)看对岸，或沿奉利路往西观察树木远近过渡。
@@ -114,7 +124,7 @@ npm run typecheck && npm run lint && npm run build
 
 `test:fengjie` 直接读取随游戏发布的地图，用 Babylon NullEngine 和实际 Rapier 车辆检查路网连通性、路面、桥头转弯、南岸发卡弯、地图落点和资源释放。改动道路或路边物件后，可用 `npm run test:fengjie -- --full` 分批载入全图，沿每条路检查障碍和接缝。开发服务器下的 `scripts/precision.html` 可检查远离原点时门面的绘制精度。
 
-`test:trials` 让 Apex RS 依次挑战 12 条线路。加 `-- --all-cars` 可跑完所有 36 种组合。`npm run test:trials -- --course=underpass,ridge` 只测海成穿拱和云岭下山。测试跳过倒计时，用真实的车辆油门、刹车和转向输入，检查过门、引导、车损和偏离路线情况。自动驾驶成绩用于回归测试，未做竞速优化。
+`test:trials` 让 Apex RS 依次挑战 12 条线路。加 `-- --all-cars` 可跑完所有 108 种组合。`npm run test:trials -- --course=underpass,ridge` 只测海成穿拱和云岭下山。测试跳过倒计时，用真实的车辆油门、刹车和转向输入，检查过门、引导、车损和偏离路线情况。自动驾驶成绩用于回归测试，未做竞速优化。
 
 `bench:fengjie` 让 Apex RS 沿西出口跑一圈约 3.43 公里，报告固定步长下的物理、车辆同步和地图加载耗时。加 `-- --approach` 切换到 6.78 公里的高速进城路线。两项使用无画面的 NullEngine。`npm run bench:browser` 启动独立的浏览器测试，可选同样的路线，结束后可以下载分段数据。详见[性能检测方法和实测记录](docs/performance.md)。
 

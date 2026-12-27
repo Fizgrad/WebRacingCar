@@ -31,6 +31,8 @@ export class Coachwork {
   // Wheel radii occupy the fractional part of a separate finish range.
   constructor(private readonly wheelRadius = 0) {}
 
+  get vertexCount() { return this.positions.length / 3; }
+
   /** Only the painted body shell shares its edges. Panel gaps, wings and
    * trim added afterwards intentionally keep sharp, separate normals. */
   closeShell(): void {
@@ -123,4 +125,20 @@ export class Coachwork {
     mesh.hasVertexAlpha = false;
     return mesh;
   }
+}
+
+/** Smooth tube with parallel cross-sections perpendicular to the centreline. */
+export function tube(body: Coachwork, mat: Finish, radius: number, a: Point, b: Point, tip = radius) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  const h = Math.hypot(dx, dz), len = Math.hypot(h, dy);
+  const x = h ? dx / h : 1, z = h ? dz / h : 0;
+  body.patch(mat, 12, 1, (u, v) => {
+    const r = mix(radius, tip, v), f = u * Math.PI * 2;
+    const along = Math.sin(f) * r / len, side = Math.cos(f) * r;
+    return [
+      a[0] + v * dx + side * z - x * dy * along,
+      a[1] + v * dy + h * along,
+      a[2] + v * dz - side * x - z * dy * along,
+    ];
+  });
 }

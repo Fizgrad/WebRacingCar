@@ -40,14 +40,16 @@ export function createCarPreview(ctx: RenderContext, spawn: { position: Vector3;
   }
 
   function resize() {
-    if (!car) return;
+    if (!car || !current) return;
     const aspect = ctx.engine.getAspectRatio(camera);
     const portrait = matchMedia("(max-aspect-ratio: 1/1)").matches;
     stage.rotation.y = spawn.yaw + (portrait ? .022 : .26);
-    const width = portrait ? Math.max(6.34, aspect * 10.4) : Math.max(10.54, aspect * 5.8);
-    const focal = Math.max(7.9, width / aspect / 0.78);
+    const scale = current.id === "motorcycle" ? .73 : Math.max(1, current.chassisHalf.z / 2.23);
+    const width = scale * (portrait ? Math.max(6.34, aspect * 10.4) : Math.max(10.54, aspect * 5.8));
+    const focal = Math.max(7.9 * scale, width / aspect / 0.78);
     camera.fov = 2 * Math.atan(width / aspect / (2 * focal));
-    camera.position.set(0, 0.47 + 0.129 * focal, -focal);
+    const center = current.profile ? current.profile.height * .43 : .47;
+    camera.position.set(0, center + 0.129 * focal, -focal);
     camera.rotation.set(0.128 + (portrait ? 0.196 : -0.05) * camera.fov, 0, 0);
     car.root.position.x = portrait ? 0 : -0.189 * width;
   }

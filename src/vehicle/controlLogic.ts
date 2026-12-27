@@ -3,6 +3,7 @@ import type { InputState } from "../game/input";
 
 /** Maximum reverse speed before engine force tapers to zero (m/s). */
 const REVERSE_MAX_SPEED = 13;
+const WALK_BACK_SPEED = 1.6;
 /** Brake becomes reverse only once forward motion is almost stopped (m/s). */
 const REVERSE_ENGAGE_SPEED = 0.45;
 // A driver who has just stopped gets a moment to release the shared
@@ -41,6 +42,7 @@ export function resolveLongitudinalCommands(
   brakeReverse: number,
   signedForwardSpeed: number,
   allowReverse = true,
+  walkBack = false,
 ): LongitudinalCommands {
   const forwardDrive = clamp(throttle, 0, 1);
   const down = brakeReverse > 0.001 ? Math.min(brakeReverse, 1) : 0;
@@ -55,11 +57,12 @@ export function resolveLongitudinalCommands(
   }
 
   const reverseSpeed = Math.max(0, -signedForwardSpeed);
-  const speedFactor = clamp(1 - reverseSpeed / REVERSE_MAX_SPEED, 0, 1);
+  // Walking a bike out of a parking space uses the same reverse control.
+  const speedFactor = clamp(1 - reverseSpeed / (walkBack ? WALK_BACK_SPEED : REVERSE_MAX_SPEED), 0, 1);
   return {
     forwardDrive: 0,
-    reverseDrive: down * REVERSE_FORCE_SCALE * speedFactor,
-    serviceBrake: 0,
+    reverseDrive: down * (walkBack ? .32 : REVERSE_FORCE_SCALE) * speedFactor,
+    serviceBrake: walkBack ? down * clamp(reverseSpeed - WALK_BACK_SPEED, 0, 1) : 0,
   };
 }
 
@@ -89,9 +92,9 @@ export class DriverControls {
     this.holding = true;
   }
 
-  longitudinal(forwardSpeed: number): LongitudinalCommands {
+  longitudinal(forwardSpeed: number, walkBack = false): LongitudinalCommands {
     if (this.holding) return { forwardDrive: 0, reverseDrive: 0, serviceBrake: Math.max(.45, this.brake) };
-    return resolveLongitudinalCommands(this.throttle, this.brake, forwardSpeed, this.reverseAllowed);
+    return resolveLongitudinalCommands(this.throttle, this.brake, forwardSpeed, this.reverseAllowed, walkBack);
   }
 
   step(dt: number, input: InputState, speed: number, forwardSpeed: number, car: CarSpec): void {

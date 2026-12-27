@@ -1,4 +1,5 @@
 import { Color3 } from "../babylon";
+import { streetFleet, type StreetId, type StreetProfile } from "./streetFleet";
 
 /**
  * All tunable parameters that distinguish one car from another. The vehicle
@@ -6,11 +7,14 @@ import { Color3 } from "../babylon";
  * in numbers + a body style, no engine code changes.
  */
 export interface CarSpec {
-  id: "apex-rs" | "retro-wedge" | "v10-strada";
+  id: "apex-rs" | "retro-wedge" | "v10-strada" | StreetId;
+  profile?: StreetProfile;
   label: string;
   description: string;
   /** Peak engine output in metric horsepower. */
   powerPS: number;
+  /** Effective fraction of peak engine power at the driven wheels. */
+  wheelPowerFactor: number;
 
   // ── geometry ──
   /** Half-extents of the physics collider (cuboid). */
@@ -47,6 +51,8 @@ export interface CarSpec {
   shiftTime: number;        // seconds of torque cut and recovery per shift
   drag: number;            // aerodynamic resistance in N / (m/s)²
   brakeForce: number;
+  /** Additional full-pedal braking at speed on asphalt, dimensionless. */
+  fastBrakeBoost: number;
   handbrakeForce: number;
   rollingResistance: number;
 
@@ -70,7 +76,7 @@ export interface CarSpec {
 export const APEX_RS: CarSpec = {
   id: "apex-rs",
   label: "Apex RS",
-  powerPS: 525,
+  powerPS: 525, wheelPowerFactor: .7902,
   description: "水平对置六缸　/　灵敏转向",
   chassisHalf: { x: 0.95, y: 0.16, z: 2.21 },
   mass: 1450,
@@ -86,14 +92,15 @@ export const APEX_RS: CarSpec = {
 
   // 525 PS, 470 Nm. Strong brakes (PCCB ceramic).
   maxSteer: 0.58,
-  gears: [78, 121, 166, 213, 264, 318],
+  gears: [69, 109, 160, 213, 264, 318],
   redline: 8400,
   cylinders: 6,
-  maxAxleTorque: 3650,
-  throttleRiseTime: .12,
+  maxAxleTorque: 5244,
+  throttleRiseTime: .108,
   shiftTime: .14,
-  drag: 0.5,
-  brakeForce: 19700,
+  drag: .3463,
+  brakeForce: 19615,
+  fastBrakeBoost: 1.125,
   handbrakeForce: 18000,
   rollingResistance: 0.011,
 
@@ -102,7 +109,7 @@ export const APEX_RS: CarSpec = {
   tireLatStiffness: 24,
   tireLatMaxMuFront: 1.72,
   tireLatMaxMuRear: 1.62,
-  tireLongMaxMuRear: 1.70,
+  tireLongMaxMuRear: 1.89,
   handbrakeRearGrip: 0.20,
   powerOverRearScale: 0.92,
 
@@ -118,29 +125,30 @@ export const APEX_RS: CarSpec = {
 export const RETRO_WEDGE: CarSpec = {
   id: "retro-wedge",
   label: "Retro Wedge",
-  powerPS: 478,
+  powerPS: 485, wheelPowerFactor: .87,
   description: "双涡轮增压　/　轻量车身",
   chassisHalf: { x: 0.97, y: 0.15, z: 2.15 },
-  mass: 1100,
+  mass: 1315,
   wheelRadiusFront: 0.33,
   wheelRadiusRear: 0.36,
   wheelLocalPos: { frontX: 0.84, rearX: 0.86, frontZ: 1.22, rearZ: 1.18, y: 0.10 },
 
   suspensionRest: 0.32,
   suspensionTravel: 0.16,
-  suspensionStiffness: 32000,
-  suspensionDamping: 6500,
+  suspensionStiffness: 38250,
+  suspensionDamping: 7770,
 
-  // 478 PS in 1100 kg → strong power-to-weight. Raw and quick.
+  // Older turbo coupe with a longer final drive and slower shifts.
   maxSteer: 0.52,
-  gears: [85, 134, 187, 246, 312],
+  gears: [77, 134, 187, 246, 327],
   redline: 7400,
   cylinders: 8,
-  maxAxleTorque: 2730,
+  maxAxleTorque: 3940,
   throttleRiseTime: .17,
   shiftTime: .28,
-  drag: 0.48,
-  brakeForce: 13400,
+  drag: .3302,
+  brakeForce: 12250,
+  fastBrakeBoost: .444,
   handbrakeForce: 14000,
   rollingResistance: 0.008,
 
@@ -148,7 +156,7 @@ export const RETRO_WEDGE: CarSpec = {
   tireLatStiffness: 18,
   tireLatMaxMuFront: 1.42,    // more nose bite
   tireLatMaxMuRear: 1.30,     // tail lets go earlier
-  tireLongMaxMuRear: 1.56,
+  tireLongMaxMuRear: 1.62,
   handbrakeRearGrip: 0.16,
   powerOverRearScale: 0.78,    // dramatic but not instant
 
@@ -163,30 +171,30 @@ export const RETRO_WEDGE: CarSpec = {
 export const V10_STRADA: CarSpec = {
   id: "v10-strada",
   label: "V10 Strada",
-  powerPS: 640,
+  powerPS: 647, wheelPowerFactor: .8051,
   description: "自然吸气 V10　/　高下压力",
   chassisHalf: { x: 0.99, y: 0.15, z: 2.20 },
-  mass: 1340,
+  mass: 1469,
   wheelRadiusFront: 0.34,
   wheelRadiusRear: 0.36,
   wheelLocalPos: { frontX: 0.87, rearX: 0.89, frontZ: 1.26, rearZ: 1.22, y: 0.10 },
 
   suspensionRest: 0.30,
   suspensionTravel: 0.14,
-  suspensionStiffness: 48000,
-  suspensionDamping: 9200,
+  suspensionStiffness: 52620,
+  suspensionDamping: 10086,
 
-  // 640 PS / 1340 kg — the strongest power-to-weight of the lineup.
-  // Steering is the sharpest of the three, with the strongest brakes.
+  // Quickest launch of the three. The lighter flat-six stops sooner.
   maxSteer: 0.60,
-  gears: [82, 126, 167, 204, 246, 292, 354],
+  gears: [86, 128, 169, 204, 246, 292, 354],
   redline: 8650,
   cylinders: 10,
-  maxAxleTorque: 3800,
+  maxAxleTorque: 6442,
   throttleRiseTime: .105,
   shiftTime: .115,
-  drag: 0.44,
-  brakeForce: 18800,
+  drag: .4078,
+  brakeForce: 18639,
+  fastBrakeBoost: .85,
   handbrakeForce: 18000,
   rollingResistance: 0.011,
 
@@ -195,7 +203,7 @@ export const V10_STRADA: CarSpec = {
   tireLatStiffness: 25,
   tireLatMaxMuFront: 1.78,
   tireLatMaxMuRear: 1.68,
-  tireLongMaxMuRear: 1.84,
+  tireLongMaxMuRear: 2.11,
   handbrakeRearGrip: 0.18,
   powerOverRearScale: 0.88,
 
@@ -211,6 +219,7 @@ export const CARS: ReadonlyArray<CarSpec> = [
   APEX_RS,
   RETRO_WEDGE,
   V10_STRADA,
+  ...streetFleet,
 ];
 
 export function findCar(id: string): CarSpec | undefined {

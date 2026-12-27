@@ -1,7 +1,7 @@
 import type { Daylight } from "../render/daylight";
 import { MEMORY_CHAPTERS, type MemoryAtmosphere } from "../render/memoryAtmosphere";
 import type { DrivingResolution } from "../render/resolution";
-import { drivingViews, viewNames, type FollowCamera } from "./camera";
+import { drivingViews, type FollowCamera } from "./camera";
 import type { DriveMonitor } from "./performance";
 
 const hints = {
@@ -62,7 +62,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
     const rgb = (c: readonly number[]) => "rgb(" + c.map(k => Math.round(k*255)).join(" ") + ")";
     title.style.setProperty("--swatch", "linear-gradient(150deg," + rgb(hour.sky) + "," + rgb(hour.cloudBlush) + ")");
   }
-  for (const view of drivingViews) choices(".views", "view", view, viewNames[view]);
+  const viewLabels = drivingViews.map(view => choices(".views", "view", view, camera.viewName(view)));
 
   function select(name: string, value: string) {
     if (name === "quality" && (value === "performance" || value === "quality" || value === "balanced")) {
@@ -102,7 +102,8 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
     hint.textContent = hints[light.quality.preset];
     const { skyline, forest, ridge } = light.quality.range;
     distanceHint.textContent = `建筑 ${skyline} 米 · 树林 ${forest} 米 · 远山 ${ridge} 米`;
-    cycleButton.title = viewNames[camera.view] + " · 切换视角 (C)";
+    drivingViews.forEach((view, i) => { viewLabels[i].textContent = camera.viewName(view); });
+    cycleButton.title = camera.viewName(camera.view) + " · 切换视角 (V)";
   }
 
   dialog.addEventListener("change", e => {
@@ -122,7 +123,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
       const name = input.name || input.id;
       const value = input === steady ? String(input.checked) : input.value;
       select(name, value);
-      if (name === "view") message("视角　/　" + viewNames[camera.view]);
+      if (name === "view") message("视角　/　" + camera.viewName(camera.view));
       write(name === "quality" ? "graphics" : name, value);
     }
     sync();
@@ -141,7 +142,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
     cycleButton.blur();
     write("view", view);
     sync();
-    message("视角　/　" + viewNames[view]);
+    message("视角　/　" + camera.viewName(view));
   }
 
   open.addEventListener("click", toggle, opts);
