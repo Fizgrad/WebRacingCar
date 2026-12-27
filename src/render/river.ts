@@ -1,124 +1,5 @@
-import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
-import { Color4, RawTexture, ShaderMaterial, type Scene } from "../babylon";
-import { daylightGLSL, moonGLSL, type Daylight } from "./daylight";
-import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "./relative";
-
-// Looking into the river is equivalent to drawing the shoreline upside
-// down below y=0. Use the main camera's actual lens, including photo mode.
-// Transparent pixels leave room for the analytic sky and its sun streak.
-function reflectionMaterial(scene: Scene, light: Daylight, bank: boolean) {
-  const material = new ShaderMaterial(bank ? "river.bank" : "river.objects", scene, {
-    vertexSource: `
-      precision highp float;
-      #ifdef INSTANCES
-        attribute vec4 world0,world1,world2,world3;
-      #else
-        uniform mat4 world;
-      #endif
-      attribute vec3 position, normal;
-      #ifndef BANK
-        attribute vec4 color;
-      #endif
-      ${relativeGLSL}
-      varying vec4 pigment;
-      varying vec3 face, point;
-      void main() {
-        #ifdef INSTANCES
-          mat4 world = mat4(world0,world1,world2,world3);
-        #endif
-        point = relativePoint(world,position);
-        face = mat3(world)*normal;
-        #ifdef BANK
-          pigment = vec4(mix(vec3(.118,.224,.167),vec3(.247,.341,.173),normal.y),1.);
-        #else
-          pigment = color;
-        #endif
-        point.y = -point.y-2.*cameraPosition.y;
-        gl_Position = projectRelative(point);
-      }`,
-    fragmentSource: `
-      precision highp float;
-      ${daylightGLSL}
-      ${valleyMistGLSL}
-      uniform vec3 cameraPosition;
-      varying vec4 pigment;
-      varying vec3 face, point;
-      void main() {
-        float y = -point.y-cameraPosition.y;
-        if (y<.03) discard;
-        vec3 n = normalize(face);
-        float sun = max(0.,dot(n,sunDir));
-        vec3 lit = pigment.rgb*(.13 + skyColor*(.46+.19*n.y) + .71*sun*sunColor);
-        if (abs(pigment.a-6.)<.5) lit=mix(lit,vec3(1.,.83,.52),1.-smoothstep(.23,.736,climate.x));
-        vec3 ray = normalize(point)*vec3(1.,-1.,1.);
-        float fog = valleyMist(length(point),y);
-        gl_FragColor = vec4(mix(lit,valleyAir(ray),fog),1.);
-      }`,
-  }, {
-    defines: bank ? ["#define BANK"] : [],
-    attributes: bank ? ["position","normal"] : ["position","normal","color"],
-    uniforms: [...relativeUniforms],
-  });
-  material.backFaceCulling = false;
-  light.bind(material);
-  return material;
-}
-
-function mirror(scene: Scene, light: Daylight) {
-  const bank = reflectionMaterial(scene,light,true);
-  const objects = reflectionMaterial(scene,light,false);
-  const target = new RenderTargetTexture("river.reflection",{width:1536,height:864},scene);
-  target.clearColor = new Color4(0,0,0,0);
-  target.renderParticles = false;
-  target.renderSprites = false;
-  const assigned = new WeakSet<Scene["meshes"][number]>();
-  target.renderListPredicate = mesh => {
-    if (!mesh.isVisible || !mesh.isEnabled()) return false;
-    const name = mesh.material?.name;
-    const land = mesh.name==="fengjie.terrain" || name==="fengjie.ridges";
-    const foliage = name==="fengjie.leaves" && mesh.getBoundingInfo().boundingBox.minimumWorld.y<38;
-    if (!land && !foliage && name!=="fengjie.riverfront" && name!=="fengjie.vessel" && name!=="fengjie.homes" &&
-        name!=="county.facade" && name!=="county.masonry") return false;
-    // Include the alternate LOD in the material override but let Babylon
-    // select just one mesh for each physical structure.
-    if (!assigned.has(mesh)) {
-      target.setMaterialForRendering(mesh,land ? bank : objects);
-      assigned.add(mesh);
-    }
-    return !mesh.isBlocked;
-  };
-  scene.customRenderTargets.push(target);
-  return {
-    target,
-    dispose() {
-      target.dispose();
-      bank.dispose();
-      objects.dispose();
-    },
-  };
-}
-
-/** Allocate only on the high preset. A low-preset session never draws a
- * second view and switching back releases the depth and colour buffers. */
-export function reflectRiver(scene: Scene, light: Daylight, water: ShaderMaterial) {
-  let pass: ReturnType<typeof mirror> | undefined;
-  const observer = scene.onBeforeRenderObservable.add(() => {
-    if (light.quality.tier===2 && !pass) {
-      pass = mirror(scene,light);
-      water.setTexture("riverView",pass.target);
-    } else if (light.quality.tier!==2 && pass) {
-      if (light.noise) water.setTexture("riverView",light.noise);
-      else water.removeTexture("riverView");
-      pass.dispose();
-      pass = undefined;
-    }
-  });
-  if (light.noise) water.setTexture("riverView",light.noise);
-  water.onDisposeObservable.addOnce(() => {
-    scene.onBeforeRenderObservable.remove(observer);
-    pass?.dispose();
-  });
-}
+import { RawTexture, type Scene, type ShaderMaterial } from "../babylon";
+import { moonGLSL } from "./daylight";
 
 // A moving window of distances to the reservoir outline. Each terrain
 // snap is a multiple of six metres, keeping overlapping samples aligned.
@@ -266,14 +147,17 @@ vec3 current(vec3 eye, float dist) {
   vec3 normal=normalize(vec3(slope.x,1.,slope.y));
   vec3 r=reflect(-eye,normal);
   float graze=pow(1.-clamp(dot(eye,normal),0.,1.),3.9);
-  float sunlit=smoothstep(.21,.64,climate.x)*(1.-.91*climate.z);
+  float key=valleySun(p+cameraPosition);
+  float sunlit=key*smoothstep(.21,.64,climate.x)*(1.-.91*climate.z);
   float facing=clamp(dot(r,sunDir),0.,1.);
   vec3 sky=mix(valleyAir(r),zenith(r),smoothstep(.016,.26,r.y));
   // Match the sky's broad cloud bank. Shorter ripples scatter the silver
   // edges, so the reflected cloud is softer than the one above the bridge.
   vec2 cloudUV=r.xz/(max(.0,r.y)+.08)*.092+wind.xy;
+  if (horizonLimits.z>1.5) cloudUV=cloudDeck(p+cameraPosition,r);
   vec4 cloud=texture2D(noiseMap,cloudUV);
   float cover=smoothstep(.41,.68,.71*cloud.b+.29*cloud.g)*smoothstep(.03,.26,r.y);
+  if (horizonLimits.z>1.5) cover=smoothstep(.471,.619,cloudBank(cloudUV)+.071*climate.z)*smoothstep(.014,.19,r.y);
   sky=mix(sky,haze+.094*sunColor,cover*.57);
   sky+=sunColor*pow(facing,21.)*.27*sunlit;
   vec4 land=vec4(0.);
@@ -283,11 +167,11 @@ vec3 current(vec3 eye, float dist) {
   // Silt collects in shallow water, with darker jade in the channel.
   vec2 bankUV=local.xz/${size*step}. + ${.5+.5/size};
   float shore=96.*(texture2D(riverBank,bankUV).r-.5);
-  float shoal=1.-smoothstep(.0,38.,shore+13.*(eddy.b-.5));
+  float shoal=(1.-smoothstep(.0,38.,shore+13.*(eddy.b-.5)))*(1.-smoothstep(532.,708.,dist));
   float silt=smoothstep(.28,.75,.63*tide.b+.37*eddy.b);
   vec3 depth=mix(vec3(.055,.242,.184),vec3(.278,.364,.215),silt);
   depth=mix(depth,vec3(.407,.386,.249),.83*shoal);
-  depth*=.17+.72*skyColor+.21*sunColor;
+  depth*=.17+.72*skyColor+.21*sunColor*key;
   float fresnel=.195+.61*graze;
   vec3 color=mix(depth,reflected,fresnel);
   color*=1.+.091*(eddy.g-.5)+.088*(rip.b-.5)-.37*trail.w;
@@ -300,6 +184,15 @@ vec3 current(vec3 eye, float dist) {
   vec3 silver=vec3(.733,.843,.98)*night*(.126*pow(moon,110.)+.74*pow(moon,935.));
   color+=(sunColor*sunlit*flash+silver)*(1.-land.a);
   vec3 white=vec3(.88,.947,.88)*(.094+skyColor*.76+sunColor*.27);
+  if (horizonLimits.z>1.5 && dist<184. && abs(shore)<8.) {
+    // Broken ripples touch the wet line. Keep this quiet on the reservoir,
+    // with just a narrow milky edge in the lee of the banks.
+    float edge = shore+.31*(foam.g-.5)+.65*(rip.b-.5);
+    float lap = sin(3.9*edge+1.62*t+2.97*rip.g);
+    float crest = smoothstep(.48,1.,lap)*smoothstep(.36,.74,foam.g+.32*(rip.b-.5));
+    float shallow = (1.-smoothstep(0.,6.,abs(edge)))*(1.-smoothstep(71.,181.,dist));
+    color = mix(color,white,shallow*(.04+.31*crest));
+  }
   return softHighlights(mix(color,white,clamp(trail.z,0.,.92)));
 }
 `;

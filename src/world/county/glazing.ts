@@ -10,7 +10,8 @@ vec3 reflection(vec3 V,vec3 N,float variance){
   // different slices of the same cloud bank.
   ray.y+=.026*(variance-.5);
   ray=normalize(ray);
-  float cloud=smoothstep(.46,.61,cloudBank(cloudUV(ray)));
+  vec2 deck=horizonLimits.z>1.5 ? cloudDeck(cameraPosition+p,ray) : cloudUV(ray);
+  float cloud=smoothstep(.46,.61,cloudBank(deck));
   vec3 sky=mix(zenith(ray),.72*haze+.28*sunColor,.74*cloud);
   vec3 ground=vec3(.134,.195,.219)*(.06+skyColor);
   float glint=max(0.,dot(ray,sunDir));

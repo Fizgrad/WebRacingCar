@@ -1,3 +1,4 @@
+import { limestoneGLSL } from "./geology";
 import { RawTexture, type Scene } from "../babylon";
 
 /** A small toroidal height field of overlapping crowns. Store the winning
@@ -35,34 +36,11 @@ export function forestCover(scene: Scene) {
   return tile;
 }
 
-/** Leave XY and W alone. Rescaling the entire projected vertex changes
- * perspective-correct interpolation of world coordinates on a triangle. */
-export const mountainProjectionGLSL = `
-vec4 projectMountain(vec3 p) {
-  vec4 clip = projectRelative(p);
-  float l = length(p);
-  if (l > 612.) {
-    float r = 612. + 171.*(1.-exp(-.00089*(l-612.)));
-    clip.z = projectRelative(p*(r/l)).z*(l/r);
-  }
-  return clip;
-}
-`;
-
-/** Match the river plane and distant submerged survey cells, including
- * the compressed depths where the renderer can see either surface. */
-export const riverHazeGLSL = `
-vec3 riverHaze(float angle) {
-  float reflection = smoothstep(0.,.056,-angle)*max(.055,.38-.27*climate.y);
-  return mix(haze,skyColor*vec3(.541,.746,.78),reflection);
-}
-`;
-
 /** Identical metre-space samples on the moving terrain and survey mesh.
  * The broad patches remain visible after even the largest crowns are
  * sub-pixel. Never depend on the eye position for the texture coordinates. */
 export const forestGLSL = `
-${riverHazeGLSL}
+${limestoneGLSL}
 uniform sampler2D crowns;
 vec3 forestColor(vec3 point, vec3 n, vec4 grove, vec4 brush) {
   // Opposing, slightly inclined projections carry small crowns up the
@@ -108,9 +86,10 @@ vec3 forestColor(vec3 point, vec3 n, vec4 grove, vec4 brush) {
   return green*(fill+key)*(.54+.68*height);
 }
 
-// The fog pools in low ground. Keep distant beds below reservoir level
-// in the same air colour as the outer edge of the water sheet.
+// Cull the submerged bed, including distant fragments that share a
+// depth bin with the water at very shallow viewing angles.
 vec3 mountainSurface(vec3 point, vec3 n, vec3 p, vec2 relief) {
+  if (point.y<=0.) discard;
   float d = length(p);
   vec3 dir = p/max(1.,d);
   vec4 grove = texture2D(noiseMap,point.xz*.0011);
@@ -139,26 +118,30 @@ vec3 mountainSurface(vec3 point, vec3 n, vec3 p, vec2 relief) {
                 * smoothstep(3.,14.,point.y));
   }
   vec3 land = mix(stone,forestColor(point,n,grove,brush),woods);
-  land *= 1.+.22*relief.x-.38*relief.y;
+  land = cliffCover(land,point,n,d);
+  float blocked = horizonLimits.z>1.5 ? .118 : .38;
+  land *= valleyLight(point)*(1.+.22*relief.x-blocked*relief.y);
 
   // A receding sequence of green foothills, blue folds and distant haze.
   float depth = smoothstep(540.,2650.,d);
   float low = 1.-smoothstep(5.,81.+139.*climate.y,point.y+fold*139.);
   vec3 blue = skyColor*vec3(.166,.301,.389)*(.96+fold)+sunColor*(.127*sun);
+  if (horizonLimits.z>1.5) {
+    // Keep sheltered faces cool. A low sun picks out spurs even after
+    // individual leaves have become sub-pixel.
+    float key = dot(n,sunDir);
+    float facing = smoothstep(-.41,.71,key+.3*fold);
+    float light = .533+.71*facing+.123*relief.x-.262*relief.y;
+    blue = mix(blue,skyColor*vec3(.166,.274,.367)+sunColor*vec3(.178,.159,.113)*facing,.61);
+    blue *= light;
+    land *= mix(1.,.84+.274*facing,smoothstep(494.,1143.,d));
+  }
   land = mix(land,blue,.65*depth);
-  float fog = valleyMist(d,point.y);
-  vec3 air = mix(valleyAir(dir),skyColor,.31*depth*(1.-low)*climate.x);
+  float fog = valleyMist(p,cameraPosition);
+  vec3 air = mix(airAlong(p,cameraPosition),skyColor,.31*depth*(1.-low)*climate.x);
   vec3 ridge = mix(land,air,fog);
   float glow = pow(max(0.,dot(dir,sunDir)),7.);
   ridge += sunColor*glow*(1.-fog)*(.041+.108*smoothstep(.01,.163,dir.y));
-  float bank = smoothstep(.0,(9.+28.*climate.y)*(1.+fold*1.67),point.y);
-  if (horizonLimits.z>1.5) {
-    // Reserve the pale water colour for submerged terrain. Keep the
-    // exposed bank legible, including in the live terrain overlap.
-    float blur = smoothstep(253.,864.,d);
-    float transition = smoothstep(-.24,1.8+blur*(6.+climate.y*8.),point.y);
-    bank = mix(bank,transition,.94-.22*min(1.,climate.y));
-  }
-  return mix(riverHaze(dir.y),ridge,bank);
+  return ridge;
 }
 `;

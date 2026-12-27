@@ -12,10 +12,12 @@ const server = await createServer({
 });
 const [
   { Scene }, { Daylight }, { createPhysicsWorld }, { leafSurface, grassSurface },
-  { broadleaf, pine, grassPatch }, { Fengjie }, { buildWoods }, { StreamQueue }, { streamTiles }, { crownPixels }, { brambles, meadowGrass },
+  { broadleaf, pine, grassPatch }, { Fengjie }, { buildWoods }, { StreamQueue }, { streamTiles }, { crownPixels }, { brambles, meadowGrass, vergePlants },
+  { forestShapes }, { woodlandLevels }, { meadowLevels }, { forestBelt, canopyField }, { forestCover },
 ] = await Promise.all([
   "babylon", "render/daylight", "physics/world", "world/terrain",
   "world/foliage", "world/fengjie/land", "world/fengjie/woods", "world/streamQueue", "world/fengjie/stream", "world/fengjie/crowns", "world/vegetation",
+  "world/fengjie/grove", "world/woodland", "world/meadow", "world/fengjie/forestBelt", "render/forest",
 ].map(name => server.ssrLoadModule("/src/" + name + ".ts"))).finally(() => server.close());
 
 const engine = new NullEngine(), scene = new Scene(engine);
@@ -114,6 +116,102 @@ function cover(tiles, at) {
     samples, hits, canopy: percent(hits,samples), near: percent(closeHits,nearby),
     mid: percent(hits-closeHits,samples-nearby),
   };
+}
+
+// Dropping a whole tile layer must leave the original positions,
+// normals, colours, atlas coordinates and triangle order untouched.
+for (let tier=0;tier<3;tier++) {
+  const levels = forestShapes(tier);
+  for (const [species,variants] of levels[0].entries()) {
+    for (const [style,near] of variants.entries()) {
+      for (const [lod,shapes] of levels.entries()) {
+        const tree = shapes[species][style];
+        assert.deepEqual(near.vertices.slice(0,tree.vertices.length),tree.vertices);
+        assert.deepEqual(near.indices.slice(0,tree.indices.length),tree.indices);
+        assert.ok(tree.vertices.every(v=>v[11]<=2-lod));
+        assert.ok(near.vertices.slice(tree.vertices.length).every(v=>v[11]>2-lod));
+        for (let i=0;i<tree.indices.length;i+=3) {
+          const [a,b,c] = tree.indices.slice(i,i+3).map(k=>tree.vertices[k][11]);
+          assert.ok(a===b && b===c, "mixed fade weights inside a branch");
+        }
+      }
+    }
+  }
+}
+
+// A plant embedded in its predecessor must match the incoming body of
+// the next LOD exactly. Switching settings must not leak new prototypes.
+{
+  const settings = daylight.quality;
+  const oak = broadleaf(scene,leaves,"tree",settings);
+  const brush = brambles(scene,leaves), fir = pine(scene,leaves), meadow = meadowGrass(scene,blades);
+  woodlandLevels(fir,brush,leaves,settings);
+  meadowLevels(meadow,blades,settings,"meadow");
+  const { flowers, tufts } = vergePlants(scene,leaves,blades,settings);
+  const plants = [oak,brush,fir,meadow,flowers,tufts];
+  const select = preset=>{
+    settings.preset=preset;
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    return plants.map(base=>base.getLODLevels().filter(level=>level.mesh)
+      .sort((a,b)=>a.distanceOrScreenCoverage-b.distanceOrScreenCoverage).map(level=>level.mesh));
+  };
+  const high = select("quality");
+  const count = scene.meshes.length;
+  for (const stages of high) {
+    assert.equal(stages.length,3);
+    for (let k=0;k<stages.length-1;k++) {
+      const near = stages[k], far = stages[k+1];
+      const weights = near.getVerticesData("uv2");
+      const start = weights.findIndex((n,i)=>n>0 && i%2===0)/2;
+      assert.ok(start>0 && weights[0]===-weights[start*2]);
+      const size = near.getTotalVertices()-start;
+      assert.ok(size>0 && size<=far.getTotalVertices());
+      for (const [kind,stride] of [["position",3],["normal",3],["color",4],["uv",2]]) {
+        const a = near.getVerticesData(kind), b = far.getVerticesData(kind);
+        if (a || b) assert.deepEqual(a.slice(start*stride),b.slice(0,size*stride),near.name+" "+kind);
+      }
+    }
+  }
+  for (let cycle=0;cycle<3;cycle++) {
+    assert.deepEqual(select("performance").map(list=>list.length),[1,1,1,1,1,0]);
+    assert.deepEqual(select("balanced").map(list=>list.length),[1,3,3,3,1,3]);
+    assert.deepEqual(select("quality"),high);
+    assert.equal(scene.meshes.length,count);
+  }
+  select("balanced");
+  for (const plant of plants) plant.dispose();
+}
+
+// Keep drawing the large ring until the fog has closed over it.
+// A mid-transition reversal must resume at the current visible radius.
+{
+  const ranges = new Daylight().quality;
+  ranges.viewDistance = "far";
+  ranges.advance(0);
+  const far = ranges.range;
+  ranges.viewDistance = "near";
+  const near = ranges.range;
+  ranges.advance(.69);
+  assert.equal(ranges.streamRange,far);
+  const mid = {...ranges.visibleRange};
+  for (const key of Object.keys(far)) assert.equal(mid[key],(near[key]+far[key])/2);
+  ranges.viewDistance = "far";
+  ranges.advance(0);
+  assert.deepEqual(ranges.visibleRange,mid);
+  ranges.advance(2);
+  assert.deepEqual(ranges.visibleRange,far);
+  ranges.viewDistance = "near";
+  ranges.advance(2);
+  assert.equal(ranges.streamRange,near);
+  for (const key of Object.keys(far)) {
+    ranges.viewDistance = "far";
+    ranges.advance(.3);
+    assert.ok(ranges.streamRange[key]>ranges.visibleRange[key]);
+  }
+  ranges.viewDistance = "auto";
+  ranges.pressure = 1;
+  ranges.advance(2);
+  assert.equal(ranges.streamRange,near);
 }
 
 const queue = new StreamQueue();
@@ -301,9 +399,72 @@ for (const id of [185,175]) {
     assert.ok(trees.every(n => n >= 3), "bare bridge cutting");
   }
 }
+// The smallest chips have no physical collider. Check what the driver
+// sees, including the toe of each stone buried under the terrain.
+quality.preset = "quality";
+quality.viewDistance = "far";
+let stoneCount = 0;
+for (const point of [[175,0],[175,1],[120,.52],[182,.12]]) {
+  sample(point,true);
+  for (const mesh of scene.meshes.filter(m=>m.name==="fengjie.scree" && m.isEnabled())) {
+    const p = mesh.getVerticesData("position");
+    assert.ok(p.every(Number.isFinite));
+    const world = mesh.computeWorldMatrix(true).getTranslation();
+    for (let k=0;k<p.length;k+=3) {
+      if (p[k+1]<-.62) continue;
+      const x = world.x+p[k], z = world.z+p[k+2];
+      assert.ok(map.allows(x,z,.4,.5),"limestone on road at "+x+","+z);
+      assert.ok(map.shore(x,z)>-3,"stone in deep water");
+      stoneCount++;
+    }
+  }
+}
+assert.ok(stoneCount>1000);
+
+const crowns = forestCover(scene);
+const belt = forestBelt({scene,daylight,landscape:{crowns}},map);
+const canopy = scene.getMeshByName("fengjie.canopy");
+const lines = new Map();
+const field = canopyField(map);
+let shared = 0;
+for (const [u,v] of [[-32,-54],[-33,-54],[-33,-55],[112,-96],[0,0],[-32,-54]]) {
+  const cx = u*48, cz = v*48;
+  belt.follow(cx,cz);
+  assert.ok(canopy.isVisible && canopy.getTotalIndices()>0);
+  assert.equal(canopy.getTotalIndices(),canopy.subMeshes[0].indexCount);
+  const count = field.fill(cx,cz);
+  assert.ok(count>0 && 16*count<=field.matrices.length);
+  assert.equal(count,canopy.thinInstanceCount);
+  const {matrices:p,factors:color} = field;
+  for (let j=0;j<count;j++) {
+    const i = j*16, k = j*4;
+    const x = p[i+12], z = p[i+14], h = map.elevation(x,z);
+    const id = x+","+z;
+    const r = Math.hypot(p[i],p[i+2]);
+    assert.ok(map.allows(x,z,r,2.9),"distant trees on a carriageway");
+    assert.ok(map.shore(x,z)>r+1.9,"floating canopy");
+    assert.ok(p[i+13]<h+.025 && p[i+13]>8 && p[i+5]>0,"detached crown base");
+    assert.ok(color[k+3]===538 || color[k+3]===1171,"unexpected forest range");
+    const sample = [p[i],p[i+2],p[i+5],p[i+13],color[k],color[k+1],color[k+2],color[k+3]];
+    if (lines.has(id)) {
+      assert.deepEqual(lines.get(id),sample,"moving forest on snap");
+      shared++;
+    } else lines.set(id,sample);
+  }
+  quality.preset = "balanced";
+  belt.follow(cx,cz);
+  assert.ok(!canopy.isVisible);
+  quality.preset = "quality";
+  belt.follow(cx,cz);
+  assert.ok(canopy.isVisible);
+}
+assert.ok(shared>20000);
+console.log(stoneCount,"stone vertices clear of roads,",shared,"stable distant tree crowns");
+belt.dispose();
+crowns.dispose();
 forest.dispose();
 assert.equal(phys.world.colliders.len(), 0);
-assert.ok(!scene.meshes.some(m => m.name === "fengjie.grove"));
+assert.ok(!scene.meshes.some(m => ["fengjie.grove","fengjie.scree","fengjie.canopy"].includes(m.name)));
 scene.dispose();
 engine.dispose();
 phys.dispose();

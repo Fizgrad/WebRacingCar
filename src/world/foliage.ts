@@ -1,3 +1,4 @@
+import { meadowLevels } from "./meadow";
 import type { Scene, ShaderMaterial } from "../babylon";
 import type { RenderQuality } from "../render/quality";
 import { detailedBroadleaf } from "./broadleaf";
@@ -162,7 +163,7 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
 
 /** A whole verge strip is one instance. Vary clump spacing and use
  * slender tapered blades, pale seed heads and darker roots for backlighting. */
-export function grassPatch(scene: Scene, mat: ShaderMaterial) {
+export function grassPatch(scene: Scene, mat: ShaderMaterial, quality?: RenderQuality) {
   const g = new SceneryMesh();
   const rng = generator(7919);
   const colors: Tint[] = [
@@ -195,5 +196,6 @@ export function grassPatch(scene: Scene, mat: ShaderMaterial) {
   const mesh = g.mesh(scene, "grass.proto", mat);
   mesh.isVisible = false;
   mesh.addLODLevel(83, null);
+  if (quality) meadowLevels(mesh,mat,quality,"grass");
   return mesh;
 }

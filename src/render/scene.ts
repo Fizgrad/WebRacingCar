@@ -6,6 +6,7 @@ import {
   DirectionalLight,
   Vector3,
 } from "../babylon";
+import { valleyRelief } from "./valleyLight";
 import { palette } from "./palette";
 import { Daylight } from "./daylight";
 import { createNoise } from "./noise";
@@ -14,6 +15,7 @@ import { cullStaticScenery } from "./visibility";
 import { grassPatch } from "../world/foliage";
 import { grassSurface } from "../world/terrain";
 import type { Elevation } from "../world/elevation";
+import type { MapData } from "../world/fengjie/network";
 
 export type Setting = "valley" | "county";
 
@@ -27,7 +29,7 @@ export interface RenderContext {
   grass: ReturnType<typeof grassPatch>;
 }
 
-export function createRenderContext(canvas: HTMLCanvasElement, antialias = true): RenderContext {
+export function createRenderContext(canvas: HTMLCanvasElement, antialias = true, relief?: MapData["relief"]): RenderContext {
   const engine = new Engine(canvas, antialias, {
     // The horizon covers the page. Mist and glass blend within the scene.
     alpha: false,
@@ -60,7 +62,7 @@ export function createRenderContext(canvas: HTMLCanvasElement, antialias = true)
   hemi.diffuse = new Color3(1.0, 0.90, 0.91);
   hemi.groundColor = new Color3(0.42, 0.48, 0.58);
 
-  const daylight = new Daylight(createNoise(scene));
+  const daylight = new Daylight(createNoise(scene), relief && valleyRelief(scene,relief));
   const dir = new DirectionalLight("sun", daylight.sun.negate(), scene);
   dir.diffuse = daylight.light;
   dir.intensity = 0.58;
@@ -86,5 +88,5 @@ export function createRenderContext(canvas: HTMLCanvasElement, antialias = true)
     if (!x || !y) return a.getMesh().uniqueId - b.getMesh().uniqueId;
     return (order[x.name] ?? 1) - (order[y.name] ?? 1) || x.uniqueId - y.uniqueId;
   });
-  return { setting: "valley", engine, scene, daylight, landscape, grass: grassPatch(scene, grassSurface(scene, daylight)) };
+  return { setting: "valley", engine, scene, daylight, landscape, grass: grassPatch(scene, grassSurface(scene, daylight), daylight.quality) };
 }

@@ -48,9 +48,9 @@ const [data, phys] = await Promise.all([loadMap(), createPhysicsWorld()]).catch(
   loading.textContent = "地图加载失败，请刷新重试";
   throw error;
 });
-const ctx = createRenderContext(canvas, readAntialias());
+const ctx = createRenderContext(canvas, readAntialias(), data.relief);
 const drivingResolution = new DrivingResolution(ctx.engine, ctx.daylight.quality);
-const horizon = buildHorizon(ctx);
+buildHorizon(ctx);
 const memoryAtmosphere = new MemoryAtmosphere();
 const world = buildFengjie(ctx, phys, data);
 const request = new URLSearchParams(location.search);
@@ -421,6 +421,7 @@ ctx.engine.runRenderLoop(() => {
   const paused = settings.visible || photo.active;
   if (!paused) sceneryTime += Math.min(.1,elapsed);
   if (vehicle && !paused) drivingResolution.sample(elapsed, monitor);
+  const changingRange = ctx.daylight.quality.advance(Math.min(elapsed,.1));
   monitor.physics = monitor.streaming = 0;
   if (vehicle && !paused) {
     drive(vehicle, Math.min(.05, elapsed));
@@ -433,7 +434,7 @@ ctx.engine.runRenderLoop(() => {
         if (!settings.visible) photo.update(Math.min(.05, elapsed));
       } else followCam.update(0, vehicle.root.position, vehicle.root.rotationQuaternion!, velocity, vehicle);
       world.follow(pose, driveElapsed, velocity);
-    } else if (settings.visible || world.stream.pending) world.follow(world.spawn.position, 0);
+    } else if (changingRange || settings.visible || world.stream.pending) world.follow(world.spawn.position, 0);
     else world.prepare(departure.arrival.position);
     monitor.streaming = performance.now()-start;
   }
@@ -446,7 +447,6 @@ ctx.engine.runRenderLoop(() => {
     ctx.scene.fogEnd = 246 - 21*ctx.daylight.climate.y;
     nextSky = now + 1000/17;
   } else ctx.daylight.animate(sceneryTime);
-  horizon.mesh.position.copyFrom(photo.active ? followCam.camera.position : vehicle?.root.position ?? world.spawn.position);
   if (!vehicle || photo.active) weather.velocity.setAll(0);
   weather.update(sceneryTime, vehicle?.root.position, pose?.yaw);
   monitor.beforeRender();

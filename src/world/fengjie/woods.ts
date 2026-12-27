@@ -1,3 +1,5 @@
+import { fringe } from "./fringe";
+import { scree, screeSurface } from "./scree";
 import type { StreamJobs } from "../streamQueue";
 import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
@@ -68,7 +70,7 @@ function undergrowth(map: Fengjie, u: number, v: number, grove: Grove) {
     if (street && slope<.266) continue;
     if (roll > .82+.19*slope) continue;
     const h = 2.09+height*1.48;
-    grove.plant(x-x0,y,z-z0,h,color,Math.atan2(dx,dz),false,Math.min(.65,slope));
+    grove.plant(x-x0,y,z-z0,h,color,Math.atan2(dx,dz),Math.min(.65,slope));
   }
 }
 
@@ -104,6 +106,7 @@ function splitter(map: Fengjie, x0: number, z0: number, grove: Grove) {
 export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie, jobs: StreamJobs,
   shade: ReturnType<typeof canopyShade>) {
   const material = leafSurface(ctx.scene, ctx.daylight, true);
+  const rock = screeSurface(ctx);
   const atlas = crownAtlas(ctx.scene);
   material.setTexture("branches",atlas);
   const banks = bridgeBanks(map, SIZE);
@@ -119,13 +122,11 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
     }
     const contacts = new NearbyContacts();
     const crowns: Crown[] = [];
-    const g = new Grove(shapes[lod],shapes[lod+1]);
+    const g = new Grove(shapes[lod]);
     const x0 = u * SIZE, z0 = v * SIZE;
-    const high = ctx.daylight.quality.detail.foliage * (lod === 1 ? 1 : .8);
     function plant(x: number, y: number, z: number, h: number, type: number, angle: number) {
       if (map.nearTown(x,z) && insideHome(map,x,z)) return;
-      const sparse = lod > 0 && (tileSeed(Math.round(x*2),Math.round(z*2),291)&1023)/1024 >= high;
-      g.plant(x - x0, y, z - z0, h, type, angle, sparse);
+      g.plant(x - x0, y, z - z0, h, type, angle);
       if (!lod) {
         contacts.add(x, z, bodies => bodies.trunk(x, y - .5, z, .024 * h, .57 * h + .5));
         crowns.push({ x,z,h,r: h*crownRadius(type) });
@@ -313,10 +314,16 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
     }
     banks(x0,z0,g,plant,lod ? undefined : crowns);
     undergrowth(map,u,v,g);
-    const mesh = g.mesh(ctx.scene, material);
+    fringe(map,g,x0,z0,SIZE);
+    const stones = scree(map,rock,x0,z0,SIZE,lod,tier,crowns);
+    const mesh = g.mesh(ctx.scene, material) ?? stones;
     if (!mesh) return;
     mesh.position.set(x0, 0, z0);
     mesh.freezeWorldMatrix();
+    if (stones && mesh!==stones) {
+      stones.parent = mesh;
+      stones.freezeWorldMatrix();
+    }
     if (crowns.length) shade.add(mesh, crowns);
     return { mesh, contacts };
   });
@@ -326,6 +333,7 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
     dispose() {
       forest.dispose();
       material.dispose();
+      rock.dispose();
       atlas.dispose();
     },
   };

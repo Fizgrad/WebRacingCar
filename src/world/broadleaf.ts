@@ -1,74 +1,14 @@
+import { plantLevels } from "./plantLod";
 import type { Mesh, ShaderMaterial } from "../babylon";
 import type { RenderQuality } from "../render/quality";
 import { random } from "./county/palette";
-import { Finish, SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
+import { Finish, type Tint } from "./sceneryMesh";
+import { arch, Branches, offset, type Path } from "./branches";
 
-const bark: Tint = [.29,.225,.171];
-const lime: Tint = [.29,.225,.171,Finish.wood];
-const tau = Math.PI*2;
 type Species = "tree" | "sapling" | "shrub";
-type Path = (t: number) => Vertex;
-
-function offset(p: Vertex, angle: number, length: number, height: number): Vertex {
-  return [p[0]+Math.sin(angle)*length,p[1]+height,p[2]+Math.cos(angle)*length];
-}
-
-/** All three levels sample the same curved limbs and branching points.
- * Forks emerge from inside the parent instead of meeting at a single hub. */
-function arch(a: Vertex, b: Vertex, bend: number, lift: number): Path {
-  return t => {
-    const d = t*(1-t)*4, x = b[0]-a[0], z = b[2]-a[2];
-    return [a[0]+t*x+bend*d*z, a[1]+t*(b[1]-a[1])+lift*d, a[2]+t*z-bend*d*x];
-  };
-}
-
-class Broadleaf extends SceneryMesh {
-  /** Cross sections stay perpendicular to the local centreline. Keep
-   * the top flutes of each root aligned as they merge into the bole. */
-  wood(path: Path, radius: number, end: number, rows: number, sides: number, stem = false, white = false) {
-    this.surface(white ? lime : bark,sides,rows,(i,j) => {
-      const t = j/rows, p = path(t), a = path(t-.005), b = path(t+.005);
-      const dx = b[0]-a[0], dy = b[1]-a[1], dz = b[2]-a[2];
-      const length = Math.hypot(dx,dy,dz);
-      const u = Math.cos(i*tau/sides), v = Math.sin(i*tau/sides);
-      const tilt = (u*dx+v*dz)/length;
-      const root = stem ? 1 + (1+.49*Math.sin(i*tau*5/sides))*Math.exp(-17*t) : 1+.28*Math.exp(-13*t);
-      const r = (radius+(end-radius)*t)*root;
-      return [p[0]+r*(u-tilt*dx/(length+dy)),p[1]-r*tilt,p[2]+r*(v-tilt*dz/(length+dy))];
-    }, (i,j) => .91+.11*Math.cos(i*tau*4/sides)+.05*Math.sin(j*2.3+i));
-  }
-
-  /** Further up the road, one angled spray replaces the leaves on a shoot.
-   * It stays attached to the same branch as the individual near leaves. */
-  spray(tint: Tint, centre: Vertex, angle: number, r: number, rise: number) {
-    const edge = (u: number,v: number) =>
-      offset(offset(centre,angle,r*rise*v, r*v), angle+Math.PI/2,u*r,0);
-    this.quad([tint[0],tint[1],tint[2],Finish.hide],
-      edge(-1,-1),edge(1,-1),edge(1,1),edge(-1,1));
-    this.mapLastQuad(.005,.995,.995,.005);
-  }
-
-  /** A blade folds along its midrib. The narrow end droops below the
-   * shoulders. Alternate sides of the stem and vary the pitch and roll. */
-  blade(tint: Tint, bud: Vertex, angle: number, size: number, tilt: number, roll: number) {
-    const shoulder = offset(bud,angle,.31*size,(.31*tilt+.1)*size);
-    const fore = offset(bud,angle,.68*size,(.68*tilt+.14)*size);
-    const tip = offset(bud,angle,size,tilt*size);
-    // The midrib runs along v=0, all the way from bud to tip.
-    this.groupUV(0,0);
-    for (const sign of [-1,1]) {
-      const side = angle+sign*Math.PI/2;
-      const left = offset(shoulder,side,.215*size,(sign*roll-.08)*size);
-      const right = offset(fore,side,.198*size,(sign*roll-.11)*size);
-      this.quad(tint,bud,left,right,tip,1+sign*.062);
-      this.uvs!.push(0,0,.31,sign,.68,sign,1,0);
-    }
-  }
-}
-
 function grow(species: Species, lod: number, street: boolean) {
   const slim = species === "sapling", shrub = species === "shrub";
-  const g = new Broadleaf();
+  const g = new Branches();
   const rng = random(shrub ? 377 : slim ? 493 : street ? 824 : 37);
   const scale = shrub ? .44 : slim ? .69 : 1;
   const count = shrub ? 8 : slim ? 10 : 15;
@@ -123,7 +63,7 @@ function grow(species: Species, lod: number, street: boolean) {
 /** Keep the original planting bed footprint. Its boxwood is pruned
  * into an uneven hedge with some new shoots above the cut. */
 function hedge(lod: number) {
-  const g = new Broadleaf(), rng = random(137);
+  const g = new Branches(), rng = random(137);
   const curb: Tint = [.36,.342,.293];
   g.box([.227,.176,.123],0,.014,0,2.21,.283,.98);
   for (const side of [-1,1]) {
@@ -154,32 +94,9 @@ function hedge(lod: number) {
  * quality preset changes, preserving transforms and physics handles. */
 export function detailedBroadleaf(base: Mesh, mat: ShaderMaterial, species: Species | "hedge", quality: RenderQuality,
   street = false) {
-  const scene = base.getScene();
-  const simple = base.getLODLevels().find(l => l.mesh)!;
-  const levels: Mesh[] = [];
-  let enabled = false;
-  const update = () => {
-    if (enabled === (quality.tier===2)) return;
-    enabled = !enabled;
-    if (enabled) {
-      base.removeLODLevel(simple.mesh!);
-      const size = species==="shrub" || species==="hedge" ? .47 : species==="sapling" ? .69 : 1;
-      for (const [lod,distance] of [0,43,94].entries()) {
-        if (!levels[lod]) {
-          const detail = species==="hedge" ? hedge(lod) : grow(species,lod,street);
-          const model = detail.mesh(scene,base.name+".boughs."+lod,mat);
-          model.parent = base;
-          model.isVisible = false;
-          levels.push(model);
-        }
-        base.addLODLevel(distance*size,levels[lod]);
-      }
-    } else {
-      for (const level of levels) base.removeLODLevel(level);
-      base.addLODLevel(simple.distanceOrScreenCoverage,simple.mesh);
-    }
-  };
-  update();
-  const observer = scene.onBeforeRenderObservable.add(update);
-  base.onDisposeObservable.addOnce(()=>scene.onBeforeRenderObservable.remove(observer));
+  const size = species==="shrub" || species==="hedge" ? .47 : species==="sapling" ? .69 : 1;
+  plantLevels(base,quality,2,[0,43*size,94*size],lod=>{
+    const detail = species==="hedge" ? hedge(lod) : grow(species,lod,street);
+    return detail.mesh(base.getScene(),base.name+".boughs."+lod,mat);
+  });
 }

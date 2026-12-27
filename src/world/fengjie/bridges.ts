@@ -52,7 +52,6 @@ export function riverMaterial({ scene, daylight }: RenderContext, kind: "riverfr
       ${valleyMistGLSL}
       ${kind === "vessel" ? coverageGLSL : ""}
       uniform vec3 cameraPosition;
-      uniform sampler2D noiseMap;
       #if !defined(GARDEN) && !defined(RING_PAINT)
         ${coatingsGLSL}
         ${concreteGLSL}
@@ -134,7 +133,8 @@ export function riverMaterial({ scene, daylight }: RenderContext, kind: "riverfr
             c = mix(c,sky,.091+.26*edge)+sunColor*(.31+.15*climate.z)*gloss;
           }
         #endif
-        float fog = valleyMist(dist,point.y+cameraPosition.y);
+        if (paint.a<5.5) c *= valleyLight(point+cameraPosition);
+        float fog = valleyMist(point,cameraPosition);
         ${kind === "vessel" ? `
           // Fade into the river haze before the edge of the water sheet.
           fog=mix(fog,.93,smoothstep(406.,692.,dist));
@@ -148,7 +148,7 @@ export function riverMaterial({ scene, daylight }: RenderContext, kind: "riverfr
             return;
           }
         #endif
-        gl_FragColor = vec4(mix(softHighlights(c),valleyAir(normalize(point)),fog),opacity);
+        gl_FragColor = vec4(mix(softHighlights(c),airAlong(point,cameraPosition),fog),opacity);
       }`,
   }, {
     attributes: ["position", "normal", "color", ...(kind === "garden" ? ["uv"] : [])], uniforms: [...relativeUniforms],

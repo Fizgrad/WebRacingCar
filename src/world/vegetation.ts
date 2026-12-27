@@ -1,3 +1,7 @@
+import type { RenderQuality } from "../render/quality";
+import { meadowLevels } from "./meadow";
+import { wildflowers } from "./wildflowers";
+import { blendPlant, plantLevels } from "./plantLod";
 import type { Scene, ShaderMaterial } from "../babylon";
 import { Finish, SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
@@ -164,12 +168,16 @@ export function meadowGrass(scene: Scene, material: ShaderMaterial) {
 
 /** The county's roadside needs just the low vegetation, without the
  * equipment and sign meshes used on the other tracks. */
-export function vergePlants(scene: Scene, foliage: ShaderMaterial) {
-  const flowers = proto(scene,foliage,wildflowers(true),"wildflowers",82);
-  const simple = wildflowers(false).mesh(scene,"wildflowers.far",foliage);
+export function vergePlants(scene: Scene, foliage: ShaderMaterial, blades?: ShaderMaterial, quality?: RenderQuality) {
+  const flowers = proto(scene,foliage,wildflowers(1),"wildflowers",82);
+  const simple = wildflowers(2).mesh(scene,"wildflowers.far",foliage);
   simple.isVisible = false;
   simple.parent = flowers;
   flowers.addLODLevel(19,simple);
+  if (quality) {
+    plantLevels(flowers,quality,2,[0,12,24],
+      lod=>wildflowers(lod).mesh(scene,"wildflowers.petals."+lod,foliage),75);
+  } else blendPlant(flowers,simple,19,75);
   // Narrow irregular ribbons for the flat metre immediately beyond the
   // shoulder. Keep the bases below the sampled grade between triangles.
   const tufts = new SceneryMesh();
@@ -187,65 +195,7 @@ export function vergePlants(scene: Scene, foliage: ShaderMaterial) {
       }
     }
   }
-  return {
-    flowers,
-    tufts: proto(scene, foliage, tufts, "verge-tufts", 68),
-  };
-}
-
-/** A small stand of field daisies. The same heads, heights and lean
- * survive the change to the distant mesh. */
-function wildflowers(close: boolean) {
-  const g = new SceneryMesh();
-  for (let i=1; i<=72; i++) {
-    const angle = i*2.39, radius = Math.sqrt(i);
-    const x = .204*radius*Math.cos(angle) + .18*Math.sin(i*3.52);
-    const z = .131*radius*Math.sin(angle) + .194*Math.cos(4*x);
-    const h = (.316+.138*Math.sin(i*4.13))*(1.253-.01*i+.22*Math.cos(x*5-z));
-    const leaf: Tint = i%4 ? [.287,.431,.169] : [.462,.537,.237];
-    const tip: Vertex = [x+.064,h,z+.017];
-    for (let j=0;j<(close ? 5 : 3);j++) {
-      const a = angle+j*2.4, s = Math.sin(a), c = Math.cos(a);
-      const w = close ? .014 : .026;
-      const rise = h*(.63+.23*Math.sin(i+j*3.51));
-      const top: Vertex = [x+.16*c,rise,z+.16*s];
-      const base: Vertex = [x,-.08,z];
-      const u: Vertex = [x+.056*c-w*s,rise*.8,z+.056*s+w*c];
-      const v: Vertex = [x+.056*c+w*s,rise*.8,z+.056*s-w*c];
-      g.triangle(leaf,base,u,v,.69,.98);
-      g.triangle(leaf,v,u,top,.98,1.23);
-    }
-    if ((i%3 && i%11) || h<.154) continue;
-    const petal: Tint = i%11===0 ? [.904,.535,.62,Finish.cloth]
-      : i%2 ? [1,.82,.382,Finish.cloth] : [.98,.97,.9,Finish.cloth];
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const center: Tint = [.944,.613,.109,Finish.cloth];
-    const r = .048+.013*Math.cos(i*2.81);
-    const tilt = .42+.35*Math.sin(i*.735);
-    const point = (a:number, reach:number, width:number, lift:number): Vertex => {
-      const dx = r*(Math.cos(a)*reach-Math.sin(a)*width);
-      const dz = r*(Math.sin(a)*reach+Math.cos(a)*width);
-      return [tip[0]+dx,h+r*lift+tilt*(c*dz-s*dx),tip[2]+dz];
-    };
-    if (close) {
-      g.beam(leaf,[x,-.057,z],tip,.006);
-      const rim = (j:number) => point(angle+j*Math.PI/5,.28,0,.11);
-      for (let j=0;j<10;j++) {
-        const a = angle+(j+.5)*Math.PI/5;
-        const lift = .33+.13*Math.cos(i*2.3+j*4.1);
-        const l = point(a,.79,-.207,lift);
-        const v = point(a,.79,.207,lift);
-        g.quad(petal,rim(j),l,v,rim(j+1),.96+.071*Math.cos(a));
-        g.triangle(petal,l,v,point(a,1,0,lift+.015),.992,1.07);
-        g.triangle(center,rim(j),rim(j+1),point(a,0,0,.24),.85,1.2);
-      }
-    } else {
-      g.triangle(leaf,[x-.011,-.037,z],[x+.011,-.037,z],tip,.59,1.07);
-      for (let j=0;j<5;j++) {
-        const a = j*Math.PI*.4;
-        g.triangle(petal,point(a,.89,0,.31),point(a+Math.PI*.4,.89,0,.31),tip,1.02,.72);
-      }
-    }
-  }
-  return g;
+  const shoulder = proto(scene,blades??foliage,tufts,"verge-tufts",68);
+  if (quality && blades) meadowLevels(shoulder,blades,quality,"shoulder");
+  return { flowers, tufts:shoulder };
 }

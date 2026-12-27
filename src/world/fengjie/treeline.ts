@@ -33,14 +33,16 @@ export function buildTreeline(scene: Scene, material: ShaderMaterial) {
       const end = Math.abs(dx) > Math.abs(dz) ? b : c;
       if (p[3*end+1] < 19 || dx*dx+dz*dz > .88) continue;
       const ax = rise[4*a]+rise[4*a+1], az = rise[4*a+2]+rise[4*a+3];
-      if (Math.min(ax,az) > -.046) continue;
+      // Reserve silhouette strips for spurs and ridges. The signed sum
+      // of both curvatures rejects saddles and the sides of ravines.
+      if (ax+az > -.24) continue;
       for (let j=0;j<4;j++) {
         const src = j%2 ? end : a, k = count*4+j;
         for (let t=0;t<3;t++) {
           points[k*3+t] = p[src*3+t];
           faces[k*3+t] = n[src*3+t];
         }
-        if (j>=2) points[k*3+1] += 7.4;
+        if (j>=2) points[k*3+1] += 9.3;
         for (let t=0;t<4;t++) slopes[k*4+t] = rise[src*4+t];
       }
       count++;

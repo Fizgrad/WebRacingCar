@@ -1,3 +1,5 @@
+import { woodlandLevels } from "../woodland";
+import { meadowLevels } from "../meadow";
 import { ShaderMaterial, TransformNode, type InstancedMesh, type Mesh } from "../../babylon";
 import { SceneryBodies } from "../../physics/scenery";
 import type { PhysicsWorld } from "../../physics/world";
@@ -40,10 +42,12 @@ export function buildHillside(ctx: RenderContext, phys: PhysicsWorld, map: Fengj
   const terrace = farmstead(scene, solid, "terrace");
   const flat = farmstead(scene, solid, "flat");
   const blades = ctx.grass.material instanceof ShaderMaterial ? ctx.grass.material : leaf;
-  const plants = { ...vergePlants(scene, leaf), brush: brambles(scene, leaf),
+  const plants = { ...vergePlants(scene, leaf, blades, daylight.quality), brush: brambles(scene, leaf),
     meadow: meadowGrass(scene, blades), sapling: broadleaf(scene, leaf, "sapling", daylight.quality) };
+  meadowLevels(plants.meadow,blades,daylight.quality,"meadow");
   const conifer = pine(scene, leaf), tree = broadleaf(scene, leaf, "tree", daylight.quality);
   const shrub = broadleaf(scene, leaf, "shrub", daylight.quality), stone = outcrop(scene, solid);
+  woodlandLevels(conifer,plants.brush,leaf,daylight.quality);
   const shadow = groundShade(scene, daylight, false, true);
   for (const source of [conifer, tree, shrub, stone, shadow, ...Object.values(plants), gable.mesh, terrace.mesh, flat.mesh]) {
     source.parent = root;
@@ -116,6 +120,19 @@ export function buildHillside(ctx: RenderContext, phys: PhysicsWorld, map: Fengj
         mesh.rotation.z = Math.atan(dx);
       }
       mesh.freezeWorldMatrix();
+      // Let the same crown shadow fall across the grass, kerb and car.
+      // The instanced plant owns the footprint for its entire lifetime.
+      if (source===tree || source===conifer || source===plants.sapling) {
+        const r = source===tree ? 2.12 : source===conifer ? 1.52 : 1.19;
+        ctx.landscape.shade.add(mesh,{x,z,r:w*r,h:h*(source===conifer ? 5.3 : 4.61),stem:true});
+      } else if (source===plants.brush || source===plants.flowers || source===plants.meadow) {
+        const brush = source===plants.brush;
+        for (let i=-1;i<=1;i++) {
+          const span = i*d*(brush ? 1.23 : .81);
+          ctx.landscape.shade.add(mesh,{x:x+span*Math.sin(yaw),z:z+span*Math.cos(yaw),
+            r:w*(brush ? .75 : .54),h:.54*h});
+        }
+      }
       meshes.push(mesh);
       return mesh;
     }

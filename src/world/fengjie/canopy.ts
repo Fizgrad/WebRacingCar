@@ -20,7 +20,7 @@ export function canopyShade(ground: Mesh, daylight: Daylight, street: StreetShad
   let dirty = true;
 
   function add(mesh: Mesh, crowns: Crown[]) {
-    for (const tree of crowns) if (tree.h>2) street.add(mesh,tree);
+    for (const tree of crowns) street.add(mesh,tree);
     patches.set(mesh, crowns);
     dirty = true;
     mesh.onDisposeObservable.addOnce(() => {

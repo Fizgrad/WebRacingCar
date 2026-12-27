@@ -1,5 +1,6 @@
 import { FreeCamera, TransformNode, Vector3 } from "../babylon";
 import type { RenderContext } from "../render/scene";
+import { landscapeFarPlane } from "../render/quality";
 import type { CarSpec } from "../vehicle/cars";
 import { createCarModel } from "../vehicle/model";
 
@@ -9,7 +10,7 @@ export function createCarPreview(ctx: RenderContext, spawn: { position: Vector3;
   const { scene, daylight } = ctx;
   const camera = new FreeCamera("menu.camera", new Vector3(0, 1.29, -7), scene);
   camera.detachControl();
-  camera.maxZ = 960;
+  camera.maxZ = landscapeFarPlane;
   camera.minZ = 0.1;
   scene.activeCamera = camera;
   const stage = new TransformNode("menu.stage", scene);

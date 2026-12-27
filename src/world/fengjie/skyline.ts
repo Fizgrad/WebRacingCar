@@ -58,9 +58,9 @@ function apartmentMaterial({ scene, daylight }: RenderContext) {
       ${daylightGLSL}
       ${valleyMistGLSL}
       uniform vec3 cameraPosition;
+      varying vec3 p,n;
       ${windowsGLSL}
       ${coatingsGLSL}
-      varying vec3 p,n;
       varying vec2 st;
       varying vec4 paint;
       void main(){
@@ -120,9 +120,10 @@ function apartmentMaterial({ scene, daylight }: RenderContext) {
           else if(paint.a<4.5)finish=mix(color,reflection(view,N,.37),.46);
           color=mix(finish,color,smoothstep(68.,209.,d));
         }
+        color*=valleyLight(p+cameraPosition);
         if(paint.a>5.5)color=mix(color,paint.rgb,1.-smoothstep(.36,.74,skyColor.g));
-        float fog=valleyMist(d,p.y+cameraPosition.y);
-        gl_FragColor=vec4(mix(softHighlights(color),valleyAir(normalize(p)),fog),opacity);
+        float fog=valleyMist(p,cameraPosition);
+        gl_FragColor=vec4(mix(softHighlights(color),airAlong(p,cameraPosition),fog),opacity);
       }`,
   },{attributes:["position","normal","uv","color"],uniforms:[...relativeUniforms],needAlphaBlending:true});
   daylight.bind(mat);

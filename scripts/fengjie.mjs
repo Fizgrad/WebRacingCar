@@ -183,6 +183,44 @@ function verifyTerrainSeams() {
   console.log("Mountain LOD rings meet at every shared vertex");
 }
 
+// Cross actual 48 m snap lines in both directions. Evaluate both versions
+// at the exact boundary so a gradual morph is not mistaken for a jump.
+function verifyGridSnaps() {
+  const mesh = scene.getMeshByName("fengjie.terrain");
+  let total = 0;
+  for (const [x,z,dx,dz] of [[-1562,-2616,0,1],[-120,-3278,1,0],
+    [5352,-4584,1,1],[24,-72,1,1]]) {
+    const samples = new Map();
+    for (const side of [-.01,.01]) {
+      const centre = {x:x+dx*side,z:z+dz*side};
+      county.follow(centre,0);
+      assert.ok(gap(daylight.terrainFocus,centre)<.001);
+      const xyz = mesh.getVerticesData("position"), n = mesh.getVerticesData("normal");
+      const uv = mesh.getVerticesData("uv"), cut = mesh.getVerticesData("uv3");
+      const limits = mesh.getVerticesData("uv2"), parent = mesh.getVerticesData("parentSurface");
+      for (let k=0,j=0;k<xyz.length;k+=3,j+=2) {
+        const u = mesh.position.x+xyz[k], v = mesh.position.z+xyz[k+2];
+        const key = u+32768*v;
+        const range = Math.max(Math.abs(u-x),Math.abs(v-z));
+        const t = Math.max(0,Math.min(1,(range-limits[j])/(limits[j+1]-limits[j])));
+        const f = t*t*(3-2*t);
+        const height = xyz[k+1]+f*uv[j+1]-(1-f)*cut[j]-f*cut[j+1];
+        const nx = (1-f)*n[k]+f*parent[k], nz = (1-f)*n[k+2]+f*parent[k+1];
+        const paving = (1-f)*uv[j]+f*parent[k+2];
+        const prev = samples.get(key);
+        if (prev) {
+          assert.ok(Math.abs(height-prev.height)<.0001,"height popped at "+u+","+v);
+          assert.ok(Math.hypot(nx-prev.nx,nz-prev.nz)<.0001,"slope popped at "+u+","+v);
+          assert.ok(Math.abs(paving-prev.paving)<.0001,"paving popped at "+u+","+v);
+          total++;
+        } else if (side<0) samples.set(key,{ height,nx,nz,paving });
+      }
+    }
+  }
+  assert.ok(total>50000);
+  console.log(total,"stable terrain heights, gradients and paving at four grid crossings");
+}
+
 // Change both the stream centre and the player's range. The near edge
 // must remain welded, and shared vertices must keep their lighting too.
 function verifyForestRidges() {
@@ -1468,6 +1506,7 @@ try {
     verifyStructures();
     verifyToll();
     verifyTerrainSeams();
+    verifyGridSnaps();
     verifyForestRidges();
     verifyTerrainContact();
     verifyHillStart();

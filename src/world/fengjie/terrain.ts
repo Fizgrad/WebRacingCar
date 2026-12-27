@@ -5,7 +5,7 @@ import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
 import { shoals } from "../../render/river";
 import { waterSurface } from "../terrain";
-import { SceneryMesh } from "../sceneryMesh";
+import { farthestRidge } from "../../render/quality";
 import { planted } from "./west";
 import { plazaWidth } from "./toll";
 import { ease, type Fengjie } from "./land";
@@ -13,11 +13,11 @@ import { baimaBank, courtPaving } from "./housing";
 import { canopyShade } from "./canopy";
 import type { Projection } from "./network";
 
-const STEP = 3, NEAR = 144;
-export const SNAP = 48, RIDGE_JOIN = 576;
+const STEP = 3, NEAR = 240;
+export const SNAP = 48, RIDGE_JOIN = 720;
 // Roads begin to sink into the fog at 441 m. Keep the 12 m grid until
 // then instead of excavating big notches in the 24 m mountainside.
-const ROAD_RING = 504;
+const ROAD_RING = 552;
 // Keep the cell count a power of two. The height field addresses grid
 // edges in normalized coordinates. At 1/48 a vertical wheel ray could
 // fall through a shared vertex because of floating-point rounding.
@@ -58,7 +58,7 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
   let inner = 0;
   // Every spacing divides SNAP, so even the far crest stays fixed in
   // world space as the car moves. The old 96 m grid shifted half a cell.
-  for (const [step, radius] of [[STEP, NEAR], [6, 240], [12, ROAD_RING], [SNAP/2, RIDGE_JOIN]]) {
+  for (const [step, radius] of [[STEP, NEAR], [6, 384], [12, ROAD_RING], [SNAP/2, RIDGE_JOIN]]) {
     const first = vertices.length / 3;
     const span = 2 * radius / step + 1;
     const index: number[] = [];
@@ -91,12 +91,13 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
       // vertices, opening triangular holes on steep slopes.
       const rim = !col || !row || col === span - 1 || row === span - 1;
       const x = rim ? 0 : col % 2, z = rim ? 0 : row % 2;
-      neighbours.push(at(-1, 0), at(1, 0), at(0, -1), at(0, 1), at(-x, z), at(x, -z));
+      neighbours.push(at(-x, z), at(x, -z));
       // Include the camera boom and half a snap in the margin on both
       // sides. The coarser ring cannot start morphing a shared edge.
-      const start = radius === ROAD_RING ? radius - 60 : Math.max(inner + 36, radius - 76);
-      // The outer ring has only three rows and an already welded rim.
-      spans.push(start, Math.max(start + 24, radius - 36));
+      const start = Math.max(PATCH + SNAP/2, inner + 36, radius - 108);
+      // Include the final odd row of the 24 m grid in the fully morphed
+      // band. A tight three-row outer ring can never cover a full snap.
+      spans.push(start, radius - Math.max(36, SNAP/2 + step + 6));
     }
     // A rolling grid retains the overlap after the centre moves. Its stride
     // covers the whole ring, so live samples never evict one another.
@@ -118,6 +119,8 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
   const normals = new Float32Array(positions.length);
   const ranges = Float32Array.from(spans);
   const adjacent = Uint32Array.from(neighbours);
+  const parentSurface = new Float32Array(positions.length);
+  const gradients = new Float32Array(positions.length);
 
   function sample(x: number, z: number, level: Level, map: Fengjie) {
     const { unit, stride, keys, height, paving } = level;
@@ -148,7 +151,7 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
       // The school faces a rural road, beyond the regular town paving.
       const yard = campus ? 1 - ease(15**2,19**2,(x-campus.x)**2 + (z-campus.z)**2) : 0;
       const shops = arcade ? 1 - ease(21**2,29**2,(x-arcade.x)**2 + (z-arcade.z)**2) : 0;
-      const court = unit<=6 && apron<1 && map.nearTown(x,z) ? courtPaving(map,x,z) : 0;
+      const court = apron<1 && map.nearTown(x,z) ? courtPaving(map,x,z) : 0;
       paving[slot] = Math.max(apron, court, yard, shops, map.plaza(x, z), map.courtyard(x, z));
     }
     return slot;
@@ -188,38 +191,43 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
 
   function update(cx: number, cz: number, map: Fengjie) {
     for (const level of levels) {
+      const {height,unit} = level;
+      const coarse = unit*2;
+      const at = (x: number,z: number) => height[sample(x,z,level,map)];
       for (let i = level.first; i < level.end; i++) {
-        const x = positions[i * 3] + cx, z = positions[i * 3 + 2] + cz;
-        const slot = sample(x, z, level, map);
-        positions[i * 3 + 1] = level.height[slot];
-        uvs[i * 2] = level.paving[slot];
-        cuts[i * 2] = level.cuts[slot * 2];
-        cuts[i * 2 + 1] = level.cuts[slot * 2 + 1];
+        const k = i*3;
+        const x = positions[k] + cx, z = positions[k+2] + cz;
+        const slot = sample(x,z,level,map);
+        positions[k+1] = height[slot];
+        uvs[i*2] = level.paving[slot];
+        cuts[i*2] = level.cuts[slot*2];
+        cuts[i*2+1] = level.cuts[slot*2+1];
+        // Use world neighbours even at the edge of a ring. One-sided
+        // differences changed the illumination every time the grid moved.
+        normals[k] = (at(x-unit,z)-at(x+unit,z))/(2*unit);
+        normals[k+1] = 1;
+        normals[k+2] = (at(x,z-unit)-at(x,z+unit))/(2*unit);
+        if (x%coarse===0 && z%coarse===0) {
+          gradients[k] = (at(x-coarse,z)-at(x+coarse,z))/(2*coarse);
+          gradients[k+1] = (at(x,z-coarse)-at(x,z+coarse))/(2*coarse);
+          gradients[k+2] = level.paving[slot];
+        }
       }
     }
-    // Central differences give the same normal on both triangles at a
-    // shared vertex. UV.y holds a visual height delta only beyond 68 m.
-    for (let i = 0, k = 0; i < positions.length; i += 3, k += 6) {
-      const a = adjacent[k] * 3, b = adjacent[k + 1] * 3;
-      const c = adjacent[k + 2] * 3, d = adjacent[k + 3] * 3;
-      normals[i] = (positions[a + 1] - positions[b + 1]) / Math.max(1, positions[b] - positions[a]);
-      normals[i + 1] = 1;
-      normals[i + 2] = (positions[c + 1] - positions[d + 1]) / Math.max(1, positions[d + 2] - positions[c + 2]);
-      // Identical lighting on both copies of the seam, including the
-      // edge vertices which collapse onto the same 48 m coordinates.
-      if (Math.max(Math.abs(positions[i]),Math.abs(positions[i+2])) === RIDGE_JOIN) {
-        const x = cx+positions[i], z = cz+positions[i+2];
-        normals[i] = (map.elevation(x-SNAP,z)-map.elevation(x+SNAP,z))/(2*SNAP);
-        normals[i+2] = (map.elevation(x,z-SNAP)-map.elevation(x,z+SNAP))/(2*SNAP);
+    // Interpolate elevation, grade, road cut and paving along exactly the
+    // same parent edge. Leave wheel heights and the fine normals intact.
+    for (let i=0,k=0; i<positions.length; i+=3,k+=2) {
+      const l = adjacent[k], r = adjacent[k+1];
+      uvs[k+1] = (positions[l*3+1]+positions[r*3+1])*.5-positions[i+1];
+      cuts[k+1] = (cuts[l*2+1]+cuts[r*2+1])*.5;
+      for (let j=0;j<3;j++) parentSurface[i+j] = (gradients[l*3+j]+gradients[r*3+j])*.5;
+      if (Math.max(Math.abs(positions[i]),Math.abs(positions[i+2]))===RIDGE_JOIN) {
+        normals[i] = parentSurface[i];
+        normals[i+2] = parentSurface[i+1];
       }
-      const l = adjacent[k + 4] * 3, r = adjacent[k + 5] * 3;
-      uvs[k / 3 + 1] = (positions[l + 1] + positions[r + 1]) * .5 - positions[i + 1];
-      // Interpolate the same two parent samples as the height morph.
-      // Parent vertices point to themselves, so their values stay intact.
-      cuts[k / 3 + 1] = (cuts[adjacent[k+4]*2+1] + cuts[adjacent[k+5]*2+1]) * .5;
     }
   }
-  return { positions, indices, uvs, cuts, normals, ranges, update, prefetch, warm };
+  return { positions, indices, uvs, cuts, normals, ranges, parentSurface, update, prefetch, warm };
 }
 
 export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie) {
@@ -227,7 +235,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const { world, rapier } = phys;
   const campus = map.sites.find(site => site.kind === "school");
   const arcade = map.sites.find(site => site.kind === "yangyang");
-  const { positions, indices, uvs, cuts, normals, ranges, update, prefetch, warm } = terrainGrid(campus,arcade);
+  const { positions, indices, uvs, cuts, normals, ranges, parentSurface, update, prefetch, warm } = terrainGrid(campus,arcade);
   const mesh = new Mesh("fengjie.terrain", scene);
   const shade = canopyShade(mesh, daylight, landscape.shade, positions.length / 3, NEAR, STEP);
   mesh.material = landscape.ground;
@@ -236,9 +244,30 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   mesh.alwaysSelectAsActiveMesh = true;
   const water = waterSurface(scene, daylight, true);
   const updateBanks = shoals(scene, water, map);
-  const sheet = new SceneryMesh();
-  sheet.quad([0, 0, 0], [-828, 0, -828], [-828, 0, 828], [828, 0, 828], [828, 0, -828]);
-  const river = sheet.mesh(scene, "fengjie.yangtze", water);
+  // Match the land's survey grid and diagonal up to the last visible
+  // inlet. Short edges also preserve the precision of grazing reflections.
+  const outer = Math.ceil((farthestRidge+192)/SNAP);
+  const side = 2*outer+1;
+  const sheet = new VertexData();
+  const surface = sheet.positions = new Float32Array(side*side*3);
+  const faces = sheet.indices = new Uint16Array((side-1)**2*6);
+  let k = 0;
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) {
+    const a = j*side+i;
+    surface[3*a] = (i-outer)*SNAP;
+    surface[3*a+2] = (j-outer)*SNAP;
+    if (i===side-1 || j===side-1) continue;
+    faces[k++] = a;
+    faces[k++] = a+side;
+    faces[k++] = a+1;
+    faces[k++] = a+1;
+    faces[k++] = a+side;
+    faces[k++] = a+side+1;
+  }
+  const river = new Mesh("fengjie.yangtze",scene);
+  sheet.applyToMesh(river);
+  river.isPickable = false;
+  river.material = water;
 
   // The uniform inner grid uses the same diagonal as Rapier's height
   // field. No need to rebuild a triangle BVH on every snap.
@@ -250,6 +279,8 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   let collider: ReturnType<typeof world.createCollider> | undefined;
 
   function follow(x: number, z: number, velocity?: Vec2) {
+    daylight.terrainFocus.set(x,0,z);
+    water.setFloat("ridgeLimit",daylight.quality.visibleRange.ridge);
     const cx = Math.round(x / SNAP) * SNAP, cz = Math.round(z / SNAP) * SNAP;
     if (collider && mesh.position.x === cx && mesh.position.z === cz) {
       if (velocity) prefetch(cx, cz, x-cx, z-cz, velocity, map);
@@ -268,11 +299,13 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       data.uvs3 = cuts;
       data.normals = normals;
       data.applyToMesh(mesh, true);
+      mesh.setVerticesData("parentSurface",parentSurface,true,3);
     } else {
       mesh.updateVerticesData("position", positions);
       mesh.updateVerticesData("uv", uvs);
       mesh.updateVerticesData("uv3", cuts);
       mesh.updateVerticesData("normal", normals);
+      mesh.updateVerticesData("parentSurface",parentSurface);
       world.removeCollider(collider, false);
     }
     // Rapier stores a column of Z samples for each X, while the render

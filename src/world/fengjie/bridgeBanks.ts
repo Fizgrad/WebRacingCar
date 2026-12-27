@@ -67,7 +67,7 @@ export function bridgeBanks(map: Fengjie, size: number) {
           const height = Math.min(edge*.43, (.74+1.47*age+patch)*Math.min(1.3,edge/6));
           const uphill = Math.atan2(tx,tz)+(across<0 ? -1 : 1)*Math.PI/2;
           const slope = Math.min(.93,Math.max(0,(y-street.y)/Math.max(1,edge-2.6)));
-          grove.plant(x-x0,y-.11,z-z0,height,bankScrub,uphill+.39*Math.sin(turn),false,slope);
+          grove.plant(x-x0,y-.11,z-z0,height,bankScrub,uphill+.39*Math.sin(turn),slope);
           shade?.push({x,z,h:height,r:height*.84});
         }
       }

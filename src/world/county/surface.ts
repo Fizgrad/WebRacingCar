@@ -74,9 +74,9 @@ void main(){
  if(dot(V,N)<0.)N=-N;
  if (st.x < -11.) {
    vec3 facade=windows(st,paint,n,-p);
-   float mist=valleyMist(dist,p.y+cameraPosition.y);
+   float mist=valleyMist(p,cameraPosition);
    if(horizonLimits.z<.5) mist=max(.37*smoothstep(34.,168.,dist)+.064,mist);
-   gl_FragColor=vec4(mix(softHighlights(facade),valleyAir(-V),mist),1.);
+   gl_FragColor=vec4(mix(softHighlights(facade*valleyLight(p+cameraPosition)),airAlong(p,cameraPosition),mist),1.);
    return;
  }
  vec2 uv=vec2(local.x+.93*local.z,local.y);
@@ -241,7 +241,7 @@ void main(){
  // Kerbs, drainage grids and tactile strips share one projection
  // with the adjacent road. A wet paving slab catches light at grazing angles.
  if(paving && horizonLimits.z>1.5) {
-   float shade=streetShadow(p.xz+cameraPosition.xz);
+   float shade=streetShadow(p.xz+cameraPosition.xz,cameraPosition.xz);
    float stone=smoothstep(.34,.86,N.y);
    float wet=climate.z*stone*smoothstep(.21,.7,grit.g*.32+wear.b*.68);
    // Exposed quartz on flamed granite, brighter on dry slab edges.
@@ -256,8 +256,8 @@ void main(){
    c*=1.-vec3(.417,.361,.26)*shade;
    c*=.81+.19*smoothstep(-2.42,-2.2,local.z);
  }
- float fog=valleyMist(dist,p.y+cameraPosition.y);
- gl_FragColor=vec4(mix(softHighlights(c),valleyAir(-V),fog),1.);
+ float fog=valleyMist(p,cameraPosition);
+ gl_FragColor=vec4(mix(softHighlights(c*valleyLight(p+cameraPosition)),airAlong(p,cameraPosition),fog),1.);
 }`;
 
 // Beyond the shop windows a brick or tile is smaller than a pixel.
@@ -265,11 +265,11 @@ void main(){
 const farSource = `
 precision highp float;
 ${daylightGLSL}
+uniform vec3 cameraPosition;
+varying vec3 p,n;
 ${windowsGLSL}
 ${valleyMistGLSL}
-uniform vec3 cameraPosition;
 uniform sampler2D signs;
-varying vec3 p,n;
 varying vec2 st;
 varying vec4 paint;
 void main() {
@@ -283,8 +283,8 @@ void main() {
   vec3 c = base*((.14+.71*skyColor)*(.76+.21*N.y)+sunColor*.69*max(dot(N,sunDir),0.));
   if (paint.a>5.5) c=mix(c,base,.68);
   if (st.x < -11.) c = windows(st,paint,n,-p);
-  float mist = valleyMist(d,p.y+cameraPosition.y);
-  gl_FragColor = vec4(mix(softHighlights(c),valleyAir(normalize(p)),mist),opacity);
+  float mist = valleyMist(p,cameraPosition);
+  gl_FragColor = vec4(mix(softHighlights(c*valleyLight(p+cameraPosition)),airAlong(p,cameraPosition),mist),opacity);
 }`;
 
 /** The detailed and distant shopfronts use the same small sign atlas. */

@@ -1,6 +1,7 @@
 import { coatingsGLSL } from "./coatings";
 import { MeshBuilder, Scene, ShaderMaterial } from "../babylon";
 import { cloudGLSL, Daylight, daylightGLSL, moonGLSL } from "../render/daylight";
+import { valleyLightGLSL } from "../render/valleyLight";
 import { streetShadeGLSL, type StreetShade } from "../render/streetShade";
 import type { CarSpec } from "./cars";
 import { rimScale } from "./wheels";
@@ -35,6 +36,7 @@ ${streetShadeGLSL}
 #endif
 #ifdef MOVING_CLOUDS
 ${cloudGLSL}
+${valleyLightGLSL}
 #endif
 uniform vec3 cameraPosition;
 uniform float brake, reversing, rollSpeed;
@@ -66,7 +68,8 @@ vec3 reflection(vec3 r, float roughness) {
   land *= lit + .167*foliage;
   vec3 env = mix(land, zenith(r), smoothstep(-.015,.02,ridge));
   #ifdef MOVING_CLOUDS
-    float cover = smoothstep(.451,.646,cloudBank(cloudUV(r)));
+    vec2 deck = horizonLimits.z>1.5 ? cloudDeck(cameraPosition-vEye,r) : cloudUV(r);
+    float cover = smoothstep(.451,.646,cloudBank(deck));
     env += vec3(.822,.733,.656) * moonReflection(r);
     env = mix(env,haze + .135*sunColor,.82 * cover * smoothstep(.093,.205,r.y));
   #endif
@@ -429,7 +432,14 @@ void main() {
     c = mix(c,ring,.84*spinning);
   }
   #ifdef STREET_SHADE
-    if (finish<3.5 || carbonFibre || wheel) c *= 1.-vec3(.326,.27,.19)*streetShadow((cameraPosition.xz-vEye.xz));
+    if (finish<3.5 || carbonFibre || wheel) c *= 1.-vec3(.326,.27,.19)*streetShadow(cameraPosition.xz-vEye.xz,cameraPosition.xz);
+  #endif
+  #ifdef MOVING_CLOUDS
+    // Keep the reflected environment and the lamps luminous while the
+    // paint and rubber pass into the same shade as the road.
+    if (fine && (paint || carbonFibre || wheel || finish<.5)) {
+      c *= mix(vec3(1.),valleyLight(cameraPosition-vEye),.87-.47*grazing);
+    }
   #endif
   #ifdef TINTED_GLASS
     gl_FragColor = vec4(softHighlights(c), min(1.,alpha));

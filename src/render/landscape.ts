@@ -1,3 +1,4 @@
+import { terrainGridGLSL } from "./terrainGrid";
 import { groundCover, coverDetailGLSL } from "./groundCover";
 import { crushedStone } from "./aggregate";
 import { asphaltGLSL } from "./asphalt";
@@ -6,7 +7,7 @@ import { coverGLSL, roadSurfaceGLSL } from "./roadSurface";
 import { lampGLSL, pavementLights } from "./lamps";
 import { streetShade, streetShadeGLSL } from "./streetShade";
 import { roadPaintGLSL } from "./roadPaint";
-import { forestCover, forestGLSL, mountainProjectionGLSL } from "./forest";
+import { forestCover, forestGLSL } from "./forest";
 import { elevationGLSL } from "../world/elevation";
 import { Scene, ShaderMaterial } from "../babylon";
 import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "./relative";
@@ -26,15 +27,13 @@ attribute vec2 uv2, uv3;
 #endif
 #ifdef MEADOW
   attribute vec3 normal;
+  ${terrainGridGLSL}
   attribute float canopy;
   varying vec3 terrainNormal;
   ${elevationGLSL}
   uniform float rolling, mapped;
 #endif
 ${relativeGLSL}
-#ifdef MEADOW
-  ${mountainProjectionGLSL}
-#endif
 ${coverGLSL}
 varying float overhead;
 uniform mat4 world;
@@ -56,10 +55,8 @@ void main() {
   #ifdef MEADOW
     terrainNormal = normal;
     if (mapped > .5) {
-      float range = max(abs(toSurface.x),abs(toSurface.z));
-      float morph = smoothstep(uv2.x,uv2.y,range);
-      // Lower only the rendered soil. Keep the wheel height field unchanged.
-      toSurface.y += road.y * morph - mix(uv3.x,uv3.y,morph);
+      float morph = fitTerrain(world[3].xyz+position,uv2,uv3,road.y,toSurface,terrainNormal);
+      road.x = mix(road.x,parentSurface.z,morph);
       road.y = canopy;
     }
     toSurface.y += rolling * elevation((world * vec4(position,1.)).xz);
@@ -71,10 +68,8 @@ void main() {
     }
   #endif
   overhead = coverAt(toSurface+cameraPosition);
-  #ifdef MEADOW
-    gl_Position = mapped > .5 ? projectMountain(toSurface) : projectRelative(toSurface);
-  #else
-    gl_Position = projectRelative(toSurface);
+  gl_Position = projectRelative(toSurface);
+  #ifndef MEADOW
     streetClip = gl_Position.xyw;
   #endif
 }
@@ -147,7 +142,7 @@ vec3 aerial(vec3 color, float dist) {
 // Project the low beams onto the same asphalt and verge as the daylight.
 // The soft far cutoff and weak spill keep the centre line legible at dusk.
 vec3 lowBeams(vec3 surface) {
-  surface *= 1.-vec3(.36,.31,.21)*streetShadow(toSurface.xz+cameraPosition.xz);
+  surface *= 1.-vec3(.36,.31,.21)*streetShadow(toSurface.xz+cameraPosition.xz,cameraPosition.xz);
   surface *= mix(vec3(1.),vec3(.465,.524,.64),overhead*(.48+.52*climate.x));
   float dusk = max(overhead*.82,max(.45*climate.z,1. - smoothstep(.25,.748,climate.x)));
   if (dusk < .005) return surface;
@@ -223,6 +218,7 @@ vec3 hillside(vec3 world, vec3 n, float dist) {
     float cover = smoothstep(.38*horizonLimits.y,.84*horizonLimits.y,dist);
     cover *= smoothstep(1.,21.,world.y)*(1.-smoothstep(.32,.61,slope+.16*(brush.b-.5)));
     if (cover > .0) lit = mix(lit,forestColor(world,n,canopy,brush),cover);
+    lit = cliffCover(lit,world,n,dist);
   #endif
   return lit;
 }
@@ -250,9 +246,10 @@ void main() {
   if (paving < 1.) surface = hillside(toSurface+cameraPosition,n,dist);
   if (paving > .0) surface = mix(surface,field(p,1.),paving);
   float shade = road.y * (1.-smoothstep(61.,102.,dist)) * (.44+.56*climate.x);
+  surface *= valleyLight(toSurface+cameraPosition);
   surface *= 1. - vec3(.51,.44,.356)*shade*(1.-.31*climate.z);
-  float fog = valleyMist(dist,toSurface.y+cameraPosition.y);
-  vec3 color = mix(lowBeams(surface),valleyAir(normalize(toSurface)),fog);
+  float fog = valleyMist(toSurface,cameraPosition);
+  vec3 color = mix(lowBeams(surface),airAlong(toSurface,cameraPosition),fog);
   if (dist > 325.) {
     vec3 land = mountainSurface(toSurface+cameraPosition,n,toSurface,vec2(0.));
     color = mix(color,land,smoothstep(325.,498.,dist));
@@ -331,13 +328,24 @@ void main() {
   #endif
   vec2 footprint = clamp(span,vec2(.003),vec2(.231,1.35));
   // Keep the far bank's streets after the lane lines become subpixel.
+  float paintEnd = 225.+56.*horizonLimits.z;
   vec3 distant = vec3(.285,.306,.341)*(.51+.61*skyColor);
-  float fog = valleyMist(dist,toSurface.y+cameraPosition.y);
+  if (horizonLimits.z>.5 && dist>paintEnd*.56) {
+    // Mip-filtered colour and soft worn tracks survive even when individual
+    // dashes no longer span a pixel. Match the nearby tar in sun and shade.
+    vec2 pavementUV = toSurface.xz+cameraPosition.xz;
+    vec4 binder = texture2D(noiseMap,pavementUV*.009);
+    float glint = pow(1.-abs(dot(view,roadNormal)),4.);
+    float shade = .807+.275*sunlight(pavementUV)+.117*(binder.g-.5);
+    vec3 aggregate = asphalt.g*vec3(.694,.747,.779)*shade;
+    distant = aggregate+skyColor*glint*(.027+.048*climate.z);
+  }
+  float fog = valleyMist(toSurface,cameraPosition);
   // A fully fogged road over a darker distant ridge would still read
   // as a dashed line suspended in the air.
   if (section.x != 0. && detail.x < 4.5 && dist > 544.) discard;
-  if (section.x != 0. && dist > 225.) {
-    gl_FragColor = vec4(mix(distant,valleyAir(-view),fog),1.);
+  if (section.x != 0. && dist > paintEnd) {
+    gl_FragColor = vec4(mix(distant*valleyLight(toSurface+cameraPosition),airAlong(toSurface,cameraPosition),fog),1.);
     return;
   }
   float x = abs(road.x);
@@ -422,7 +430,7 @@ void main() {
   float sparkle = pow(facing, 193.)*(.16+.68*wet);
   if (high) {
     // Polished tracks pick up a long soft highlight even in dry light.
-    float open = 1.-.96*streetShadow(p);
+    float open = 1.-.96*streetShadow(p,cameraPosition.xz);
     sheen *= open*(.34+.42*worn+.29*wet);
     sparkle *= open*(.19+.86*wet);
   }
@@ -434,7 +442,8 @@ void main() {
   float reflection = graze * (.202 + .315*wet + .077*worn);
   float detailWeight = smoothstep(.024,.073,reflection*skyline);
   if (detailWeight > 0.) {
-    float cloud = smoothstep(.464,.63,cloudBank(cloudUV(reflected)));
+    vec2 cloudPoint = high ? cloudDeck(toSurface+cameraPosition,reflected) : cloudUV(reflected);
+    float cloud = smoothstep(.464,.63,cloudBank(cloudPoint));
     skyLight = mix(skyLight,haze+.105*sunColor,.76*cloud*detailWeight);
     skyLight += vec3(.73,.681,.582) * moonReflection(reflected) * (1.-.63*cloud)*detailWeight;
   }
@@ -452,8 +461,7 @@ void main() {
   // in metres, independent of the spline density and chunk boundaries.
   float aa = footprint.x, alongAA = footprint.y;
   float dashAA = max(.003,span.y);
-  // County roads already fade to the distant surface at 136–225 m.
-  // Fade all their markings with that surface exactly once.
+  // Fade the markings once with the road rather than separately.
   float ink = section.x != 0. ? 1. : 1.-smoothstep(72.,181.,dist);
   float solid = code > .5 ? 1.-smoothstep(18.,20.,gap) : 0.;
   float startInk = code < 8. ? 0. : (code >= 24. ? 1.4 : 4.83);
@@ -554,9 +562,9 @@ void main() {
   else {
     float ripple = clamp(.31*fine.g+.48*seams.g+.21*dust.r+.54*stone.b+.45*rings.y,0.,1.);
     vec3 specular = wetLights(toSurface,n,view,wet,ripple);
+    tar = mix(tar,distant,smoothstep(.605*paintEnd,paintEnd,dist))*valleyLight(toSurface+cameraPosition);
     tar += specular*(1.-smoothstep(-.25,.53,edge))*(1.-smoothstep(26.,76.,dist));
-    tar = mix(tar,distant,smoothstep(136.,225.,dist));
-    gl_FragColor = vec4(mix(lowBeams(tar),valleyAir(-view),fog),1.);
+    gl_FragColor = vec4(mix(lowBeams(tar),airAlong(toSurface,cameraPosition),fog),1.);
   }
 }
 `;
@@ -573,7 +581,7 @@ export function createLandscape(scene: Scene, light: Daylight) {
     const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
       defines: fragmentSource === groundSource ? ["#define MEADOW"] :
         scene.getEngine().getCaps().standardDerivatives ? ["#define ROAD_DERIVATIVES"] : [],
-      attributes: fragmentSource === groundSource ? ["position", "normal", "uv", "uv2", "uv3", "canopy"] : ["position", "uv", "uv2", "uv3", "uv4", "uv5"],
+      attributes: fragmentSource === groundSource ? ["position", "normal", "uv", "uv2", "uv3", "canopy", "parentSurface"] : ["position", "uv", "uv2", "uv3", "uv4", "uv5"],
       uniforms: [...relativeUniforms],
     });
     light.bind(mat);
@@ -590,7 +598,9 @@ export function createLandscape(scene: Scene, light: Daylight) {
   const ground = surface("landscape.meadow", groundSource);
   const crowns = forestCover(scene);
   ground.setTexture("crowns",crowns);
-  ground.zOffset = 4;
+  ground.setVector3("terrainFocus",light.terrainFocus);
+  // Offset only the road. A slope bias on the ground exposes buried
+  // vegetation along steep contours when the next ring takes over.
   ground.setFloat("rolling", 0);
   ground.setFloat("mapped", 0);
   const road = surface("landscape.asphalt", roadSource);

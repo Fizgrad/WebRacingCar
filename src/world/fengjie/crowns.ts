@@ -134,3 +134,44 @@ export function leafVeins(scene: Scene) {
   atlas.wrapU = atlas.wrapV = RawTexture.WRAP_ADDRESSMODE;
   return atlas;
 }
+
+/** Slender forks instead of broadleaf silhouettes on the pine tips.
+ * Pack bent needle normals and their tips in the same format as leafSpray. */
+export function pineSpray(scene: Scene) {
+  const existing = scene.getTextureByName("fengjie.pineSpray");
+  if (existing) return existing;
+  const size = 256, rng = random(34351);
+  const pixels = new Uint8ClampedArray(size*size*4);
+  function needle(x: number,y: number,a: number,length: number,w: number,light: number) {
+    const s = Math.sin(a), c = Math.cos(a);
+    for (let t=0;t<length;t+=.69) {
+      const along = t/length;
+      const radius = w*(1-.73*along*along);
+      for (let u=-radius;u<=radius;u+=.72) {
+        const i = Math.round(x+s*t+c*u), j = Math.round(y+c*t-s*u);
+        if (i<1 || i>=size-1 || j<1 || j>=size-1) continue;
+        const k = 4*(j*size+i);
+        pixels[k] = 128+s*104;
+        pixels[k+1] = 128+c*97;
+        pixels[k+2] = light*(.66+.51*along);
+        pixels[k+3] = 255;
+      }
+    }
+  }
+  needle(128,5,0,216,4,84);
+  for (let i=0;i<21;i++) {
+    const t = i/21, y = 13+186*t;
+    const a = (i%2 ? 1 : -1)*(1.146-.58*t+.24*rng());
+    const length = (82+26*rng())*(1-.72*t*t);
+    needle(128,y,a,length,2.13,104);
+    for (let j=0;j<56;j++) {
+      const r = length*(.039+.96*rng());
+      const d = a+(j%2 ? 1 : -1)*(.33+.93*rng());
+      needle(128+Math.sin(a)*r,y+Math.cos(a)*r,d,9+21*rng(),.87+1.27*rng(),92+77*rng()+39*t);
+    }
+  }
+  const texture = RawTexture.CreateRGBATexture(new Uint8Array(pixels.buffer),size,size,scene,true,false);
+  texture.name = "fengjie.pineSpray";
+  texture.wrapU = texture.wrapV = RawTexture.CLAMP_ADDRESSMODE;
+  return texture;
+}

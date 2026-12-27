@@ -4,7 +4,7 @@ import type { Daylight } from "./daylight";
 
 interface Block extends Vec2 { yaw: number; w: number; d: number; h: number }
 
-interface Tree extends Vec2 { h: number; r: number }
+interface Tree extends Vec2 { h: number; r: number; stem?: boolean }
 interface Span { start: Vec2; end: Vec2; from: number; to: number; width: number }
 type Caster = Block | Tree | Span;
 
@@ -84,6 +84,14 @@ export function streetShade(scene: Scene, light: Daylight) {
     const sin = dx/Math.max(.001,stretch), cos = dz/Math.max(.001,stretch);
     const w = Math.max(1,tree.r*scale), l = w*(1+.36*stretch);
     const u = scale*a+size/2, v = scale*b+size/2;
+    if (u+l<0 || u-l>size || v+l<0 || v-l>size) return;
+    if (tree.stem) {
+      const h = tree.h*.63;
+      project({x:tree.x,z:tree.z,h,w:Math.min(.37,.053*tree.h),d:.23,yaw:0});
+    }
+    // Break the outline into overlapping lobes. Use the planted root for
+    // the phase so the pattern stays fixed when the mask recentres.
+    const yaw = Math.sin(tree.x*.25+tree.z*.617)*3.1;
     const lastX = Math.min(size,u+l), lastZ = Math.min(size,v+l);
     for (let j=Math.max(0,Math.ceil(v-l)); j<lastZ; j++) {
       for (let i=Math.max(0,Math.ceil(u-l)); i<lastX; i++) {
@@ -91,10 +99,26 @@ export function streetShade(scene: Scene, light: Daylight) {
         const along = ((i-u)*sin+(j-v)*cos)/l;
         const d = across*across + along*along;
         if (d>=1.) continue;
-        const gaps = Math.sin(11*along+5*across)*Math.sin(13*across-4*along);
-        const shade = Math.min(1,1.24-d+.47*gaps);
+        const gaps = Math.sin(11*along+5*across+yaw)*Math.sin(13*across-4*along);
+        const lobes = Math.sin(6*along-yaw)*Math.cos(8*across+yaw);
+        const shade = Math.min(1,1.36-1.29*d+.39*gaps+.32*lobes);
         const k = 4*(j*size+i);
         if (shade>0.) bytes[k] = Math.max(bytes[k],Math.round(218*shade));
+      }
+    }
+  }
+
+  // A soft footprint at the actual root is independent of the sunlit
+  // crown. Stones also use this mask to sit firmly in a steep bank.
+  function contact(tree: Tree) {
+    const radius = scale*(tree.h>2 ? .41+.15*tree.r : .19+tree.r*1.31);
+    const x = scale*(tree.x-frame.x)+size/2, z = scale*(tree.z-frame.y)+size/2;
+    for (let j=Math.max(0,Math.ceil(z-radius));j<Math.min(size,z+radius);j++) {
+      for (let i=Math.max(0,Math.ceil(x-radius));i<Math.min(size,x+radius);i++) {
+        const r2 = ((i-x)**2+(j-z)**2)/(radius*radius);
+        if (r2>=1) continue;
+        const k = 4*(j*size+i);
+        bytes[k] = Math.max(bytes[k],Math.round(253*(1-r2*r2)));
       }
     }
   }
@@ -128,7 +152,10 @@ export function streetShade(scene: Scene, light: Daylight) {
         if (tier===2) beam(b);
       } else if (Math.abs(b.x-frame.x)<176 && Math.abs(b.z-frame.y)<176) {
         if ("yaw" in b) project(b);
-        else if (tier===2 && b.h>2.) crown(b);
+        else if (tier===2) {
+          if (b.h>2) crown(b);
+          contact(b);
+        }
       }
     }
     texture.update(bytes);
@@ -142,10 +169,13 @@ export type StreetShade = ReturnType<typeof streetShade>;
 export const streetShadeGLSL = `
 uniform sampler2D shadeMask;
 uniform vec3 shadeFrame;
-float streetShadow(vec2 position) {
+float streetShadow(vec2 position, vec2 eye) {
   if (shadeFrame.z>0.) {
     vec2 relative = position-shadeFrame.xy;
-    float strength = 1.-smoothstep(58.,80.,length(relative));
+    // The fade follows the eye continuously. Only the texture window
+    // snaps. In free photography the camera can fly outside the window.
+    float strength = 1.-smoothstep(51.,71.,length(position-eye));
+    strength *= 1.-smoothstep(83.,95.,max(abs(relative.x),abs(relative.y)));
     if (strength>0.) {
       vec2 uv = relative*shadeFrame.z+.5;
       vec2 t = vec2((horizonLimits.z>1.5 ? .129 : .34)*shadeFrame.z,0.);

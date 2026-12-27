@@ -97,7 +97,7 @@ export function streamTiles(phys: PhysicsWorld, jobs: StreamJobs, size: number,
     update({ x, z }: Vec2) {
       const moved = (x - lastX) ** 2 + (z - lastZ) ** 2;
       const tier = quality.tier;
-      const range = quality.range[layer];
+      const range = quality.streamRange[layer];
       // A paused car can still change its view distance in settings.
       const resized = range !== lastRange;
       if (moved < 14 ** 2 && tier === lastTier && !resized) return;

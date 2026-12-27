@@ -1,3 +1,5 @@
+import type { valleyRelief } from "./valleyLight";
+import { airInputsGLSL } from "./relative";
 import { RenderQuality } from "./quality";
 import { Color3, RawTexture, ShaderMaterial, Vector3 } from "../babylon";
 import { sampleMemoryChapter, setColor3, type Weather } from "./memoryAtmosphere";
@@ -18,14 +20,19 @@ export class Daylight {
   readonly roadEdge = new Color3();
   weather: Weather = "clear";
   readonly climate = new Vector3();
+  // The unrounded streaming centre. A free camera can be outside the
+  // transition margins even with the vehicle parked.
+  readonly terrainFocus = new Vector3();
   private readonly horizonLimits = new Vector3();
   private readonly wind = new Vector3();
 
-  constructor(readonly noise?: RawTexture) {
+  constructor(readonly noise?: RawTexture, private readonly relief?: ReturnType<typeof valleyRelief>) {
     this.update(0);
   }
 
   animate(seconds: number) {
+    const { skyline, forest } = this.quality.visibleRange;
+    this.horizonLimits.set(skyline-29, forest-31, this.quality.tier);
     this.wind.set(.00081 * seconds, .00022 * seconds, seconds);
   }
 
@@ -70,9 +77,7 @@ export class Daylight {
         this.sky.r *= 1-.11*amber;
       }
     }
-    const { skyline, forest } = this.quality.range;
     if (this.noise) this.noise.anisotropicFilteringLevel = 1 << this.quality.tier;
-    this.horizonLimits.set(skyline-29, forest-31, this.quality.tier);
     if (fog > 0) {
       const overcast = .53*rain + .41*fog;
       Color3.LerpToRef(this.sky, this.haze, overcast, this.sky);
@@ -89,6 +94,10 @@ export class Daylight {
     material.setColor3("sunColor", this.light);
     material.setColor3("skyColor", this.sky);
     material.setColor3("haze", this.haze);
+    if (this.relief) {
+      material.setTexture("reliefMap",this.relief.map);
+      material.setArray4("reliefFrame",this.relief.frame);
+    }
     if (this.noise) {
       material.setTexture("noiseMap", this.noise);
       material.setVector3("wind", this.wind);
@@ -121,15 +130,9 @@ float daylightStrength() {
 `;
 
 export const cloudGLSL = `
-uniform sampler2D noiseMap;
-uniform vec3 wind;
+${airInputsGLSL}
 vec2 cloudUV(vec3 dir) {
   return dir.xz / (max(.0, dir.y) + .08) * .092 + wind.xy;
-}
-float cloudBank(vec2 p) {
-  vec3 weather = texture2D(noiseMap, p).gba;
-  vec3 turbulence = texture2D(noiseMap, p * 3.4 + weather.y * .027).gba;
-  return weather.y * .58 + turbulence.y * .28 + .11 * weather.x + .078 * turbulence.z;
 }
 `;
 

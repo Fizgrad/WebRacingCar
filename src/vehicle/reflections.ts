@@ -1,6 +1,7 @@
 import { ReflectionProbe } from "@babylonjs/core/Probes/reflectionProbe";
 import { FreeCamera, Vector3, type Mesh, type ShaderMaterial } from "../babylon";
 import type { Daylight } from "../render/daylight";
+import { landscapeFarPlane } from "../render/quality";
 
 /** A moving panorama for the lacquer and windows. Only the local
  * scenery and the sky belong here. Never sample the car's own material. */
@@ -13,7 +14,7 @@ function capture(shell: Mesh, finish: ShaderMaterial, tint?: ShaderMaterial) {
   const eye = new FreeCamera("car.reflection", probe.position, scene);
   eye.detachControl();
   eye.minZ = .15;
-  eye.maxZ = 2200;
+  eye.maxZ = landscapeFarPlane;
   cube.activeCamera = eye;
   cube.renderParticles = false;
   cube.renderSprites = false;
@@ -31,7 +32,7 @@ function capture(shell: Mesh, finish: ShaderMaterial, tint?: ShaderMaterial) {
   cube.getCustomRenderList = (_, meshes) => {
     face.length = 0;
     if (meshes) for (const mesh of meshes) {
-      if (mesh.isInFrustum(scene.frustumPlanes)) face.push(mesh);
+      if (mesh.name === "sky.gradient" || mesh.isInFrustum(scene.frustumPlanes)) face.push(mesh);
     }
     return face;
   };

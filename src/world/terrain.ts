@@ -1,11 +1,13 @@
+import { groveFragmentGLSL, groveVertexGLSL } from "../render/grove";
+import { plantLodFragment, plantLodVertex } from "./plantLod";
 import { botanicalGLSL } from "../render/botanical";
 import { Scene, ShaderMaterial } from "../babylon";
 import { Daylight, daylightGLSL, groundMistGLSL } from "../render/daylight";
-import { reflectRiver, riverGLSL } from "../render/river";
-import { riverHazeGLSL } from "../render/forest";
+import { reflectRiver } from "../render/riverMirror";
+import { riverGLSL } from "../render/river";
 import { coverageGLSL, relativeGLSL, relativeUniforms, valleyMistGLSL } from "../render/relative";
 import { SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
-import { leafSpray, leafVeins } from "./fengjie/crowns";
+import { leafSpray, leafVeins, pineSpray } from "./fengjie/crowns";
 
 /** Shared by the low banks, trees and pond. Vertex colours carry the
  * canopy tint; full-size stems and soil need no separate texture assets. */
@@ -17,8 +19,10 @@ attribute vec4 color;
   varying vec3 screen;
 #endif
 #ifdef GROVE
-  attribute vec2 uv, uv2;
-  varying vec2 branchUV;
+  ${groveVertexGLSL}
+#endif
+#if defined(VERGE) || defined(GRASS)
+  ${plantLodVertex}
 #endif
 #ifdef VERGE
   attribute vec2 uv;
@@ -26,6 +30,9 @@ attribute vec4 color;
   varying vec3 leafAxis;
   uniform vec3 horizonLimits;
   varying float trunk, blade;
+#endif
+#ifdef GRASS
+  varying float seed;
 #endif
 #ifdef INSTANCES
   attribute vec4 world0, world1, world2, world3;
@@ -41,24 +48,32 @@ void main() {
   #else
     mat4 model = world;
   #endif
+  #if defined(VERGE) || defined(GRASS)
+    coverage = plantCoverage(length(model[3].xyz-cameraPosition));
+    if (abs(coverage.x)>=1. || coverage.y<=.001) {
+      gl_Position = vec4(2.,2.,2.,1.);
+      return;
+    }
+  #endif
   local = position;
-  n = mat3(model)*normal;
-  rgb = color.rgb;
+  #ifdef RIVER
+    n = vec3(0.,1.,0.);
+    rgb = vec3(0.);
+  #else
+    n = mat3(model)*normal;
+    rgb = color.rgb;
+  #endif
   vec3 relative = relativePoint(model,position);
   #ifdef GROVE
-    // The wind only moves the canopy. Distance never changes its height.
-    branchUV = uv2;
-    float branch = smoothstep(.24,1.,(position.y-uv.x)/uv.y);
-    float gust = sin((relative.x+cameraPosition.x)*.083+wind.z*.85)
-               + .54*sin((relative.z+cameraPosition.z)*.162 + wind.z*1.43);
-    relative.xz += vec2(.019,.009)*uv.y*branch*gust;
+    relative.xz += branchWind(relative+cameraPosition,wind.z);
   #elif defined(VERGE)
     float tier = horizonLimits.z;
     trunk = float(color.a > 4.5 && color.a < 5.5);
     blade = float(color.a > 1.5 && color.a < 2.5) - float(color.a > 3.5 && color.a < 4.5);
     leafAxis = normal;
     twig = color.a > 6.5 || blade>.5 ? uv : vec2(0.);
-    if (color.a > 6.5 && tier<1.5) {
+    if (color.a > 2.5 && color.a < 3.5) twig=uv+vec2(1.,0.);
+    if (color.a > 6.5 && tier<.5) {
       gl_Position = vec4(2.,2.,2.,1.);
       return;
     }
@@ -73,13 +88,21 @@ void main() {
     rgb *= vec3(1.+.184*flush,1.+.056*flush,1.-.104*flush);
     float gust = sin(model[3].x*.165+wind.z*.996)+.43*sin(wind.z*1.42+model[3].z*.34);
     relative.xz += vec2(.114,.046)*gust*smoothstep(.45,4.6,position.y);
+    if (blade>.5 && tier>1.5) {
+      float flutter = sin(dot(position,vec3(4.3,2.1,-3.7))+wind.z*4.71);
+      relative.y += .014*flutter*twig.x*twig.x*(.71+.35*gust);
+    }
   #endif
   #ifdef GRASS
     // Bend only the tips, with a fixed root even on steep hills.
     vec3 worldPos = relative + cameraPosition;
-    float gust = dot(worldPos.xz,vec2(.753,.491)) - 2900.*wind.x;
-    float bend = sin(gust) + .31*sin(gust*2.23+worldPos.x);
-    relative.xz += vec2(.123,.057)*bend*max(0.,position.y);
+    seed = step(5.5,color.a);
+    float gust = dot(worldPos.xz,vec2(.753,.491)) - 2.3*wind.z;
+    float breeze = sin(gust*.41)+.46*sin(gust*1.31+.53*worldPos.z);
+    float bend = sin(gust)*(.59+.28*breeze)+.39*breeze;
+    relative.xz += vec2(.157,.066)*bend*max(0.,position.y)*smoothstep(.0,.49,position.y);
+    float warmth = sin(.33*model[3].x+.27*model[3].z);
+    rgb *= vec3(1.+.17*warmth,1.+.07*warmth,1.-.061*warmth);
   #endif
   p = relative;
   gl_Position = projectRelative(relative);
@@ -94,9 +117,8 @@ precision highp float;
 ${daylightGLSL}
 ${valleyMistGLSL}
 ${coverageGLSL}
-uniform vec3 cameraPosition, turf, wind;
+uniform vec3 cameraPosition, turf;
 uniform vec4 vFogInfos;
-uniform sampler2D noiseMap;
 varying vec3 p, local, n, rgb;
 ${groundMistGLSL}
 vec3 aerial(vec3 color) {
@@ -108,12 +130,14 @@ vec3 aerial(vec3 color) {
 `;
 
 const canopySource = `${shared}
-uniform sampler2D veins, leafSpray;
+uniform sampler2D veins;
 #ifdef GROVE
-  varying vec2 branchUV;
-  uniform sampler2D branches;
+  ${groveFragmentGLSL}
 #else
+  uniform sampler2D leafSpray;
+  ${plantLodFragment}
   varying float trunk, blade;
+  uniform sampler2D pineSpray;
   varying vec2 twig;
   varying vec3 leafAxis;
   ${botanicalGLSL}
@@ -122,23 +146,11 @@ void main() {
   vec3 worldPos = p+cameraPosition;
   float d = length(p);
   #ifdef GROVE
-    // A continuous fade hides distant silhouettes without stippling the sky.
-    float opacity = 1.-smoothstep(horizonLimits.y-96.,horizonLimits.y,length(p.xz));
-    if (opacity <= .001) discard;
+    float opacity = groveOpacity(length(p.xz));
     vec3 N = normalize(n+vec3(.0001));
     float shade = .88;
     if (branchUV.x >= 0.) {
-      vec4 spray = texture2D(branches,branchUV);
-      if (horizonLimits.z>1.5) {
-        vec4 small = texture2D(leafSpray,branchUV*2.);
-        float detail = 1.-smoothstep(156.,305.,d);
-        spray = mix(spray,small,detail*.69);
-      }
-      if (spray.a < .38) discard;
-      // Mips mix the empty border into the stored slopes. Restore the
-      // coverage-weighted colour before shading the branch outline.
-      spray.rgb /= spray.a;
-      opacity *= smoothstep(.38,.78,spray.a);
+      vec3 spray = branchTexture(d,opacity);
       N = normalize(N + vec3(spray.rg-.5,.0)*.69);
       shade = .42+.96*spray.b;
     }
@@ -162,22 +174,23 @@ void main() {
       }
     }
   #else
-    float opacity = 1.-smoothstep(107.,151.,d);
-    if (opacity<=0.) discard;
+    selectPlant();
+    float opacity = coverage.y;
     if (blade>.5) {
       vec3 normal = normalize(n+vec3(.0001));
       vec3 view = normalize(-p);
       float tip = smoothstep(.43,5.2,local.y);
-      float open = smoothstep(.21,2.44,length(local.xz))*.44+.56*tip;
+      float open = smoothstep(.21,2.44,length(local.xz))*.39+.37*tip+
+        .24*smoothstep(.04,.687,local.y);
       float facing = dot(normal,sunDir);
       float back = max(.0,dot(-view,sunDir));
       float dapple = texture2D(noiseMap,local.xz*.073+local.y*vec2(.092,-.051)).g;
       float exposure = smoothstep(.0,.84,.64*open+.59*dapple-.12);
-      vec3 incoming = skyColor*(.44+.31*open)+sunColor*(.05+.78*abs(facing))*exposure;
+      vec3 incoming = skyColor*(.617+.29*open)+sunColor*(.082+.91*abs(facing))*exposure;
       incoming += sunColor*vec3(1.03,.92,.56)*back*back*(.27+.41*open);
-      vec3 leaf = rgb*(.66+.49*open)*incoming;
+      vec3 leaf = rgb*(.732+.41*open)*incoming;
       leaf = leafSurface(leaf,twig,normal,view,exposure,d);
-      gl_FragColor = vec4(mix(leaf,valleyAir(-view),valleyMist(d,worldPos.y)),opacity);
+      gl_FragColor = vec4(mix(leaf*valleyLight(worldPos),airAlong(p,cameraPosition),valleyMist(p,cameraPosition)),opacity);
       return;
     }
     if (blade<-.5) {
@@ -187,14 +200,18 @@ void main() {
       float side = abs(dot(N,sunDir));
       float back = max(0.,dot(normalize(p),sunDir));
       vec3 bloom = rgb*(.67*skyColor+sunColor*(.117+.338*side+.21*back));
-      gl_FragColor = vec4(mix(softHighlights(bloom),valleyAir(normalize(p)),valleyMist(d,worldPos.y)),opacity);
+      gl_FragColor = vec4(mix(softHighlights(bloom*valleyLight(worldPos)),airAlong(p,cameraPosition),valleyMist(p,cameraPosition)),opacity);
       return;
     }
     vec4 sprig = vec4(1.);
+    bool needle = twig.x>1.;
+    vec2 card = needle ? twig-vec2(1.,0.) : twig;
     if (twig.x > .0) {
-      sprig = texture2D(leafSpray,twig);
-      if (sprig.a < .39) discard;
-      opacity *= smoothstep(.39,.79,sprig.a);
+      sprig = needle ? texture2D(pineSpray,card) : texture2D(leafSpray,card);
+      float edge = needle ? .16 : .39;
+      if (sprig.a <= edge) discard;
+      opacity *= smoothstep(edge,edge+.37,sprig.a);
+      if (opacity<=.001) discard;
     }
     // Broad patches of canopy colour at a distance, fine leaves nearby.
     vec2 uv = worldPos.xz*vec2(.153,.159)+worldPos.y*vec2(.093,-.122);
@@ -242,13 +259,13 @@ void main() {
           // tangent frame so the sunlight tracks each tree's rotation.
           vec2 blade = sprig.rg/sprig.a-.5;
           float clarity = sprig.b/sprig.a;
-          vec2 slope = (twig-.5)*1.62+.89*blade;
-          vec3 tangent = normalize(vec3(N.z,0.,-N.x));
+          vec2 slope = (card-.5)*1.62+.89*blade;
+          vec3 tangent = normalize(vec3(N.z,.0001,-N.x));
           vec3 normal = normalize(N+tangent*slope.x+cross(N,tangent)*slope.y);
           float facing = smoothstep(-.4,.95,dot(normal,sunDir));
           vec3 transmitted = sunColor*vec3(1.13,1.03,.61)*back*back;
           vec3 scattering = skyColor*(.6+.12*normal.y)+sunColor*(.083+.77*facing)+.43*transmitted;
-          c = rgb*scattering*(.33+1.16*clarity)*(.63+.35*lit);
+          c = rgb*scattering*(.416+1.19*clarity)*(.73+.27*lit);
         } else if (leaves>.65) {
           // Directly lit tips contrast with the cooler inner branches.
           // Match their skylight in the gaps between the outer sprays.
@@ -273,13 +290,16 @@ void main() {
     c = mix(c,grey,.153*leaf);
     c *= mix(vec3(1.),vec3(1.042,.928,.944)*(1.-.11*climate.z),leaf);
   }
-  gl_FragColor = vec4(mix(c,valleyAir(normalize(p)),valleyMist(d,worldPos.y)),opacity);
+  gl_FragColor = vec4(mix(c*valleyLight(worldPos),airAlong(p,cameraPosition),valleyMist(p,cameraPosition)),opacity);
 }
 `;
 
 const grassSource = `${shared}
+${plantLodFragment}
+varying float seed;
 void main() {
-  fadeOut(smoothstep(43.,74.,length(p)));
+  selectPlant();
+  fadeOut(max(1.-coverage.y,smoothstep(43.,74.,length(p))));
   vec3 view = normalize(-p);
   float glow = pow(max(0.,dot(-view,sunDir)),4.);
   float angle = abs(dot(normalize(n+vec3(.0001)),sunDir));
@@ -299,13 +319,23 @@ void main() {
     ambient *= vec3(1.06,.975,.96)*vein*(1.-.134*climate.z);
     key *= vein*(.73+.29*meadow);
   }
-  gl_FragColor = vec4(aerial(rgb*(ambient+key)),1.);
+  vec3 stem = rgb*(ambient+key);
+  if (horizonLimits.z>.5) {
+    float edge = .5+.5*angle;
+    vec3 back = sunColor*vec3(1.,.81,.56)*glow;
+    vec3 floorLight = vec3(.152,.216,.127)*(.196+.57*skyColor+.21*sunColor);
+    stem = mix(max(floorLight,stem*.94),stem*vec3(1.063,1.02,.94),tip);
+    stem += rgb*(.16*edge*sunColor+.31*back)*tip;
+    vec3 plume = rgb*(.77*skyColor+sunColor*(.14+.34*edge)+.61*back);
+    stem = mix(stem,plume,seed);
+  }
+  gl_FragColor = vec4(aerial(stem*valleyLight(p+cameraPosition)),1.);
 }
 `;
 
 const waterSource = `${shared}
-${riverHazeGLSL}
 #ifdef RIVER
+  uniform float ridgeLimit;
   ${riverGLSL}
 #endif
 void main() {
@@ -352,10 +382,12 @@ void main() {
     if (horizonLimits.z>.5) {
       color = current(view,d);
     } else color = softHighlights(color);
-    // Match the submerged survey before its projected depth is compressed
-    // at 612 m. Otherwise it draws a visible arc across the water.
-    float fade = mix(valleyMist(d,0.),1.,smoothstep(390.,610.,d));
-    gl_FragColor = vec4(mix(color,mix(valleyAir(-view),riverHaze(-view.y),smoothstep(215.,476.,d)),fade),1.);
+    // Mist accumulates along the view ray just as on the shore.
+    // The grazing reflection of the opposite bank already contains air.
+    float graze = 1.-smoothstep(.01,.34,view.y);
+    float fade = valleyMist(p,cameraPosition)*(1.-.27*graze);
+    fade = mix(fade,1.,smoothstep(.45*ridgeLimit,.94*ridgeLimit,d));
+    gl_FragColor = vec4(mix(color,airAlong(p,cameraPosition),fade),1.);
   #else
     gl_FragColor = vec4(aerial(color),1.);
   #endif
@@ -367,8 +399,9 @@ function terrainSurface(scene: Scene, light: Daylight, name: string, fragmentSou
   const blend = grove || defines.includes("#define VERGE");
   const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
     defines, needAlphaBlending: blend,
-    attributes: grove ? ["position", "normal", "color", "uv", "uv2"] :
-      blend ? ["position", "normal", "color", "uv"] : ["position", "normal", "color"],
+    attributes: defines.includes("#define RIVER") ? ["position"] : grove ? ["position", "normal", "color", "uv", "uv2"] :
+      blend ? ["position", "normal", "color", "uv", "uv2"] :
+      defines.includes("#define GRASS") ? ["position", "normal", "color", "uv2"] : ["position", "normal", "color"],
     uniforms: [...relativeUniforms],
   });
   mat.forceDepthWrite = blend;
@@ -391,6 +424,7 @@ export function waterSurface(scene: Scene, light: Daylight, river = false) {
 export function leafSurface(scene: Scene, light: Daylight, grove = false) {
   const material = terrainSurface(scene, light, grove ? "fengjie.leaves" : "verge.leaf", canopySource,
     grove ? ["#define GROVE"] : ["#define VERGE"]);
+  if (!grove) material.setTexture("pineSpray",pineSpray(scene));
   material.setTexture("veins",leafVeins(scene));
   material.setTexture("leafSpray",leafSpray(scene));
   return material;

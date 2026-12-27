@@ -1,6 +1,7 @@
+import { forestBelt } from "./forestBelt";
 import { Mesh, ShaderMaterial, VertexData } from "../../babylon";
 import { daylightGLSL } from "../../render/daylight";
-import { forestGLSL, mountainProjectionGLSL } from "../../render/forest";
+import { forestGLSL } from "../../render/forest";
 import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
 import type { RenderContext } from "../../render/scene";
 import type { MapData } from "./network";
@@ -11,7 +12,9 @@ import { buildTreeline } from "./treeline";
 /** A continuous extension of the outer terrain ring. Both meshes snap by
  * exactly one cell and use the same surveyed heights along their boundary.
  * No camera-dependent displacement or moving strip of overlapping hills. */
-export function buildRidges({ scene, daylight, landscape }: RenderContext, map: Fengjie, relief: MapData["relief"]) {
+export function buildRidges(ctx: RenderContext, map: Fengjie, relief: MapData["relief"]) {
+  const { scene, daylight, landscape } = ctx;
+  const belt = forestBelt(ctx,map);
   const source = {
     vertexSource: `
       precision highp float;
@@ -20,7 +23,6 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
       uniform mat4 world;
       uniform vec3 sunDir;
       ${relativeGLSL}
-      ${mountainProjectionGLSL}
       varying vec3 point, face;
       varying vec2 relief;
       #ifdef TREELINE
@@ -38,12 +40,11 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
         #ifdef TREELINE
           root = uv;
         #endif
-        gl_Position = projectMountain(point-cameraPosition);
+        gl_Position = projectRelative(point-cameraPosition);
       }`,
     fragmentSource: `
       precision highp float;
       ${daylightGLSL}
-      uniform sampler2D noiseMap;
       uniform vec3 cameraPosition;
       uniform float ridgeLimit;
       ${valleyMistGLSL}
@@ -58,20 +59,19 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
         float range = length(p.xz);
         if (range >= ridgeLimit) discard;
         vec2 extent = abs(p.xz);
-        float detail = smoothstep(630.,825.,max(extent.x,extent.y));
+        float detail = smoothstep(${RIDGE_JOIN+48}.,${RIDGE_JOIN+216}.,max(extent.x,extent.y));
         float opacity = 1.-smoothstep(.80*ridgeLimit,ridgeLimit,range);
         #ifdef TREELINE
           // Trace two rows through the existing crown atlas. Silhouettes
           // stay anchored to the same metres as the trees on the slope.
-          float along = point.x+point.z;
-          vec4 oak = texture2D(crowns,vec2(along*.0043,.36));
-          vec4 tuft = texture2D(crowns,vec2(along*.012,.81+root.y*.012));
-          float margin = smoothstep(0.,.177,min(root.x,1.-root.x));
-          float h = (.045+.584*oak.b+.133*oak.a+.206*tuft.b+.056*tuft.a)*(.22+.78*margin);
+          vec4 oak = texture2D(crowns,point.xz*.0041);
+          vec4 tuft = texture2D(crowns,point.xz*.013+.021*root.y);
+          float margin = smoothstep(0.,.082,min(root.x,1.-root.x));
+          float h = (.294+.377*oak.b+.192*oak.a+.153*tuft.b+.092*tuft.a)*(.67+.33*margin);
           float feather = clamp(fwidth(root.y),.036,.21);
           opacity *= 1.-smoothstep(h-feather,h+feather,root.y);
-          opacity *= margin*smoothstep(-.108,.016,dot(normalize(face),normalize(p)));
-          opacity *= detail*(1.-smoothstep(1460.,1860.,range));
+          opacity *= margin*smoothstep(-.241,-.056,dot(normalize(face),normalize(p)));
+          opacity *= detail*(1.-smoothstep(2070.,2560.,range));
           if (opacity<.012) discard;
         #endif
         vec3 land = mountainSurface(point,normalize(face),p,relief*detail);
@@ -79,7 +79,7 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
           land *= .951+.071*tuft.b;
         #endif
         float fade = smoothstep(.66*ridgeLimit,.95*ridgeLimit,range);
-        vec3 air = mix(valleyAir(normalize(p)),zenith(normalize(p)),.24);
+        vec3 air = mix(airAlong(p,cameraPosition),zenith(normalize(p)),.24);
         gl_FragColor = vec4(mix(land,air,.6*fade),opacity);
       }`,
   };
@@ -124,8 +124,6 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
   let cells = new Uint16Array(0);
   function grid(distance: number) {
     limit = distance;
-    material.setFloat("ridgeLimit",limit);
-    trees.setFloat("ridgeLimit",limit);
     // Include the boom, the photography radius, and half a snapped cell.
     const radius = Math.ceil((distance+192)/SNAP);
     const side = 2*radius+1;
@@ -145,7 +143,8 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
       if ((i+.5)**2+(j+.5)**2 > (radius+.75)**2) continue;
       const a=vertex(i,j), b=vertex(i,j+1), c=vertex(i+1,j), d=vertex(i+1,j+1);
       indices.push(a,b,c,c,b,d);
-      if (i*i+j*j <= 42*42) roots.push(a,b,c);
+      // Include a full grid step beyond the fade and the photo radius.
+      if (i*i+j*j <= 58*58) roots.push(a,b,c);
     }
     positions = Float32Array.from(points);
     normals = new Float32Array(positions.length);
@@ -160,7 +159,11 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
   const gradients = new Float32Array(6*keys.length);
   function follow(x: number,z: number) {
     const cx = Math.round(x/SNAP)*SNAP, cz = Math.round(z/SNAP)*SNAP;
-    const range = daylight.quality.range.ridge;
+    belt.follow(cx,cz);
+    const range = daylight.quality.streamRange.ridge;
+    const visible = daylight.quality.visibleRange.ridge;
+    material.setFloat("ridgeLimit",visible);
+    trees.setFloat("ridgeLimit",visible);
     if (range===limit && mesh.position.x===cx && mesh.position.z===cz) return;
     const indices = range===limit ? undefined : grid(range);
     mesh.position.set(cx,0,cz);
@@ -197,5 +200,5 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
     }
     treeline.update(cx,cz,positions,normals,slopes,cells);
   }
-  return { follow, dispose() { treeline.dispose(); mesh.dispose(); material.dispose(); } };
+  return { follow, dispose() { belt.dispose(); treeline.dispose(); mesh.dispose(); material.dispose(); } };
 }

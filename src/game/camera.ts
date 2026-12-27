@@ -1,4 +1,5 @@
 import type { PhysicsWorld } from "../physics/world";
+import { landscapeFarPlane } from "../render/quality";
 import { CAMERA_QUERY } from "../physics/scenery";
 import { FreeCamera, Scene, Vector3, Quaternion } from "../babylon";
 import type { Impact } from "../vehicle/damage";
@@ -51,7 +52,7 @@ export class FollowCamera {
     this.camera = new FreeCamera("chase", new Vector3(0, 5, -10), scene);
     this.camera.fov = .86;
     this.camera.minZ = .25;
-    this.camera.maxZ = 960;
+    this.camera.maxZ = landscapeFarPlane;
     this.camera.detachControl();
   }
 

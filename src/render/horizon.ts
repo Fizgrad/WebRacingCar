@@ -1,3 +1,4 @@
+import { cloudVolume, volumeGLSL } from "./cloudVolume";
 import { cloudLightGLSL } from "./clouds";
 import { valleyMistGLSL } from "./relative";
 import { MeshBuilder, ShaderMaterial } from "../babylon";
@@ -7,12 +8,14 @@ import type { RenderContext } from "./scene";
 const vertexSource = `
 precision highp float;
 attribute vec3 position;
-uniform mat4 worldViewProjection;
-uniform mat4 world;
-varying vec3 worldPos;
+uniform mat4 view, projection;
+varying vec3 skyRay;
 void main() {
-  worldPos = (world * vec4(position, 1.)).xyz;
-  gl_Position = worldViewProjection * vec4(position, 1.);
+  // A direction has no translation. The showroom's parent transform
+  // and each face of a reflection probe must see the same sky.
+  skyRay = position;
+  gl_Position = projection * vec4(mat3(view)*position,1.);
+  gl_Position.z = gl_Position.w;
 }
 `;
 
@@ -20,12 +23,13 @@ const fragmentSource = `
 precision highp float;
 ${daylightGLSL}
 ${moonGLSL}
-varying vec3 worldPos;
+varying vec3 skyRay;
 uniform vec3 cameraPosition;
 uniform vec3 cloud, blush;
 ${cloudGLSL}
 ${valleyMistGLSL}
 ${cloudLightGLSL}
+${volumeGLSL}
 
 // A weathered moon behind both cloud layers, not a billboard. Its light
 // catches the crater lips on the same side as the sun on the hills.
@@ -76,13 +80,30 @@ vec3 clouds(vec3 sky, vec3 dir, float glow) {
   return mix(sky, cloudColor, .955 * cover);
 }
 
+// A sparse, direction-locked star field. Use the densest projection
+// of the sky sphere around the zenith and leave the town glow clear.
+vec3 starlight(vec3 d) {
+  vec2 p = d.xz/(1.+d.y)*161.;
+  vec2 tile = floor(p);
+  vec2 at = fract(p);
+  vec4 star = texture2D(noiseMap,(tile+.5)/256.);
+  float seed = star.r;
+  if (seed<.945) return vec3(0.);
+  float r = length(at-(.25+.5*star.ga));
+  float bright = smoothstep(.942,1.,seed);
+  float radius = .047+.042*bright;
+  float core = 1.-smoothstep(.012,radius,r);
+  vec3 tint = mix(vec3(.669,.812,1.),vec3(1.,.854,.669),star.g);
+  return tint*(core+.118*exp(-12.*r))*bright*.73*smoothstep(.083,.42,d.y);
+}
+
 void main() {
-  vec3 d = normalize(worldPos - cameraPosition);
+  vec3 d = normalize(skyRay);
   float sunDist = length(d - sunDir);
   float strength = smoothstep(.22,.6,climate.x)*(1.-.91*climate.z);
   float glow = exp(-3.71 * sunDist)*strength;
   if (horizonLimits.z>.5) {
-    vec3 air = valleyAir(d);
+    vec3 air = airAlong(d*1844.,cameraPosition);
     float low = 1.-smoothstep(.141,.515,sunDir.y);
     float band = exp(-9.*abs(d.y-.082));
     float west = max(0.,dot(d,sunDir));
@@ -90,12 +111,20 @@ void main() {
     sky = mix(sky,blush,band*low*(.095+.45*west)*strength);
     sky += sunColor*strength*(.23*exp(-3.9*sunDist)+.48*exp(-12.*sunDist));
     float night = 1.-smoothstep(.22,.63,climate.x);
+    if (horizonLimits.z>1.5) {
+      float morning = low*strength*smoothstep(.06,.618,sunDir.x);
+      sky = mix(sky,vec3(.896,.691,.681),morning*exp(-4.15*abs(d.y-.072))*.65);
+      sky += vec3(.048,.034,.057)*low*strength*band;
+      if (night>.05 && d.y>.08) sky += starlight(d)*night*(1.-climate.z);
+    }
     sky = mix(sky,moon(sky,d),night);
-    sky = lightClouds(sky,d,glow);
+    float through = 1.;
+    if (horizonLimits.z>1.5) sky = cumulus(sky,d,glow,through);
+    else sky = lightClouds(sky,d,glow);
     float disc = mix(.0076,.013,low);
-    sky += sunColor*(1.24*exp(-42.*sunDist)+.61*exp(-21.*sunDist))*strength;
+    sky += sunColor*(1.24*exp(-42.*sunDist)+.61*exp(-21.*sunDist))*strength*(.24+.76*through);
     sky = softHighlights(sky);
-    sky = mix(sky,vec3(1.,.985,.878),strength*(1.-smoothstep(disc-.001,disc+.001,sunDist)));
+    sky = mix(sky,vec3(1.,.985,.878),through*strength*(1.-smoothstep(disc-.001,disc+.001,sunDist)));
     float mist = .66*climate.z+.27*climate.y*(1.-smoothstep(.03,.57,d.y));
     gl_FragColor = vec4(mix(air,sky,(1.-min(1.,mist))*smoothstep(.0,.043,d.y)),1.);
     return;
@@ -119,14 +148,29 @@ void main() {
  * cloud spheres. No cubemap, scene capture, or full-screen pass. */
 export function buildHorizon({ scene, daylight }: RenderContext) {
   const material = new ShaderMaterial("sky.horizon", scene, { vertexSource, fragmentSource }, {
-    attributes: ["position"], uniforms: ["world", "worldViewProjection", "cameraPosition"],
+    attributes: ["position"], uniforms: ["view", "projection", "cameraPosition"],
   });
   daylight.bind(material);
   material.setColor3("cloud", daylight.cloud);
   material.setColor3("blush", daylight.blush);
+  // A medium/low session only needs the original 2D cloud texture.
+  // Keep one volume for the lifetime of the scene after first use.
+  if (daylight.noise) material.setTexture("cloudVolume",daylight.noise);
+  let volume: ReturnType<typeof cloudVolume> | undefined;
+  const listener = scene.onBeforeRenderObservable.add(()=>{
+    if (!volume && daylight.quality.tier===2) {
+      volume = cloudVolume(scene);
+      material.setTexture("cloudVolume",volume);
+    }
+  });
+  material.onDisposeObservable.addOnce(()=>{
+    scene.onBeforeRenderObservable.remove(listener);
+    volume?.dispose();
+  });
   material.backFaceCulling = false;
-  const mesh = MeshBuilder.CreateSphere("sky.gradient", { diameter: 1720, segments: 16, slice: 0.515 }, scene);
+  const mesh = MeshBuilder.CreateSphere("sky.gradient", { diameter: 1720, segments: 28 }, scene);
   mesh.material = material;
+  mesh.alwaysSelectAsActiveMesh = true;
   mesh.applyFog = false;
   mesh.isPickable = false;
   return { mesh, material };

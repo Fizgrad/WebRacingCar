@@ -45,10 +45,8 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
       precision highp float;
       uniform vec4 vFogInfos;
       uniform vec3 cameraPosition, sunDir, sunColor, skyColor, haze, climate, horizonLimits;
-      uniform sampler2D noiseMap;
-      uniform vec3 wind;
-      ${groundMistGLSL}
       ${valleyMistGLSL}
+      ${groundMistGLSL}
       ${coverageGLSL}
       varying vec3 worldPos, n, pigment;
       varying float finish, height;
@@ -124,13 +122,14 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
         // Flat road paint remains lit by the sky instead of ground spill.
         if (height<.113 && face.y>.94) color = pigment*(.65+.27*fine.r+.092*fine.g);
         #ifdef HILLSIDE
-          float fog = valleyMist(distanceToEye,worldPos.y);
+          color *= valleyLight(worldPos);
+          float fog = valleyMist(worldPos-cameraPosition,cameraPosition);
         #else
           color = mix(color,haze+.054*sunColor,groundMist(worldPos,distanceToEye));
           float fog = .64*smoothstep(vFogInfos.y,vFogInfos.z,distanceToEye);
           fog = max(fog,.88*smoothstep(105.,165.,distanceToEye));
         #endif
-        gl_FragColor = vec4(mix(color,valleyAir(-view),fog),1.);
+        gl_FragColor = vec4(mix(color,airAlong(worldPos-cameraPosition,cameraPosition),fog),1.);
       }`,
   }, {
     defines: [memory ? "#define MEMORY" : "", daylight.county ? "#define HILLSIDE" : ""].filter(Boolean),
