@@ -41,9 +41,9 @@ export function buildHillside(ctx: RenderContext, phys: PhysicsWorld, map: Fengj
   const flat = farmstead(scene, solid, "flat");
   const blades = ctx.grass.material instanceof ShaderMaterial ? ctx.grass.material : leaf;
   const plants = { ...vergePlants(scene, leaf), brush: brambles(scene, leaf),
-    meadow: meadowGrass(scene, blades), sapling: broadleaf(scene, leaf, "sapling") };
-  const conifer = pine(scene, leaf), tree = broadleaf(scene, leaf);
-  const shrub = broadleaf(scene, leaf, "shrub"), stone = outcrop(scene, solid);
+    meadow: meadowGrass(scene, blades), sapling: broadleaf(scene, leaf, "sapling", daylight.quality) };
+  const conifer = pine(scene, leaf), tree = broadleaf(scene, leaf, "tree", daylight.quality);
+  const shrub = broadleaf(scene, leaf, "shrub", daylight.quality), stone = outcrop(scene, solid);
   const shadow = groundShade(scene, daylight, false, true);
   for (const source of [conifer, tree, shrub, stone, shadow, ...Object.values(plants), gable.mesh, terrace.mesh, flat.mesh]) {
     source.parent = root;

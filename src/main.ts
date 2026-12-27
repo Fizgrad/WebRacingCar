@@ -142,7 +142,7 @@ const settings = createSettings(ctx.daylight, memoryAtmosphere, drivingResolutio
       input.clear();
       monitor.reset();
     }
-  }, text => showDreamCaption(text, 2));
+  }, text => showDreamCaption(text, 2), request);
 const trials = createTrials(ctx.scene, chart, {
   pause: suspend,
   currentCar: () => mode === "menu" ? menu.car : selectedCar,

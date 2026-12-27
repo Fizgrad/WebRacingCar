@@ -4,14 +4,15 @@ import type { PhysicsWorld } from "../../physics/world";
 import { daylightGLSL } from "../../render/daylight";
 import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
 import type { RenderContext } from "../../render/scene";
-import { tint, tile, step } from "../county/palette";
-import { neighbourhood } from "../county/districts";
-import { homeId, houseOutline, parcelsIn, quarterOf } from "../county/residences";
+import { pane, red, slate, tint, tile, step, zinc } from "../county/palette";
+import { shopFronts } from "../county/frontage";
+import { houseOutline, quarterOf } from "../county/residences";
 import type { RoadClearance } from "../../track/clearance";
-import { available, move, type Lot } from "../county/street";
+import { move, type Lot } from "../county/street";
 import type { TownBlock } from "../county/town";
 import { indexSamples } from "../nearby";
 import { Building } from "../county/signs";
+import { coatingsGLSL } from "../county/coatings";
 import { windowsGLSL } from "../county/windows";
 import { Finish, type Tint } from "../sceneryMesh";
 import { balconies, hillsidePlinth } from "./balconies";
@@ -58,6 +59,7 @@ function apartmentMaterial({ scene, daylight }: RenderContext) {
       ${valleyMistGLSL}
       uniform vec3 cameraPosition;
       ${windowsGLSL}
+      ${coatingsGLSL}
       varying vec3 p,n;
       varying vec2 st;
       varying vec4 paint;
@@ -78,7 +80,7 @@ function apartmentMaterial({ scene, daylight }: RenderContext) {
         if(dot(p,N)>0.)N=-N;
         vec3 color=paint.rgb*(.19+skyColor*(.72+.18*N.y)+sunColor*(.105+.65*max(dot(N,sunDir),0.)));
         if(grid.x< -11.){
-          color=windows(grid,paint.rgb,N,d);
+          color=windows(grid,paint,n,-p);
           // Quantise to the actual storey grid. The recessed top reveal
           // and underside of each slab remain fixed as the camera turns.
           if(horizonLimits.z>.5){
@@ -94,10 +96,33 @@ function apartmentMaterial({ scene, daylight }: RenderContext) {
               color+=revealFade*edge*jamb*(1.-dusk);
             }
           }
+        } else if (d<209. && horizonLimits.z>1.5 && paint.a<5.5) {
+          // Unfenestrated plinths, exterior returns and rooftop cores
+          // continue the same masonry as the apartment elevations.
+          vec3 pos=p+cameraPosition;
+          vec2 uv=abs(N.y)>.72 ? pos.xz : vec2(dot(pos.xz,vec2(N.z,-N.x)),pos.y);
+          vec3 view=-p/d;
+          vec3 finish=color;
+          if(paint.a<2.5) {
+            vec4 limestone=texture2D(noiseMap,uv*vec2(.042,.021));
+            vec4 runoff=texture2D(noiseMap,uv*vec2(.192,.009));
+            float damp=smoothstep(.38,.72,.6*limestone.b+.4*runoff.b);
+            float grit=texture2D(noiseMap,uv*.251).r-.5;
+            finish*=1.+.127*grit-.14*damp-.072*climate.z;
+            vec2 pixel=vec2(.0013*d/max(.27,dot(N,view)));
+            if(paint.a>1.5)finish=ceramic(finish,uv,pixel,N,view);
+            else if(abs(N.y)<.25 && paint.r<.56 && paint.g<.53){
+              // The lift joints in the foundation follow equal courses.
+              float band=abs(fract(pos.y*.627)-.5);
+              finish*=1.-.153*(1.-smoothstep(.002,.013+pixel.y,band))*.047/(.047+pixel.y);
+            }
+          } else if(paint.a<3.5)finish=metalCoat(color,paint.rgb,view,N,uv,d);
+          else if(paint.a<4.5)finish=mix(color,reflection(view,N,.37),.46);
+          color=mix(finish,color,smoothstep(68.,209.,d));
         }
         if(paint.a>5.5)color=mix(color,paint.rgb,1.-smoothstep(.36,.74,skyColor.g));
         float fog=valleyMist(d,p.y+cameraPosition.y);
-        gl_FragColor=vec4(mix(softHighlights(color),haze,fog),opacity);
+        gl_FragColor=vec4(mix(softHighlights(color),valleyAir(normalize(p)),fog),opacity);
       }`,
   },{attributes:["position","normal","uv","color"],uniforms:[...relativeUniforms],needAlphaBlending:true});
   daylight.bind(mat);
@@ -119,6 +144,59 @@ function tiledCaps(g: Building, w: number, depth: number, height: number) {
       g.quad(terracotta,[edge,h,-z],[edge,h,z],[x,top,z*.47],[x,top,-z*.47]);
       g.triangle(terracotta,[a,h,t*z],[b,h,t*z],[x,top,ridge]);
     }
+  }
+}
+
+// Baima's self-built homes face downhill. Keep both the tiled ridge and
+// the low parapet of a drying terrace in the silhouette at every distance.
+function riversideHome(g: Building, lot: Lot, footing: number, floors: number, style: number,
+  brightness: number, lod: number, tier: number, ground: (offset: number) => number) {
+  const { w,d } = lot, x = w/2, z = d/2, h = 3.04*floors;
+  const columns = w>16 ? 5 : 3;
+  const wall = tint(style%3===1 ? tile : paper, brightness);
+  const roof = style%2 ? slate : roofBlue, pitched = style%3 !== 2;
+  for (const sign of [-1,1]) {
+    const a = sign*x, b = sign*z;
+    g.quad(step,[-x,-footing,b],[x,-footing,b],[x,0,b],[-x,0,b]);
+    g.quad(step,[a,-footing,-z],[a,-footing,z],[a,0,z],[a,0,-z]);
+    g.bays(wall,[-x,0,b],[x,0,b],h,columns,floors);
+    g.bays(tint(wall,.92),[a,0,-z],[a,0,z],h,2,floors);
+    if (pitched) {
+      const pitch = .39, eave = sign*(z+.52), ridge = h+pitch*z, edge = h-.52*pitch;
+      g.triangle(wall,[a,h,-z],[a,h,z],[a,ridge,0]);
+      g.quad(roof,[-x-.39,edge,eave],[x+.39,edge,eave],[x+.39,ridge,0],[-x-.39,ridge,0]);
+      if (lod<2) g.box(slate,0,edge-.06,eave,w+.81,.14,.13);
+    } else {
+      g.quad(wall,[-x,h,b],[x,h,b],[x,h+.58,b],[-x,h+.58,b]);
+      g.quad(wall,[a,h,-z],[a,h,z],[a,h+.58,z],[a,h+.58,-z]);
+      if (lod<2) g.box(slate,0,h+.5,b,w+.15,.11,.18);
+    }
+  }
+  if (!pitched) g.quad(zinc,[-x,h,-z],[x,h,-z],[x,h,z],[-x,h,z]);
+  if (lod===2) return;
+  // Keep the door on its terrace even where a downhill wall exposes the
+  // stone base. The projecting landing doubles as the porch canopy.
+  const sill = Math.min(ground(0)+.21,h-3.18), landing = Math.max(3.04,sill+2.76);
+  g.box(wall,0,sill+1.12,-z-.06,w/columns*.82,2.92,.16);
+  g.box(pane,0,sill+1.18,-z-.17,1.88,2.36,.1);
+  g.box(step,0,sill-.47,-z-.5,2.57,.94,1.16);
+  const width = w*(style%2 ? .53 : .81);
+  g.box(wall,0,landing,-z-.6,width,.18,1.32);
+  if (landing+1.2<h) {
+    g.box(slate,0,landing+1.04,-z-1.19,width,.1,.1);
+    for (const sign of [-1,1]) {
+      g.box(slate,sign*(width/2-.08),landing+.57,-z-1.19,.12,.99,.12);
+      g.box(slate,sign*(width/2-.08),landing+1.04,-z-.59,.1,.1,1.2);
+    }
+    if (!lod && tier) for (let k=-5;k<=5;k++) {
+      g.box(zinc,width*k/12,landing+.55,-z-1.19,.049,.94,.049);
+    }
+  }
+  if (lod) return;
+  g.box(zinc,0,sill+1.18,-z-.24,.063,2.36,.055);
+  for (const sign of [-1,1]) {
+    g.box(red,sign*1.09,sill+1.33,-z-.175,.146,1.9,.045);
+    g.box(slate,sign*(width/2-.16),(-footing+landing)/2,-z-1.07,.18,footing+landing,.18);
   }
 }
 
@@ -203,7 +281,6 @@ function apartment(g: Building, w: number, depth: number, footing: number, floor
       g.bays(wall,[-w*.067,0,front],[w*.067,0,front],h,1,floors);
     }
   }
-  if (tier && lod < 2) balconies(g,w,depth,floors,style,wall,trim,lod,tier);
 }
 
 export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
@@ -220,24 +297,11 @@ export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       for (const index of nearby(center, SIZE*.71)) {
         const block = town[index];
         if (Math.floor(block.center.x/SIZE) !== i || Math.floor(block.center.z/SIZE) !== j) continue;
-        const { district, flip, offset } = neighbourhood(index, SEED);
-        const n = parcelsIn(block.span), quarter = quarterOf(block);
-        // Claim inside-bend sites in the same order as their near models.
-        const occupied: Lot[] = [];
-        for (const side of [1,-1]) {
-          if (block.span <= 10 || (side < 0 && block.riverside)) continue;
-          for (let k=0; k<n; k++) {
-            const p = block.road.at(block.origin + (k+.5)*block.span/n);
-            const front = move(p,side*(block.half+6.3));
-            front.yaw += side*Math.PI/2;
-            const lot = { ...move(front,0,4.5),w:12.18,d:9.22 };
-            if (!owns(block,lot) || !available(lot,clearance,occupied)) continue;
-            occupied.push(lot);
-            const id = homeId(index,district*4+k,side===flip,offset,block);
-            geometry.place(front.x,map.elevation(front.x,front.z),front.z,front.yaw,
-              () => houseOutline(geometry,quarter,id));
-            houses++;
-          }
+        const quarter = quarterOf(block);
+        for (const { front,id } of shopFronts(block,index,SEED,owns,clearance)) {
+          geometry.place(front.x,map.elevation(front.x,front.z),front.z,front.yaw,
+            () => houseOutline(geometry,quarter,id));
+          houses++;
         }
       }
     });
@@ -246,7 +310,16 @@ export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       const palette = !tall ? walls[style%walls.length] : style%4===2 ? sandstone : walls[style%3];
       const wall = tint(palette,brightness);
       const trim = tall && style%4===2 ? coffee : trims[style%trims.length];
-      geometry.place(x,base,z,yaw,() => apartment(geometry,w,d,footing,floors,style,wall,trim,lod,ctx.daylight.quality.tier));
+      const tier = ctx.daylight.quality.tier;
+      geometry.place(x,base,z,yaw,() => {
+        const ground = (offset: number) => {
+          const p = move(lot,offset,-d/2-.76);
+          return map.elevation(p.x,p.z)-base;
+        };
+        if (floors<=4) return riversideHome(geometry,lot,footing,floors,style,brightness,lod,tier,ground);
+        apartment(geometry,w,d,footing,floors,style,wall,trim,lod,tier);
+        if (tier && lod < 2) balconies(geometry,w,d,floors,style,wall,trim,lod,tier,ground);
+      });
       const height = floors*3.04 + footing;
       houses++;
       if (!lod) {

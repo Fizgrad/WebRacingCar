@@ -2,6 +2,8 @@ import { Finish, type Tint } from "../sceneryMesh";
 import { amber, cream, jade, pane, red, shadow, slate, soot, tile, tint, tube, zinc } from "./palette";
 import type { House } from "./rowhouses";
 import type { Building } from "./signs";
+import { shopRoof } from "./roofDetail";
+import { glazedEntry, shopFittings } from "./shopFittings";
 import type { Quarter } from "./residences";
 
 const painted: Tint = [.235,.352,.461,Finish.enamel];
@@ -11,12 +13,48 @@ const wood: Tint = [.568,.358,.208];
 const rail: Tint = [.386,.368,.351,Finish.metal];
 const cartons = [cream,red,jade,painted,tile,orange];
 
+// Slim countertop chillers have a compressor grille below the shelves,
+// a fluorescent header and rows of drinks behind the front jambs.
+function drinks(g: Building,x: number,z: number,w: number) {
+  const front=z-.289;
+  g.box(slate,x,1.559,z-.035,w,1.64,.153);
+  for (const s of [-1,1]) {
+    const u=x+s*(w*.5-.036);
+    g.box(red,u,1.559,z-.153,.075,1.64,.278);
+    g.box(tile,u,1.584,front,.025,1.264,.021);
+  }
+  g.box(red,x,2.29,z-.141,w,.184,.295);
+  g.box(tube,x,2.192,z-.191,w-.116,.025,.105);
+  g.sign(21,x,2.293,front-.015,w-.09,.148,true);
+  g.box(zinc,x,.837,z-.144,w,.216,.296);
+  for (let i=0;i<4;i++) g.box(slate,x,.783+.038*i,front-.012,w-.181,.019,.014);
+  const n=Math.floor((w-.148)/.132);
+  for (let r=0;r<4;r++) {
+    const y=.956+r*.311;
+    g.box(tile,x,y,z-.187,w-.097,.028,.211);
+    g.box(cream,x+w*.245,y,front-.015,.091,.056,.019);
+    for (let j=0;j<n;j++) {
+      const u=x+(j-(n-1)*.5)*.132, v=z-.212;
+      const color=[jade,orange,painted,red][(r+Number(j>n/2))%4];
+      g.turn(color,[u,y+.014,v],[[0,.049],[.179,.049],[.217,.026],[.243,.026]],"y",6);
+      g.disc(r%2 ? cream : tile,[u,y+.14,v],.053,.066,"y",6);
+      g.disc(tile,[u,y+.264,v],.03,.028,"y",6);
+    }
+  }
+}
+
 // Keep the products in the window reveals. Steps, vans, carts and the
 // shop's door sweep all share the same narrow strip of pavement outside.
 function display(g: Building, sign: number, x: number, z: number, width: number, high: boolean) {
+  if (high) g.behindGlass(() => cabinet(g,sign,x,z,width,true));
+  else cabinet(g,sign,x,z,width,false);
+}
+
+function cabinet(g: Building, sign: number, x: number, z: number, width: number, high: boolean) {
   const food = [2,5,7,10,12,18,20,21,22,23,26,29,30].includes(sign);
   const books = sign===11 || sign===13 || sign===17;
   const w = width-.07;
+  if (high && (sign===2 || sign===20 || sign===21)) return drinks(g,x,z,w);
   g.box(slate,x,1.559,z,w,1.64,.165);
   g.panel("window",pane,x,1.55,z-.097,w-.076,1.5);
   const lamp = food ? amber : tube;
@@ -83,12 +121,26 @@ function oranges(g: Building, x: number) {
   }
 }
 
+// Two short cantilever arms curve over an older enamel fascia. The
+// running light sits inside the hood, pointing down towards the lettering.
+function fasciaLights(g: Building, x: number, w: number, lane: boolean) {
+  const y = lane ? 4.18 : 4.46;
+  for (const side of [-1,1]) {
+    const u=x+side*w*.249;
+    g.box(rail,u,y,-.18,.105,.18,.43);
+    g.pipe(soot,[[u,y,-.319],[u,y+.157,-.68],[u,y+.145,-.958],[u,y+.051,-1.067]],.027,6);
+    g.box(rail,u,y+.046,-1.059,.418,.107,.233);
+    g.box(amber,u,y-.012,-1.047,.363,.032,.177);
+  }
+}
+
 function storefront(g: Building, house: House, quarter: Quarter, high: boolean) {
   const { id,front } = house;
   const lane = front==="walkup" || front==="gallery";
   for (const side of [-1,1]) {
     if (front==="atrium") {
       const sign = [27,29,9,6,15,12,28,19][id%8];
+      if (high && side===1) glazedEntry(g,0,.12,-.611,2.29,sign);
       display(g,sign,side*2.94,-.26,1.545,high);
       if (high) display(g,sign,side*4.91,-.26,1.522,true);
       g.beam(zinc,[side*3.35,4.26,-.681],[side*3.35,3.21,-1.67],.044);
@@ -100,6 +152,8 @@ function storefront(g: Building, house: House, quarter: Quarter, high: boolean) 
     const w = lane ? 4.84-side*door : 5.84;
     const x = lane ? (door+side*6.92)*.5 : side*3;
     const closed = lane ? sign%4===1 : sign%3===1;
+    if (high) shopFittings(g,x,w,sign,lane,closed);
+    if (high && sign%3!==0) fasciaLights(g,x,w,lane);
     if (closed) {
       const z=lane ? -.217 : -.335;
       g.box(slate,x,.41,z,w-.56,.091,.075);
@@ -122,7 +176,7 @@ function storefront(g: Building, house: House, quarter: Quarter, high: boolean) 
       }
     } else {
       display(g,sign,x-1.88,-.404,1.17,high);
-      if (high && sign===18) oranges(g,x+1.937);
+      if (high && (sign===18 || sign===22 || sign===10)) oranges(g,x+1.937);
       else if (high) display(g,sign,x+1.938,-.404,1.135,true);
     }
   }
@@ -200,5 +254,6 @@ function flats(g: Building, house: House, old: boolean, high: boolean) {
 
 export function houseDetails(g: Building, house: House, quarter: Quarter, tier: number) {
   storefront(g,house,quarter,tier===2);
+  if (tier===2) shopRoof(g,house);
   flats(g,house,quarter==="lane",tier===2);
 }

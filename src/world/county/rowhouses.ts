@@ -1,11 +1,11 @@
-import type { Tint } from "../sceneryMesh";
+import { Finish, type Tint } from "../sceneryMesh";
 import { amber, cream, jade, pane, red, slate, tile, tint, zinc } from "./palette";
 import type { Building } from "./signs";
 
 const stone: Tint = [.298,.236,.215];
-const iron: Tint = [.297,.338,.35];
+const iron: Tint = [.297,.338,.35,Finish.metal];
 const clay: Tint = [.65,.305,.195];
-const glass: Tint = [.253,.416,.468];
+const glass: Tint = [.253,.416,.468,Finish.cloth];
 const blue: Tint = [.249,.403,.539];
 
 export type Front = "tile" | "walkup" | "gallery" | "bay" | "atrium";
@@ -87,7 +87,7 @@ export function laneShops(g: Building, house: House, near: boolean) {
     // and the shutter or barred window around the return.
     if (closed || sign%3 === 0) {
       g.sign(sign,end,3.65,2.86,5.06,.94,false,-side*Math.PI/2);
-      g.bays(iron,[end,.14,.35],[end,.14,5.41],2.97,2,1,true);
+      g.bays(iron,[end,.14,.35],[end,.14,5.41],2.97,2,1,"display");
     } else {
       g.bays(trim,[end,1.07,.69],[end,1.07,4.24],1.97,1,1,"grille");
     }
@@ -171,7 +171,8 @@ export function gallery(g: Building, house: House, near: boolean) {
       g.box(zinc,x,y+2.47,z-.07,3.56,.054,.047);
       for (const i of [-1,0,1]) {
         const u = x+i*.99, v = y+1.41+.24*i;
-        g.quad([tile,red,jade][(i+id+j+1)%3],[u-.4,v,z-.22],[u+.43,v,z-.19],
+        const [r,gc,b]=[tile,red,jade][(i+id+j+1)%3];
+        g.quad([r,gc,b],[u-.4,v,z-.22],[u+.43,v,z-.19],
           [u+.39,y+2.49,z-.069],[u-.39,y+2.49,z-.073]);
       }
     }

@@ -56,6 +56,43 @@ export function crownAtlas(scene: Scene) {
   return atlas;
 }
 
+/** A single compound spray viewed face on. Pack the leaf folds in RG,
+ * brightness in B and coverage in A so distant mips average the gaps. */
+export function leafSpray(scene: Scene) {
+  const existing = scene.getTextureByName("fengjie.leafSpray");
+  if (existing) return existing;
+  const size = 256, rng = random(39279);
+  const pixels = new Uint8ClampedArray(size*size*4);
+  for (let i=0;i<211;i++) {
+    const angle = 2.4*i+.37*rng(), d = 95*Math.sqrt(1-i/211);
+    const x = 128+d*Math.cos(angle), y = 128+d*Math.sin(angle);
+    const dir = angle+1.6*rng()-.8, brightness = 80+93*rng()+.21*y;
+    for (let j=0;j<11;j++) {
+      const length = 5+5*rng(), a = dir+(j%2 ? 1 : -1)*(.39+.92*rng());
+      const s = Math.sin(a), c = Math.cos(a);
+      const cx = x+(j-4)*2.7*Math.cos(dir)+c*length, cy = y+(j-4)*2.7*Math.sin(dir)+s*length;
+      for (let v=Math.ceil(cy-length);v<=cy+length;v++) {
+        for (let u=Math.ceil(cx-length);u<=cx+length;u++) {
+          const t = ((u-cx)*c+(v-cy)*s)/length, w = ((v-cy)*c-(u-cx)*s)/length;
+          if (Math.abs(w)>.427*(1-t*t) || u<1 || u>=size-1 || v<1 || v>=size-1) continue;
+          const k = (u+v*size)*4;
+          const fold = w<0 ? -74 : 74;
+          pixels[k] = 128-s*fold;
+          pixels[k+1] = 128+c*fold;
+          pixels[k+2] = brightness+29*t-48*Math.abs(w)+(Math.abs(w)<.052 ? 20 : 0);
+          pixels[k+3] = 255;
+        }
+      }
+    }
+  }
+  const texture = RawTexture.CreateRGBATexture(new Uint8Array(pixels.buffer),size,size,scene,true,false);
+  texture.name = "fengjie.leafSpray";
+  // Each quadrant of the branch atlas uses one full spray. The sampler
+  // repeats across atlas cells without introducing discontinuous UV derivatives.
+  texture.wrapU = texture.wrapV = RawTexture.WRAP_ADDRESSMODE;
+  return texture;
+}
+
 /** A repeatable patch of folded, overlapping broad leaves for the verge.
  * R/G store the side of the central vein, B its brightness, A its age.
  * Mips average the folds back into a solid colour as branches recede. */

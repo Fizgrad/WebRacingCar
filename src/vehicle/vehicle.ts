@@ -165,7 +165,11 @@ export function createVehicle(
   const model = createCarModel(scene, daylight, spec, ctx.landscape?.shade);
   const { root, shadow } = model;
   const panels = new Crumple(model.shell, model.panelVertices, spec.profile ? half.z * .75 : 1.65);
-  const damage = new Damage(world, body, (hit, loss) => panels.dent(hit, loss));
+  const glazing = model.glazing && new Crumple(model.glazing, model.glazing.getTotalVertices(), 1.65);
+  const damage = new Damage(world, body, (hit, loss) => {
+    panels.dent(hit, loss);
+    glazing?.dent(hit, loss);
+  });
   const unsubscribe = phys.listen(damage);
 
   // ── wheels ──
@@ -224,6 +228,7 @@ export function createVehicle(
     alignToGround(position, yaw);
     damage.reset();
     panels.restore();
+    glazing?.restore();
     controls.reset();
     transmission.reset();
     v.tireSlip = v.groundedWheels = v.meadowWheels = 0;
@@ -452,6 +457,9 @@ export function createVehicle(
         tmpSpinQ,
         tmpWheelQ,
       );
+      // The calliper follows steering and suspension, but stays fixed
+      // on the knuckle while its parent hub spins around the local X axis.
+      if (model.calipers[i]) model.calipers[i].rotation.x = -wheel.spinAngle;
     }
   }
 

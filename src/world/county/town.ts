@@ -8,6 +8,7 @@ import type { MemorySound } from "../memoryRoad";
 import type { Roadside } from "../endlessProps";
 import { elevation, localSlope } from "../elevation";
 import { broadleaf } from "../foliage";
+import { detailedBroadleaf } from "../broadleaf";
 import { leafSurface } from "../terrain";
 import { groundShade } from "../groundShade";
 import { indexSamples } from "../nearby";
@@ -15,11 +16,13 @@ import { solidMesh } from "../site";
 import { ruin, van, weeds } from "./remains";
 import { crate, shed, stall, hoarding, neighbourhood } from "./districts";
 import { gantry, column, directionBoard, lostFloor } from "./threshold";
-import { lampPool } from "./pools";
+import { lampMist, lampPool } from "./pools";
 import type { Vertex } from "../sceneryMesh";
 import { frontage, variants, SHOP_WIDTH, SHOP_DEPTH } from "./facades";
-import { homeHeight, homeId, parcelsIn, quarterOf, shopHouse, terrace, terraceHeight } from "./residences";
-import { backdrop, lane, sidewalk } from "./blocks";
+import { homeHeight, parcelsIn, quarterOf, shopElevation, shopHouse } from "./residences";
+import { estateGate, shopFronts } from "./frontage";
+import { backdrop, lane } from "./blocks";
+import { sidewalk } from "./sidewalk";
 import { civic, places, memories } from "./places";
 import { bin, busStop, cycle, hedge, lines, magnolia, pole } from "./streetware";
 import { Street, available, move, type Frame, type Lot } from "./street";
@@ -41,12 +44,14 @@ export interface TownBlock {
   span: number;
   half: number;
   riverside: boolean;
+  lowRise?: boolean;
 }
 
 interface TownPlan {
   jobs: import("../streamQueue").StreamJobs;
   blocks: TownBlock[];
   owns: (block: TownBlock, plot: Lot) => boolean;
+  canEnter?: (entry: Frame) => boolean;
   directions: (Frame & { y: number; half: number; left: string; right: string })[];
 }
 
@@ -95,7 +100,7 @@ export function buildStreets(
   const radius = plan ? 216 : 345;
   const nearby = plan && indexSamples(plan.map(b => b.center));
   const center = (i: number) => plan?.[i].center ?? route.at(Math.min((i + .5) * route.block, route.length));
-  const finish = countySurface(scene, daylight);
+  const finish = countySurface(scene, daylight, ctx.landscape.shade);
   for (const { x, y, z, yaw, half, left, right } of layout?.directions ?? []) {
     const board = directionBoard(half, left, right).mesh(scene, "county.directions", finish.material);
     board.parent = root;
@@ -105,7 +110,7 @@ export function buildStreets(
     board.freezeWorldMatrix();
   }
   const leaf = leafSurface(scene, daylight);
-  const tree = broadleaf(scene, leaf);
+  const tree = broadleaf(scene, leaf, "tree", daylight.quality, true);
   tree.parent = root;
   if (plan) tree.addLODLevel(163, null);
   const silhouettes = new Set([tree]);
@@ -117,11 +122,14 @@ export function buildStreets(
     bed.isVisible = far.isVisible = false;
     bed.addLODLevel(36, far);
     bed.addLODLevel(154, null);
+    detailedBroadleaf(bed, leaf, "hedge", daylight.quality);
     silhouettes.add(bed);
   }
   const shade = groundShade(scene, daylight, true, !!stage || !!plan);
   const pool = lampPool(scene, daylight, !!stage || !!plan);
   pool.mesh.parent = root;
+  const mist = plan && lampMist(scene,daylight);
+  if (mist) mist.mesh.parent = root;
   const shadeMaterial = shade.material;
   shade.parent = root;
   const blocks = new Map<number, Block>();
@@ -183,9 +191,10 @@ export function buildStreets(
       if (Math.hypot(here.x - there.x, here.z - there.z) > 2 * route.block + 155) continue;
       for (const lot of footprints) neighbors.push(lot);
     }
-    const take = (plot: Lot) => {
+    const take = (plot: Lot, check?: (plot: Lot) => boolean) => {
       if (layout && block && !layout.owns(block, plot)) return false;
       if (!available(plot, clearance, neighbors)) return false;
+      if (check && !check(plot)) return false;
       lots.push(plot);
       neighbors.push(plot);
       return true;
@@ -224,6 +233,7 @@ export function buildStreets(
     function plantTree(plot: Lot, size: number) {
       const node = put(tree, plot, false, size);
       const scale = size / 1.18;
+      if (plan) ctx.landscape.shade.add(section, { x:plot.x, z:plot.z, r:2.32*scale, h:6.38*scale });
       bodies?.trunk(plot.x, node.position.y, plot.z, .194*scale, 4.2*scale);
       put(shade, plot, false, 2.51*scale, 4.32*scale);
     }
@@ -231,6 +241,27 @@ export function buildStreets(
       if (!bed) return;
       const p = planting() < .5 ? plot : { ...plot, yaw: plot.yaw + Math.PI };
       put(bed, p, true, .83 + planting()*.38, .88 + planting()*.18, 0, .81 + planting()*.19);
+    }
+    function placeGate(front: Frame) {
+      const entry = { ...move(front,0,1.8), w:13, d:1.18 };
+      if (!layout?.canEnter || !take(entry,layout.canEnter)) return false;
+      const modern = quarter === "river";
+      put(prefab("gate." + Number(modern), near => estateGate(modern,near), true), entry);
+      // The opening is reserved for access. Only the piers and the low
+      // walls either side of the 6.4 m passage are solid.
+      const ground = level(entry.x,entry.z);
+      for (const sign of [-1,1]) {
+        const wing = move(entry,sign*4.81);
+        const pier = move(entry,sign*3.69);
+        bodies?.box(wing.x,ground+.62,wing.z,3.19,2.34,.66,wing.yaw);
+        bodies?.box(pier.x,ground+1.12,pier.z,.96,3.34,1.03,pier.yaw);
+        put(shade, wing, false, 1.95, 1.12);
+        for (const d of [7.74,10.04,12.34]) {
+          const plot = { ...move(entry,sign*d), w:2.17, d:1.14 };
+          gaps.push({ plot, treeChance:0 });
+        }
+      }
+      return true;
     }
     const { district, flip, offset } = neighbourhood(index, seed);
     const span = block?.span ?? Math.min(route.block, route.length - origin);
@@ -254,11 +285,20 @@ export function buildStreets(
     }
     const binsPerBlock = parcelsIn(span);
     const pitch = span / binsPerBlock;
+    const shops = block && layout ? shopFronts(block,index,seed,layout.owns,clearance) : [];
+    for (const { front, plot, id } of shops) {
+      neighbors.push(plot);
+      const building=put(prefab("shop." + quarter + id, near => shopHouse(quarter,id,near,daylight.quality.tier), true), front);
+      finish.reflections?.add(section,front,building.position.y,shopElevation(quarter,id));
+      addBody(plot, homeHeight(quarter,id));
+      put(shade, move(front, 0, 1.5), false, 7.2, 5.1);
+    }
     const wires = new Building();
     let wired = false;
     let opposite: Vertex | undefined;
     for (const side of [1, -1]) {
       const rng = random(base ^ Math.imul(side, 0x2144ad1));
+      let gatePlaced = false;
       let last: Vertex | undefined;
       for (let j = 0; j < binsPerBlock; j++) {
         const s = origin + pitch * (j + 0.5);
@@ -267,22 +307,26 @@ export function buildStreets(
         const rank = district * 4 + j;
         const lotType = (index * 4 + j + (side === flip ? 0 : 5)) % 12;
         const industrial = classic && district === 2 && lotType % 3 !== 0;
-        const market = district === 6 && (!plan || quarter === "lane");
+        const storefront = shops.some(shop => shop.side === side && shop.bin === j);
+        const opening = block && mayBuild && !storefront && pitch > 13;
+        const market = district === 6 && (!plan || (quarter === "lane" && storefront));
         const demolition = classic && !industrial && (lotType === 2 || lotType === 11 || (district === 5 && j !== 1));
         const streetEnd = streaming && s < 87;
         const setback = streetEnd ? 10.5 : 5.99;
         const front = place(centre, side, plan ? 6.3 : setback + rng() * 0.69);
-        const parcel = { ...move(front, 0, SHOP_DEPTH * 0.5), w: SHOP_WIDTH + 0.18, d: SHOP_DEPTH + 0.22 };
+        const gate = opening && !block.lowRise && !gatePlaced && !block.riverside && !block.road.name.endsWith("匝道") &&
+          (index%2 === 0) === (side > 0) && placeGate(front);
+        if (gate) gatePlaced = true;
 
-        // Fengjie has mapped public buildings. All other frontages agree
-        // with the residential skyline, including the corner parcels.
+        // The classic spline scene selects its own shops and civic buildings.
         const feature = !!classic && ((rank % 7 === 1 && side === flip) || (rank % 7 === 4 && side === -flip));
         const heritage = classic && (district === 3 || (j === 3 && rng() < 0.39)) && !feature && !industrial;
         // Reserve room for the ticket booths, steps and portico as well as
         // the main building: a crossing can approach from the opposite side.
-        const forecourt = { ...move(front, 0, -1.23), w: 12.12, d: 2.5 };
-        if (mayBuild && (!feature || available(forecourt, clearance, neighbors)) && take(parcel)) {
-          let height = heritage ? 3 : 6;
+        const forecourt = feature && { ...move(front, 0, -1.23), w: 12.12, d: 2.5 };
+        const parcel = classic && mayBuild && { ...move(front, 0, SHOP_DEPTH * 0.5), w: SHOP_WIDTH + 0.18, d: SHOP_DEPTH + 0.22 };
+        if (classic && parcel && (!forecourt || available(forecourt, clearance, neighbors)) && take(parcel)) {
+          const height = heritage ? 3 : 6;
           if (feature) {
             const id = Math.floor(rank / 3.5) % classic.places.length;
             put(
@@ -335,10 +379,6 @@ export function buildStreets(
             );
             parcel.d = 5.42;
             Object.assign(parcel, move(front, 0, 2.63));
-          } else if (!classic) {
-            const id = homeId(index, rank, side === flip, offset, block);
-            put(prefab("shop." + quarter + id, near => shopHouse(quarter,id,near,daylight.quality.tier), true), front);
-            height = homeHeight(quarter,id);
           } else {
             const id = (rank * 5 + (side === flip ? 1 : 0) + offset) % classic.variants;
             put(
@@ -356,14 +396,17 @@ export function buildStreets(
         const fits = (w: number) => available({ ...walk, w, d: 4.86 }, clearance, [], .08);
         const run = fits(width) ? width : width > 12.13 && fits(12.13) ? 12.13 : 0;
         if (run > 2) {
-          put(prefab("walk", sidewalk), walk, true, 1, 1, 0, run/12.13);
+          put(prefab("walk", sidewalk, true), walk, true, 1, 1, 0, run/12.13);
         }
         const near = place(centre, side, clearance.closed ? 2.92 : 2.37);
         const coach = feature && Math.floor(rank / 3.5) % classic.places.length === 1;
-        if ((demolition || heritage || j === 3) && span > 8) {
+        if (!gate && (demolition || heritage || j === 3) && span > 8) {
           const patch = move(front, 1.35, -0.972);
           if (clearance.allows(patch.x, patch.z, 2.5, 0.32)) put(prefab("weeds", weeds), patch, true);
         }
+        // Sparse settlement along Baima. Keep parked vans, signs and
+        // stalls with the shops and leave the river walk unobstructed.
+        const furnished = !block?.lowRise || storefront;
         if (market && mayBuild && !coach && !(side === 1 && j === 1)) {
           const table = { ...place(centre, side, 3.31), w: 4.42, d: 3.29 };
           if (take(table)) {
@@ -385,7 +428,7 @@ export function buildStreets(
               part(16, 4.12, .37, 3.06, 2.31),
             ], { shade: shadow, supported: crates });
           }
-        } else if (!streetEnd && (coach || lotType === 7 || (rank === 2 && side === -1))) {
+        } else if (furnished && !streetEnd && !gate && (coach || lotType === 7 || (rank === 2 && side === -1))) {
           const parking = { ...place(centre, side, 3.36), w: coach ? 7.66 : 4.46, d: 2.43 };
           if (take(parking)) {
             const parked = put(prefab(coach ? "bus" : "van", () => van(coach)), parking, true);
@@ -398,7 +441,7 @@ export function buildStreets(
               part(coach ? 2900 : 970, w, coach ? 2.33 : 1.56, d, coach ? 1.645 : 1.26),
             ], { shade: shadow });
           }
-        } else if (!streetEnd) {
+        } else if (furnished && !streetEnd && !gate) {
           const choice = (rank + (side === 1 ? 0 : 1)) % 5;
           const sign = choice === 0;
           // Index 8 is the county name on roads without a dedicated plate.
@@ -432,13 +475,14 @@ export function buildStreets(
             }
           }
         }
-        const station = street.at(s - 3.31);
+        const station = street.at(s - (gate ? 4.7 : 3.31));
         const treePlot = {
           ...place(station, side, streetEnd ? (side > 0 ? 6.4 : 8.44) : 3.143),
           w: 2.96,
           d: 2.76,
         };
-        if (span > 9 && rng() < 0.43 && take(treePlot)) {
+        const treeRate = block?.lowRise && block.riverside && side<0 ? .1 : .43;
+        if (span > 9 && rng() < treeRate && take(treePlot)) {
           plantTree(treePlot, 1.18);
           if (block && planting() < .67) plantShrubs(treePlot);
         } else if (block && span > 10) {
@@ -449,7 +493,7 @@ export function buildStreets(
         }
         if (j % 2 === 0 && span > 12) {
           const support = {
-            ...place(street.at(s + 3.5), side, streetEnd ? (side > 0 ? 5.17 : 7.59) : 1.62),
+            ...place(street.at(s + (gate ? 4.7 : 3.5)), side, streetEnd ? (side > 0 ? 5.17 : 7.59) : 1.62),
             w: 0.62,
             d: 0.62,
           };
@@ -458,6 +502,15 @@ export function buildStreets(
             put(boulevard ? prefab("magnolia", magnolia, true)
               : prefab("pole" + Number(lit), () => pole(lit ? 0 : 1)), support);
             if (lit) put(pool.mesh, move(support, 0, -2.34), false, 4.77, 3.58);
+            if (lit && plan) {
+              const head = move(support,0,boulevard ? -2.22 : -2.335);
+              const height = level(support.x,support.z)+(boulevard ? 8.195 : 6.344);
+              ctx.landscape.lamps.add(section,head,height);
+              if (mist) put(mist.mesh,head,false,1,1,height-level(head.x,head.z));
+            }
+            if (plan) ctx.landscape.shade.add(section, {
+              start:support, end:support, from:0, to:8.75, width:.283,
+            });
             const h = level(support.x, support.z);
             bodies?.trunk(support.x, h, support.z, 0.16, 8.75);
             // Keep centimetre-wide wires local to this block even after
@@ -478,15 +531,21 @@ export function buildStreets(
           }
         }
 
-        for (let row = 0; row < (plan ? 1 : 2); row++) {
-          if (j % 2 !== row || !mayBuild) continue;
+        if (opening) {
+          // Plant the edges of the break in the retail row. The middle
+          // stays open onto the estate beyond the public sidewalk.
+          for (const edge of [-1,1]) {
+            const p = gate ? move(front,edge*4.81,5.8) : move(front,edge*pitch*.27,edge < 0 ? 3 : 5.4);
+            gaps.push({ plot: { ...p, w:3.2, d:2.8 }, treeChance: edge < 0 ? .68 : .19 });
+          }
+        }
+        if (classic && mayBuild) {
+          const row = j % 2;
           const lot = { ...place(centre, side, 25.61 + row * 21 + rng() * 4), w: 16.1, d: 10.25 };
           if (take(lot)) {
             const id = Math.floor(rng() * 5);
-            const tall = quarter === "river";
-            put(!classic ? prefab("terrace." + Number(tall) + id, near => terrace(id,tall,near), true)
-              : prefab("yard" + id, near => classic.backdrop(id, near)), lot);
-            addBody(lot, plan ? terraceHeight(id,tall) : 7);
+            put(prefab("yard" + id, near => classic.backdrop(id, near)), lot);
+            addBody(lot, 7);
           }
         }
       }
@@ -596,6 +655,7 @@ export function buildStreets(
       root.dispose(false, false);
       shadeMaterial?.dispose();
       pool.mat.dispose();
+      mist?.mat.dispose();
       finish.dispose();
       leaf.dispose();
     },

@@ -1,3 +1,5 @@
+import { cloudLightGLSL } from "./clouds";
+import { valleyMistGLSL } from "./relative";
 import { MeshBuilder, ShaderMaterial } from "../babylon";
 import { cloudGLSL, daylightGLSL, moonGLSL } from "./daylight";
 import type { RenderContext } from "./scene";
@@ -22,18 +24,20 @@ varying vec3 worldPos;
 uniform vec3 cameraPosition;
 uniform vec3 cloud, blush;
 ${cloudGLSL}
+${valleyMistGLSL}
+${cloudLightGLSL}
 
 // A weathered moon behind both cloud layers, not a billboard. Its light
 // catches the crater lips on the same side as the sun on the hills.
 vec3 moon(vec3 sky, vec3 d) {
   vec3 mid = lunarDirection();
-  float r = length(d-mid)/.082;
+  float r = length(d-mid)/lunarRadius();
   float night = 1.-daylightStrength();
   vec3 pearl = mix(vec3(1.,.965,.817),vec3(1.,.807,.81),night);
   sky += pearl * (.056+.104*night)*exp(-2.2*abs(1.-r));
   if (r > 1.04) return sky;
   vec3 right = normalize(cross(mid,vec3(0.,1.,0.)));
-  vec2 uv = vec2(dot(d,right),dot(d,cross(right,mid)))/.082;
+  vec2 uv = vec2(dot(d,right),dot(d,cross(right,mid)))/lunarRadius();
   vec3 face = vec3(uv,sqrt(max(.0,1.-dot(uv,uv))));
   vec2 q = face.xy*.345 + face.z*vec2(.097,-.043);
   vec4 basins = texture2D(noiseMap, q + .227);
@@ -77,6 +81,25 @@ void main() {
   float sunDist = length(d - sunDir);
   float strength = smoothstep(.22,.6,climate.x)*(1.-.91*climate.z);
   float glow = exp(-3.71 * sunDist)*strength;
+  if (horizonLimits.z>.5) {
+    vec3 air = valleyAir(d);
+    float low = 1.-smoothstep(.141,.515,sunDir.y);
+    float band = exp(-9.*abs(d.y-.082));
+    float west = max(0.,dot(d,sunDir));
+    vec3 sky = mix(air,zenith(d),smoothstep(.0,.24,d.y));
+    sky = mix(sky,blush,band*low*(.095+.45*west)*strength);
+    sky += sunColor*strength*(.23*exp(-3.9*sunDist)+.48*exp(-12.*sunDist));
+    float night = 1.-smoothstep(.22,.63,climate.x);
+    sky = mix(sky,moon(sky,d),night);
+    sky = lightClouds(sky,d,glow);
+    float disc = mix(.0076,.013,low);
+    sky += sunColor*(1.24*exp(-42.*sunDist)+.61*exp(-21.*sunDist))*strength;
+    sky = softHighlights(sky);
+    sky = mix(sky,vec3(1.,.985,.878),strength*(1.-smoothstep(disc-.001,disc+.001,sunDist)));
+    float mist = .66*climate.z+.27*climate.y*(1.-smoothstep(.03,.57,d.y));
+    gl_FragColor = vec4(mix(air,sky,(1.-min(1.,mist))*smoothstep(.0,.043,d.y)),1.);
+    return;
+  }
   vec3 tint = mix(zenith(d), blush, .43 * (1.-smoothstep(.01,.235,d.y)));
   tint += .16 * glow * sunColor;
   tint = clouds(mix(tint,moon(tint,d),1.-smoothstep(.38,.91,climate.x)), d, glow);

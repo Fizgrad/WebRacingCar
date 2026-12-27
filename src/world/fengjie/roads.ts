@@ -85,7 +85,8 @@ function deckCoordinates(road: Road, s: number) {
     lamp: (s-length/2)/33, span: 30,
     joint: Math.max(-1.5,Math.min(1.5,(s-crossing+15)/30)),
   };
-  // The curved approach to Meixi consumes most of its straight apron.
+  // Meixi has open railings without the standard overhead lamp rows.
+  if (road.name === "梅溪河大桥") return { lamp: .5, joint: (s-79.5)/144, span: 144 };
   const span = length - 2*road.apron;
   const panels = Math.max(1, Math.round(span/115));
   return { lamp: (s-road.apron-9)/42, joint: (s-road.apron)*panels/span, span: span/panels };

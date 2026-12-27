@@ -6,7 +6,7 @@ import type { RenderContext } from "../../render/scene";
 import type { Vec2 } from "../../track/spline";
 import { amber, slate, tile, zinc } from "../county/palette";
 import { indexSamples } from "../nearby";
-import { SceneryMesh } from "../sceneryMesh";
+import { SceneryMesh, Finish, type Tint } from "../sceneryMesh";
 import type { Fengjie } from "./land";
 import type { Road } from "./network";
 
@@ -116,14 +116,32 @@ export function cliffRails(map: Fengjie, range?: Range): Panel[] {
 function metalwork(half: -1 | 0 | 1) {
   const g = new SceneryMesh();
   const middle = half * .25, length = half === 0 ? 1 : .5;
-  g.box(zinc, 0, .604, middle, .082, .32, length);
-  for (const y of [.504,.714]) g.box(tile, 0, y, middle, .165, .092, length);
-  for (const z of [-.25, .25]) {
-    if (half && half * z < 0) continue;
-    g.box(slate, 0, .196, z, .122, .646, .032);
-    g.box(zinc, 0, .12, z, .208, .23, .053);
-    g.box(slate, 0, .774, z, .185, .28, .043);
-    g.box(amber, 0, .835, z, .199, .108, .035);
+  // A folded W-beam with a galvanized edge. Local Z scales with the
+  // road chord, so the seam of a broken section still aligns exactly.
+  const silver: Tint = [.577,.623,.636,Finish.metal];
+  const edge: Tint = [.341,.386,.41,Finish.metal];
+  const sheet = [.032,.039,.078,.078,.035,.035,.078,.078,.039,.032];
+  const heights = [.438,.464,.503,.553,.592,.619,.659,.709,.748,.774];
+  for (const side of [-1,1]) {
+    const a = middle-length/2, b = middle+length/2;
+    for (let i=1;i<sheet.length;i++) {
+      const u = side*sheet[i-1], v = side*sheet[i];
+      const h = heights[i-1], k = heights[i];
+      g.quad(silver,[u,h,a],[u,h,b],[v,k,b],[v,k,a],i===5 ? .59 : i===3||i===7 ? .86 : 1.);
+    }
+  }
+  for (const y of [.438,.774]) g.box(edge,0,y,middle,.075,.018,length);
+  for (const z of [-.25,.25]) {
+    if (half && half*z<0) continue;
+    g.box(zinc,0,.158,z,.118,.622,.032);
+    g.box(edge,0,.024,z,.174,.135,.047);
+    g.box(edge,0,.763,z,.125,.187,.036);
+    for (const d of [-.009,.009]) g.box(zinc,0,.606,z+d,.103,.036,.009);
+    for (const side of [-1,1]) {
+      g.box(slate,side*.070,.807,z,.035,.147,.045);
+      g.box(tile,side*.09,.81,z,.009,.124,.04);
+      g.box(amber,side*.099,.81,z,.012,.083,.025);
+    }
   }
   return g;
 }

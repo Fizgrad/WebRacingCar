@@ -68,22 +68,3 @@ export function lane(kind: number) {
   g.sign(kind === 0 ? 55 : 48, 4.117, 1.596, -0.095, 2.001, 0.681);
   return g;
 }
-
-export function sidewalk() {
-  const g = new Building();
-  // Only the top of each paver and the street edge of the kerb are
-  // exposed. A single slab closes the underside across all the joints.
-  g.box(tint(step, 0.92), 0, 0.024, 0, 12.13, 0.112, 4.86);
-  for (let j = -7; j <= 7; j++) {
-    const x = j * 0.807;
-    const a = x-.392, b = x+.392;
-    const kerb = tint(plaster, .84+.12*Math.sin(j*19));
-    g.quad(kerb,[a,.138,-2.43],[b,.138,-2.43],[b,.138,-2.08],[a,.138,-2.08]);
-    g.quad(kerb,[a,.07,-2.432],[b,.07,-2.432],[b,.138,-2.432],[a,.138,-2.432]);
-    g.quad(tint(cream,.72),[a,.105,-2],[b,.105,-2],[b,.105,-1.28],[a,.105,-1.28]);
-    if (j%2 === 0) g.quad(tint(slate,1.22),[x,.09,-1.38],[x+.031,.09,-1.38],[x+.031,.09,1.72],[x,.09,1.72]);
-  }
-  g.box(tint(slate, 0.76), 0, 0.083, 1.35, 12.021, 0.021, 0.64);
-  g.box(shadow, 0, 0.078, 1.62, 12.029, 0.039, 0.229);
-  return g;
-}

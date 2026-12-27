@@ -3,11 +3,13 @@ import type { Vec2 } from "../../track/spline";
 import { ROAD } from "../../physics/scenery";
 import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
+import { shoals } from "../../render/river";
 import { waterSurface } from "../terrain";
 import { SceneryMesh } from "../sceneryMesh";
 import { planted } from "./west";
 import { plazaWidth } from "./toll";
 import { ease, type Fengjie } from "./land";
+import { baimaBank, courtPaving } from "./housing";
 import { canopyShade } from "./canopy";
 import type { Projection } from "./network";
 
@@ -142,11 +144,12 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
         ? 1 - ease(1, 5, street.distance - plazaWidth(street.road,street.s))
         : street && street.road.zone !== "hill" && street.road.zone !== "bridge"
         ? (planted(x, z, 8) ? 1 - ease(.4, 4.9, street.distance - street.road.half)
-          : 1 - ease(8, 27, street.distance - street.road.half)) : 0;
+          : 1 - ease(8, baimaBank(x,z) ? 17 : 27, street.distance - street.road.half)) : 0;
       // The school faces a rural road, beyond the regular town paving.
       const yard = campus ? 1 - ease(15**2,19**2,(x-campus.x)**2 + (z-campus.z)**2) : 0;
       const shops = arcade ? 1 - ease(21**2,29**2,(x-arcade.x)**2 + (z-arcade.z)**2) : 0;
-      paving[slot] = Math.max(apron, yard, shops, map.plaza(x, z), map.courtyard(x, z));
+      const court = unit<=6 && apron<1 && map.nearTown(x,z) ? courtPaving(map,x,z) : 0;
+      paving[slot] = Math.max(apron, court, yard, shops, map.plaza(x, z), map.courtyard(x, z));
     }
     return slot;
   }
@@ -226,12 +229,13 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const arcade = map.sites.find(site => site.kind === "yangyang");
   const { positions, indices, uvs, cuts, normals, ranges, update, prefetch, warm } = terrainGrid(campus,arcade);
   const mesh = new Mesh("fengjie.terrain", scene);
-  const shade = canopyShade(mesh, daylight, positions.length / 3, NEAR, STEP);
+  const shade = canopyShade(mesh, daylight, landscape.shade, positions.length / 3, NEAR, STEP);
   mesh.material = landscape.ground;
   landscape.ground.setFloat("mapped", 1);
   landscape.ground.backFaceCulling = false;
   mesh.alwaysSelectAsActiveMesh = true;
   const water = waterSurface(scene, daylight, true);
+  const updateBanks = shoals(scene, water, map);
   const sheet = new SceneryMesh();
   sheet.quad([0, 0, 0], [-828, 0, -828], [-828, 0, 828], [828, 0, 828], [828, 0, -828]);
   const river = sheet.mesh(scene, "fengjie.yangtze", water);
@@ -253,6 +257,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
     }
     mesh.position.set(cx, 0, cz);
     river.position.copyFrom(mesh.position);
+    updateBanks(cx, cz);
     update(cx, cz, map);
     if (!collider) {
       const data = new VertexData();
@@ -285,7 +290,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
     world.updateSceneQueries();
   }
   return {
-    follow, shade,
+    follow, shade, water,
     prepare(p: Vec2) {
       const x = Math.round(p.x/SNAP)*SNAP, z = Math.round(p.z/SNAP)*SNAP;
       if (x !== mesh.position.x || z !== mesh.position.z) warm(x,z,map,1.6);

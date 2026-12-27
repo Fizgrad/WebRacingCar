@@ -1,4 +1,7 @@
 import { pane, slate, tile, tint, zinc } from "../county/palette";
+import { parapet } from "../county/roofDetail";
+import { condenser, oriel } from "../county/casements";
+import { downpipe, sills } from "../county/sills";
 import type { Building } from "../county/signs";
 import { Finish, type Tint } from "../sceneryMesh";
 
@@ -18,27 +21,22 @@ export function hillsidePlinth(g: Building, w: number, d: number, h: number, tie
   for (let i=0;i<4;i++) {
     g.place(0,0,0,i*Math.PI/2,()=>{
       const width = i%2 ? d : w, face = -(i%2 ? w : d)/2-.36;
+      // On a cut hillside the lower storeys are retained by regularly
+      // spaced pilasters. Carry them into the slope, below the toe beam.
+      const bays=Math.round(width/4.8);
+      for (let j=0;j<=bays;j++) {
+        const x=(j/bays-.5)*(width-.22);
+        g.box(tint(slate,1.22),x,-h*.5-.23,face-.097,.43,h+.51,.409);
+        g.box(slate,x,-h+.034,face-.122,.69,.715,.574);
+      }
+      g.box(tint(zinc,.75),0,-.25,face-.126,width+.325,.209,.476);
       for (let j=-1;j<=1;j++) {
-        const x = j*width*.31;
+        const x = (Math.floor(bays*(.5+j*.31))+.5-bays*.5)*(width-.22)/bays;
         g.box(shade,x,-.96,face,1.67,.57,.085);
         for (const y of [-1.1,-.96,-.82]) g.box(zinc,x,y,face-.065,1.58,.039,.07);
       }
     });
   }
-}
-
-// Draw the outdoor unit as a projecting case, circular fan and compressor
-// cover. The darker face behind it is the shadow inside the mounting cage.
-function condenser(g: Building, x: number, y: number, z: number) {
-  g.quad(shade,[x-.59,y-.49,z+.07],[x+.57,y-.49,z+.07],[x+.57,y+.36,z+.07],[x-.59,y+.36,z+.07]);
-  g.box(tile,x,y,z-.17,.97,.67,.49);
-  const cover = z-.444;
-  g.quad(zinc,[x+.25,y-.28,cover],[x+.32,y-.28,cover],[x+.32,y+.28,cover],[x+.25,y+.28,cover]);
-  const point = (i: number): [number,number,number] =>
-    [x-.104+.257*Math.cos(i*Math.PI/4),y+.257*Math.sin(i*Math.PI/4),cover];
-  g.quad(rail,point(0),point(1),point(2),point(3));
-  g.quad(rail,point(3),point(4),point(5),point(6));
-  g.quad(rail,point(6),point(7),point(0),point(3));
 }
 
 // In a local elevation, the wall sits at Z=0 and the street is on -Z.
@@ -106,17 +104,91 @@ function loggia(g: Building, center: number, span: number, count: number, wall: 
   band(wall,top-.16,.25,front-.075,a-.13,b+.13);
 }
 
+// Long walk-ups share stairs between two flats. Centre the stair glazing
+// and balcony stacks on the bays of the wall retained in the far mesh.
+function walkUp(g: Building, w: number, floors: number, style: number, wall: Tint, trim: Tint,
+  entrance: boolean, detail: boolean, high: boolean, seed: number, ground: (x: number) => number) {
+  const columns = Math.round(w/3.33), bay = w/columns, units = columns >= 11 ? 3 : 2;
+  const axis = (i: number, n: number) => (Math.floor((i+.5)*columns/n)+.5)*bay-w/2;
+  if (!entrance) {
+    for (let i=0;i<2*units;i++) {
+      const enclosed = (style+i)%3 !== 0;
+      loggia(g,axis(i,2*units),bay*.84,floors,wall,trim,enclosed,detail,high,seed+i*17);
+    }
+    return;
+  }
+  const height = floors*storey;
+  for (let i=0;i<units;i++) {
+    // Each stairwell meets its own terrace. Extend the stair facing over
+    // exposed basement courses while the upper windows stay on half floors.
+    const x = axis(i,units), landing = ground(x)+.18;
+    const panel = (t: Tint, y: number, z: number, width: number, h: number) => {
+      const a = x-width/2, b = x+width/2;
+      y += landing;
+      g.quad(t,[a,y,z],[b,y,z],[b,y+h,z],[a,y+h,z]);
+    };
+    const half = bay*.46, foot = landing-1;
+    panel(trim,-1,-.47,2*half,height-foot);
+    for (const u of [x-half,x+half]) {
+      g.quad(trim,[u,foot,0],[u,foot,-.47],[u,height,-.47],[u,height,0],.82);
+    }
+    const first = Math.ceil((landing+3.64)/storey-.5), bottom = (first+.5)*storey;
+    if (first<floors-1) g.bays(tint(wall,.84),[x-1.09,bottom,-.51],[x+1.09,bottom,-.51],
+      storey*(floors-1-first),1,floors-1,"grille",first);
+    panel(pane,.12,-.52,2.08,2.52);
+    if (!detail) {
+      panel(wall,2.68,-1.08,3.06,.26);
+      const y = landing+2.94;
+      g.quad(wall,[x-1.53,y,0],[x+1.53,y,0],[x+1.53,y,-1.08],[x-1.53,y,-1.08]);
+      continue;
+    }
+    g.box(slate,x,landing-.49,-.81,2.69,.92,1.04);
+    g.box(tile,x,landing+.045,-.71,2.39,.15,.63);
+    g.box(wall,x,landing+2.81,-.67,3.06,.26,.82);
+    panel(zinc,.12,-.56,.081,2.52);
+    panel(zinc,2.16,-.58,2.08,.093);
+    panel(porch,2.64,-.99,1.14,.069);
+    // Blue enamel unit plates marked 一, 二, 三.
+    panel([.075,.21,.39],3.24,-.54,.76,.64);
+    for (let j=0;j<=i;j++) panel(tile,3.52+.15*(j-i/2),-.58,.48,.063);
+    if (!high) continue;
+    for (let j=1;j<floors;j++) {
+      if ((seed+31*i+17*j)%13 < 4) condenser(g,x-bay,storey*j+.82,-.34);
+    }
+  }
+}
+
 /** A pale frame around dark balcony stacks on the tall riverside estates.
  * Older walk-ups have shallower bays, patched awnings and external cooling.
- * Geometry starts above the ground storey, leaving the collision plan alone. */
+ * The entrance offsets affect the facade only, leaving the collision plan alone. */
 export function balconies(g: Building, w: number, depth: number, floors: number, style: number,
-  wall: Tint, trim: Tint, lod: number, tier: number) {
+  wall: Tint, trim: Tint, lod: number, tier: number, ground: (x: number) => number) {
   const tall = floors>=15, detail = lod===0, high = detail && tier===2;
   const height = storey*floors, cap = style%4;
   const count = tall && cap===0 ? floors-2 : floors;
   const seed = Math.round((w+depth+wall[0])*1037);
   const width = Math.min(w*(tall ? .242 : .214),5.36);
+  const slab = !tall && w>=28;
+  if (high) for (const side of [-1,1]) {
+    g.place(side*w/2,0,0,-side*Math.PI/2,()=>{
+      const columns=Math.round(depth/3.38), span=depth/columns;
+      const projected=Math.floor((columns-1)/2);
+      const elevation=tint(wall,.92);
+      sills(g,depth,columns,floors,elevation,false,projected);
+      oriel(g,(projected+.5)*span-depth*.5,span*.94,floors,elevation,1,.727);
+      const utility=((projected+1)%columns+.5)*span-depth*.5;
+      for (let j=1;j<Math.min(10,floors);j++) {
+        if ((seed+j*31+side)%5<2) condenser(g,utility,storey*j+.49,-.16);
+      }
+      const x=depth*.5-(tall ? .62 : .43);
+      downpipe(g,x,height);
+    });
+  }
   for (let side=0;side<2;side++) g.place(0,0,side ? depth/2 : -depth/2,side*Math.PI,()=>{
+    if (slab) {
+      walkUp(g,w,floors,style,wall,trim,side===0,detail,high,seed,ground);
+      return;
+    }
     for (const s of [-1,1]) {
       const enclosed = tall ? cap===2 || (style+side)%3!==1 : (style+side)%3===1;
       loggia(g,w*.278*s,width,count,wall,trim,enclosed,detail,high,seed+13*side+8*s);
@@ -136,15 +208,6 @@ export function balconies(g: Building, w: number, depth: number, floors: number,
         }
       }
     }
-    if (high && !tall) {
-      // Units hung on the side wall sit between the kitchen windows.
-      g.place(w/2,0,0,-Math.PI/2,()=>{
-        for (let j=1;j<count;j++) {
-          const column = (seed+side*19+j*47)%13;
-          if (column<6) condenser(g,column<3 ? -.24*depth : .24*depth,j*storey+.63,-.117);
-        }
-      });
-    }
     if (detail) {
       const d = tall && cap!==2 ? -.74 : -.11;
       g.box(pane,0,1.49,d,2.41,2.69,.17);
@@ -156,15 +219,19 @@ export function balconies(g: Building, w: number, depth: number, floors: number,
       }
     }
   });
-  // Paired recessed grilles on the rooftop service housing. The roof
+  // Recessed grilles on the rooftop service housing. The roof
   // silhouette is identical while changing distance or quality.
   if (!detail || (tall ? cap===1 || cap===3 : cap===0)) return;
+  if (high) parapet(g,w+.19,depth+.16,height+.298,wall);
   const x = cap===2 ? .21*w : cap===3 ? -.146*w : 0;
-  for (const s of [-1,1]) for (const u of [-1,1]) {
-    const p = x+u*w*.115, z = s*(depth*.285+.03);
-    g.box(slate,p,height+1.55,z,w*.177,1.56,.069);
+  const vents = slab ? [-1,0,1] : [-1,1];
+  const span = slab ? .11*w : .177*w;
+  for (const s of [-1,1]) for (const u of vents) {
+    const p = x+u*w*(slab ? .154 : .115), z = s*(depth*.285+.03);
+    g.box(slate,p,height+1.55,z,span,1.56,.069);
     if (high) for (let k=0;k<4;k++) {
-      const a = p-w*.089, b = p+w*.089, y = height+1.03+.36*k, v=z+s*.082;
+      const r = slab ? span/2 : w*.089;
+      const a = p-r, b = p+r, y = height+1.03+.36*k, v=z+s*.082;
       g.quad(trim,[a,y,v],[b,y,v],[b,y+.127,v],[a,y+.127,v],.81);
     }
   }

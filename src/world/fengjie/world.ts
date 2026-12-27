@@ -4,6 +4,7 @@ import type { PhysicsWorld } from "../../physics/world";
 import type { CarSpec } from "../../vehicle/cars";
 import type { RenderContext } from "../../render/scene";
 import type { Vec2 } from "../../track/spline";
+import { wetStreet } from "../../render/wetStreet";
 import { buildBridges, riverMaterial } from "./bridges";
 import { Fengjie } from "./land";
 import { hillFork } from "./junctions";
@@ -11,6 +12,7 @@ import type { MapData, Network, Road } from "./network";
 import { buildRoads } from "./roads";
 import { buildScenery } from "./scenery";
 import { buildRidges } from "./ridges";
+import { riverTraffic } from "./shipping";
 import { buildTerrain } from "./terrain";
 
 export function onRoad(road: Road, s: number, heading: number) {
@@ -99,7 +101,9 @@ export function roadStarts(map: Network) {
     name: map.bridge.name, arrival: bridgeStart(map),
   }];
   // Snap viewpoints to a lane, keeping the car out of the guardrails.
-  for (const [name, x, z] of [["盘山公路", -1519, -2669], ["清水桥西口", -1416, -754]] as const) {
+  for (const [name, x, z] of [
+    ["盘山公路", -1519, -2669], ["清水桥西口", -1416, -754], ["滨江路 · 白马段", 4554, -2407],
+  ] as const) {
     const p = map.nearest(x, z, 8);
     if (p) starts.push({ name, arrival: onRoad(p.road, p.s, p.yaw) });
   }
@@ -230,6 +234,9 @@ export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapDa
   ctx.landscape.cover(2,gate.x,map.gate.access.y+6,gate.z,gate.yaw,3.1,9.7,4.2);
   const material = riverMaterial(ctx);
   const terrain = buildTerrain(ctx, phys, map);
+  const wet = wetStreet(ctx.scene,ctx.daylight,map,ctx.landscape.road);
+  const hulls = riverMaterial(ctx,"vessel");
+  const boats = riverTraffic(ctx.scene,hulls,terrain.water);
   const ridges = buildRidges(ctx, map, data.relief);
   const streets = buildRoads(ctx, phys, map);
   const bridges = buildBridges(ctx, phys, map, material);
@@ -239,9 +246,11 @@ export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapDa
   function follow(p: Vec2, seconds: number, velocity?: Vec2) {
     terrain.follow(p.x, p.z, velocity);
     ridges.follow(p.x, p.z);
+    boats.follow(p,seconds);
     scenery.update(p, seconds, velocity);
     terrain.shade.update();
     ctx.landscape.shade.update(p);
+    ctx.landscape.lamps.update(p);
   }
   function reset(p: Vec2) {
     scenery.reset();
@@ -260,6 +269,9 @@ export function buildFengjie(ctx: RenderContext, phys: PhysicsWorld, data: MapDa
     dispose() {
       scenery.dispose();
       bridges.dispose();
+      boats.dispose();
+      hulls.dispose();
+      wet.dispose();
       streets.dispose();
       ridges.dispose();
       terrain.dispose();

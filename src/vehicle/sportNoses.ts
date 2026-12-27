@@ -1,11 +1,16 @@
 import type { CarSpec } from "./cars";
-import { alloy, carbon, Coachwork, glass, grille, mix, recess, running, type Finish, type Point } from "./coachwork";
+import { alloy, carbon, Coachwork, composite, grille, mix, recess, running, type Finish, type Point } from "./coachwork";
 
 // Local coordinates follow either the nose or the bonnet. Depth is measured
 // outwards from the paint so the bezels and their inserts share a contour.
 type Surface = (u: number, v: number, depth: number) => Point;
 const gunmetal: Finish = [.226, .242, .268, 3];
 const crystal: Finish = [.442, .596, .745, 3];
+const projectorGlass: Finish = [.091,.195,.29,13];
+const chrome: Finish = [.696,.729,.777,3];
+// Outer polycarbonate cover. Blue=3 selects clear headlamp glass in
+// the shared glazing batch rather than opaque chrome or cabin tint.
+const cover: Finish = [0,0,3,2];
 const amber: Finish = [.97, .366, .048, 5];
 
 // Continue modelling in the opening with a unit square. This keeps the
@@ -20,21 +25,30 @@ function frame(body: Coachwork, surface: Surface, finish: Finish, depth: number,
 
 // The projector sits at the back of a bevelled cup, with a convex blue lens.
 function projector(body: Coachwork, surface: Surface, u: number, v: number, rx: number, ry: number, depth: number) {
+  const lens = (a: number,r: number,d: number) =>
+    surface(u+rx*r*Math.cos(a), v+ry*r*Math.sin(a), depth+d);
   function band(mat: Finish, inner: number, outer: number, from: number, to: number) {
-    body.patch(mat, 16, 1, (a, b) => {
-      const angle = 2 * Math.PI * a;
-      const r = mix(inner, outer, b);
-      return surface(u + rx*r*Math.cos(angle), v + ry*r*Math.sin(angle), depth + .48*mix(from, to, b));
-    });
+    body.patch(mat, 40, 1, (a,b) => lens(a*Math.PI*2, mix(inner,outer,b), mix(from,to,b)));
   }
-  band(gunmetal, 1, .88, -.006, .013);
-  band(alloy, .88, .71, .013, .011);
-  band(carbon, .71, .55, .011, .005);
-  band(glass, .55, .36, .005, .016);
-  band(crystal, .36, 0, .016, .019);
+  band(carbon, 1, .95, -.006, .004);
+  band(chrome, .95, .88, .004, .006);
+  band(gunmetal, .88, .77, .006, .005);
+  band(recess, .77, .67, .005, .0005);
+  band(chrome, .67, .591, .0005, .005);
+  // Fluted reflector around a polished retaining ring and thick optic.
+  for (let i=0;i<22;i++) body.patch(alloy,2,1,(x,y)=>
+    lens((i+x*.62)*Math.PI/11,.684+.074*y,.002+.003*y+.001*Math.sin(Math.PI*x)));
+  band(gunmetal,.591,.505,.005,.006);
+  band(chrome,.505,.457,.006,.007);
+  body.patch(projectorGlass,40,8,(x,y) => lens(x*2*Math.PI,y*.457,.007+.012*(1-y*y)));
+  body.patch(crystal,9,2,(x,y) => {
+    const r = .284+.045*y;
+    return lens(.707+x*1.2,r,.008+.012*(1-(r/.457)**2));
+  });
+
 }
 
-function apexLight(body: Coachwork, hood: Surface, paint: Finish) {
+function apexLight(body: Coachwork, glazing: Coachwork, hood: Surface, paint: Finish) {
   // A double rolled rim around the oval lens, with four short light guides.
   const oval: Surface = (u, v, h) => {
     const p = hood(.732 + .157*u + .021*v, .26 + .183*v, h);
@@ -44,46 +58,72 @@ function apexLight(body: Coachwork, hood: Surface, paint: Finish) {
     return p;
   };
   function ring(mat: Finish, r0: number, r1: number, h0: number, h1: number, rows = 1) {
-    body.patch(mat, 36, rows, (u, v) => {
+    body.patch(mat, 72, rows, (u, v) => {
       const a = u * Math.PI * 2;
       const radius = mix(r0, r1, v);
       return oval(radius*Math.cos(a), radius*Math.sin(a), mix(h0, h1, v));
     });
   }
   ring(paint, 1.21, 1, -.006, .003, 4);
-  ring(carbon, 1, .935, .003, .006);
-  ring(alloy, .935, .89, .006, .009);
-  ring(glass, .89, .814, .009, .012);
-  ring(recess, .814, .61, .012, .014);
-  ring(gunmetal, .61, .54, .014, .016);
-  ring(glass, .54, .36, .016, .017);
-  ring(recess, .36, 0, .017, .018);
-  projector(body, oval, 0, 0, .415, .372, .018);
+  ring(carbon, 1, .968, .003, .006);
+  ring(gunmetal, .968, .944, .006, .008);
+  ring(chrome, .944, .924, .008, .008);
+  ring(projectorGlass, .924, .886, .008, .007);
+  ring(recess, .886, .584, .007, .013);
+  ring(chrome, .584, .563, .013, .015);
+  ring(carbon, .563, 0, .015, .013);
+  projector(body, oval, 0, 0, .548, .516, .018);
+  glazing.patch(cover,72,12,(u,v) => {
+    const a = 2*Math.PI*u, r = .956*v;
+    return oval(Math.cos(a)*r,Math.sin(a)*r,.009+.037*(1-v*v)+.008*v*v*(1-v**8));
+  });
+  // Broad recessed quadrants separated by the cast dividers. Each
+  // individual emitter projects through its own convex light guide.
   for (const x of [-1, 1]) for (const y of [-1, 1]) {
-    body.patch(running, 6, 1, (u,v) => {
-      const a = .457+.611*u;
-      return oval(x*Math.cos(a)*(.616+.142*v), y*Math.sin(a)*(.616+.142*v), .017);
-    });
+    const arc = (u: number,v: number,h: number) => {
+      const a = .233+1.103*u;
+      const r = .613+.245*v;
+      return oval(x*Math.cos(a)*r,y*Math.sin(a)*r,h);
+    };
+    frame(body,arc,alloy,.011,.055,.004);
+    body.patch(gunmetal,12,2,(u,v)=>arc(.055+.89*u,.055+.89*v,.015));
+    for (let i=0;i<5;i++) {
+      const a=.083+.171*i;
+      body.patch(projectorGlass,3,4,(u,v)=>arc(a+.157*u,.116+.766*v,.016+.002*Math.sin(Math.PI*v)));
+      body.patch(running,2,4,(u,v)=>arc(a+.008+.142*u,.311+.315*v,.018+.002*Math.sin(Math.PI*v)));
+      body.patch(crystal,2,1,(u,v)=>arc(a+.011+.136*u,.707+.06*v,.019));
+    }
   }
+
 }
 
-function retroLight(body: Coachwork, hood: Surface, paint: Finish) {
+function lampCover(glazing: Coachwork, lamp: Surface) {
+  glazing.patch(cover,22,12,(u,v)=>{
+    const x = 2*u-1, y = 2*v-1;
+    const curve = (1-x**4)*(1-y**4);
+    return lamp(.049+.902*u,.049+.902*v,.015+.028*curve+.006*(1-y*y));
+  });
+}
+
+function retroLight(body: Coachwork, glazing: Coachwork, hood: Surface, paint: Finish) {
   const lid: Surface = (u, v, h) => hood(.564 + .347*u + .014*v, .302 + .211*v + .009*u, h);
   const seal = frame(body, lid, recess, -.004, .036, .016);
   const panel = frame(body, seal, carbon, .012, .027, -.003);
   body.patch(paint, 12, 6, (u,v) => panel(u,v,.009));
   const lamp: Surface = (u, v, h) => hood(.548 + .367*u, .071 + .192*v + .026*u, h + .027*v);
+  lampCover(glazing,lamp);
   const lens = frame(body, lamp, carbon, -.039, .058, .05);
-  body.patch(glass, 12, 6, (u,v) => lens(u,v,.011));
+  body.patch(carbon, 12, 6, (u,v) => lens(u,v,.011));
   for (const x of [.26, .609]) projector(body, lamp, x, .5, .164, .307, .016);
   body.patch(amber, 3, 2, (u,v) => lamp(.81+.105*u, .124+.74*v, .017));
   body.patch([1, .91, .683, 5], 7, 1, (u,v) => lamp(.099+.653*u, .101+.066*v, .016));
 }
 
-function stradaLight(body: Coachwork, hood: Surface) {
+function stradaLight(body: Coachwork, glazing: Coachwork, hood: Surface) {
   const lamp: Surface = (u,v,h) => hood(.495 + .414*u + .022*v, .069+.217*u+(.108+.17*u)*v, h + .024*v);
+  lampCover(glazing,lamp);
   const lens = frame(body, lamp, carbon, -.037, .073, .053);
-  body.patch(glass, 12, 6, (u,v) => lens(u,v,.016));
+  body.patch(carbon, 12, 6, (u,v) => lens(u,v,.016));
   // Staggered light blades sweep around the pair of recessed lenses.
   for (const x of [.494,.727]) projector(body, lamp, x, .55, .106, .191, .019);
   body.patch(running, 9, 1, (u,v) => lamp(.104+.783*u, .144+.095*v, .025));
@@ -92,7 +132,7 @@ function stradaLight(body: Coachwork, hood: Surface) {
 }
 
 export function addNose(
-  body: Coachwork, car: CarSpec, bend: number, width: number, top: (x: number, z: number) => Point,
+  body: Coachwork, glazing: Coachwork, car: CarSpec, bend: number, width: number, top: (x: number, z: number) => Point,
 ): void {
   const apex = car.id === "apex-rs";
   const retro = car.id === "retro-wedge";
@@ -109,7 +149,7 @@ export function addNose(
     const y = -.287 + .035*f**8 + h;
     return front(x, y, mix(-.296, .091 - point, v));
   };
-  for (const h of [0, -.043]) body.patch(carbon, 36, 1, (u,v) => lip(u,v,h));
+  for (const h of [0, -.043]) body.patch(composite, 36, 1, (u,v) => lip(u,v,h));
   body.patch(recess, 36, 1, (u,v) => lip(u,0,-.043*v));
   for (const side of [0, 1]) {
     body.patch(recess, 1, 1, (u,v) => lip(side,u,-.043*v));
@@ -158,9 +198,9 @@ export function addNose(
     body.patch(alloy, 2, 4, (u,v) => crest(u,v,.009));
     body.patch(recess, 2, 4, (u,v) => crest(.85*u,.114+.79*v,.013));
     body.patch([.927,.639,.246,3], 2, 1, (u,v) => crest(.617*u,.677+.144*v-.274*u,.016));
-    if (apex) apexLight(body, hood, paint);
-    else if (retro) retroLight(body, hood, paint);
-    else stradaLight(body, hood);
+    if (apex) apexLight(body, glazing, hood, paint);
+    else if (retro) retroLight(body, glazing, hood, paint);
+    else stradaLight(body, glazing, hood);
 
     const outlet: Surface = (u,v,h) => {
       if (apex) return hood(.046 + u*(.29+.097*v), .296+.431*v+.085*u, h);
@@ -174,6 +214,7 @@ export function addNose(
       const t = .096 + i*.82/slots;
       body.patch(carbon, 10, 1, (u,v) => outlet(.075+.85*u, t+.525*v/slots, .028-.017*v));
       body.patch(gunmetal, 10, 1, (u,v) => outlet(.075+.85*u, t, .012+.016*v));
+      body.patch(alloy,10,1,(u,v)=>outlet(.082+.836*u,t+.01*v,.0287-.001*v));
     }
 
     if (retro) {
@@ -189,7 +230,13 @@ export function addNose(
       intake(duct, apex ? 3 : 0);
       if (apex) {
         body.patch(recess, 10, 2, (u,v) => front(s*(.418+.36*u), .005+.018*u+.046*v, .021));
-        body.patch(running, 10, 1, (u,v) => front(s*(.445+.308*u), .019+.015*u+.016*v, .026));
+        body.patch(gunmetal,12,1,(u,v)=>front(s*(.425+.347*u), .009+.018*u+.007*v, .024));
+        for (let i=0;i<15;i++) {
+          const bar: Surface = (u,v,d)=>front(s*(.435+.022*(i+u)),
+            .016+.0012*i+.026*v,.025+d);
+          body.patch(projectorGlass,2,4,(u,v)=>bar(.91*u,v,.002*Math.sin(Math.PI*v)));
+          body.patch(running,2,3,(u,v)=>bar(.11+.738*u,.239+.506*v,.003+.001*Math.sin(Math.PI*v)));
+        }
       } else {
         const blade: Surface = (u,v,h) => duct(.061+.112*u+.716*v, .045+.909*v, h);
         body.patch(paint, 2, 6, (u,v) => blade(u,v,.044));

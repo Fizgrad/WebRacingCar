@@ -2,10 +2,11 @@ import { Mesh, Scene, ShaderMaterial, VertexData } from "../babylon";
 import { uploadGeometry } from "../render/geometry";
 
 export type Point = [number, number, number];
-// RGB + finish ID. The car shader reads the fourth channel as a material
-// selector, not opacity. Each surface has one finish, including at hard seams.
+// The fourth channel selects one finish for the entire patch. The first
+// three hold colour on opaque parts or panel UV and type on clear parts.
 export type Finish = readonly [number, number, number, number];
 export const carbon: Finish = [0.083, 0.092, 0.112, 0];
+export const composite: Finish = [0.083, 0.092, 0.112, 14];
 export const recess: Finish = [0.022, 0.025, 0.037, 0];
 export const alloy: Finish = [0.42, 0.44, 0.46, 3];
 export const glass: Finish = [0.026, 0.047, 0.072, 2];
@@ -63,7 +64,7 @@ export class Coachwork {
   }
 
   patch(
-    finish: Finish,
+    surface: Finish | ((u: number, v: number) => Finish),
     columns: number,
     rows: number,
     sample: (u: number, v: number) => Point,
@@ -71,6 +72,7 @@ export class Coachwork {
     const stride = columns + 1;
     for (let y = 0; y <= rows; y++) {
       for (let x = 0; x <= columns; x++) {
+        const finish = typeof surface === "function" ? surface(x/columns,y/rows) : surface;
         const i = this.positions.length / 3;
         if (!this.shellClosed && finish[3] === 1 && (!x || !y || x === columns || y === rows)) {
           this.shellEdges.push(i);

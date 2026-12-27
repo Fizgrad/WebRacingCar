@@ -3,7 +3,8 @@ import type { PhysicsWorld } from "../../physics/world";
 import type { RenderContext } from "../../render/scene";
 import { random } from "../county/palette";
 import { Grove, forestShapes, crownRadius, windbreakTree, orchardTree, riverTree } from "./grove";
-import { insideHome, park } from "./housing";
+import { move } from "../county/street";
+import { apartmentLots, baimaBank, courtPaving, insideHome, onRiverSide, openSpace, park } from "./housing";
 import { bridgeBanks } from "./bridgeBanks";
 import { crownAtlas } from "./crowns";
 import { leafSurface } from "../terrain";
@@ -148,6 +149,22 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
         plant(x,map.ground(x,z,road),z,h,trees()<.27 ? 9 : trees()<.5 ? 1 : 0,trees()*6.28);
       }
     }
+    // Plant the inner green strips in pairs beside each stair court.
+    // The parent lot owns both crowns, including any over the tile edge.
+    for (const home of apartmentLots(map,u,v,SIZE)) {
+      if (home.floors<=4) continue;
+      const garden = random(tileSeed(Math.round(home.x),Math.round(home.z),362));
+      for (const side of [-1,1]) {
+        const offset = home.tall ? 10.6 : 8.2;
+        const { x,z } = move(home,side*home.w*.29,-home.d/2-offset);
+        if (map.reserved(x,z,4) || openSpace(x,z) || !map.allows(x,z,3,20) ||
+          insideHome(map,x,z) || courtPaving(map,x,z)>.2) continue;
+        const y = map.elevation(x,z);
+        const h = (home.tall ? 6.8 : 4.6) + garden()*1.9;
+        plant(x,y,z,h,garden()<.63 ? 0 : 1,garden()*6.28);
+        g.plant(x-x0,y-.09,z-z0,1.32+garden()*.49,5+home.style%3,garden()*6.28);
+      }
+    }
     orchards(map, u, v, plant);
     for (let i = 0; i < 16; i++) {
       const cx = x0 + (i%4 + rng()) * SIZE/4, cz = z0 + (Math.floor(i/4) + rng()) * SIZE/4;
@@ -157,8 +174,37 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
       const nearTown = map.nearTown(cx,cz);
       const closest = map.nearest(cx,cz,nearTown ? 232 : 112);
       const roadside = closest && closest.distance <= 112;
-      // Keep the existing shopfronts, apartment terraces and rural props clear.
+      // Leave the shopfronts, internal lanes and rural props clear.
       const town = nearTown && closest && closest.road.zone !== "hill";
+      // In gaps between shop rows let the steep cut banks show through
+      // as wooded slopes. Keep the level ground behind each entrance open.
+      const village = town && baimaBank(cx,cz);
+      if (town && (village || (closest.road.zone === "city" && closest.distance<80))) {
+        const trees = random(tileSeed(u,v,3180+i));
+        for (let j=0;j<16;j++) {
+          const x = x0+(i%4*4+j%4+.14+.72*trees())*9;
+          const z = z0+(Math.floor(i/4)*4+Math.floor(j/4)+.14+.72*trees())*9;
+          const road = map.nearest(x,z,52,"land");
+          // The Baima slopes have no continuous rear row of apartment
+          // blocks. Carry the mixed woodland down to the back of the shops.
+          if (village) {
+            if (road && (road.distance<road.road.half+19 || road.road.zone==="bridge")) continue;
+            if (onRiverSide(road ?? closest,x,z) || map.shore(x,z)<23 || map.reserved(x,z,5) || insideHome(map,x,z) ||
+              courtPaving(map,x,z)>.2 || trees()<.28) continue;
+            const h = 5.6+trees()*5.7;
+            plant(x,map.ground(x,z,road),z,h,trees()<.34 ? 1 : trees()<.5 ? 2 : 3,trees()*6.28);
+            continue;
+          }
+          if (!road || road.road.zone!=="city") continue;
+          const edge = road.distance-road.road.half;
+          if (edge<18 || edge>42 || openSpace(x,z) || map.reserved(x,z,4)) continue;
+          const y = map.ground(x,z,road);
+          if (y-road.y<Math.max(3,(edge-9)*.29) || !map.allows(x,z,3,15) ||
+              insideHome(map,x,z) || courtPaving(map,x,z)>.2) continue;
+          plant(x,y,z,5+trees()*3,trees()<.5 ? 0 : 1,trees()*6.28);
+        }
+      }
+      if (village) continue;
       if (town && (closest.distance > 60 || closest.road.zone !== "bank")) continue;
       const type = Math.floor(rng() * (town ? 2 : 4));
       const count = nearTown ? 5 + Math.floor(rng() * 9) : 9;

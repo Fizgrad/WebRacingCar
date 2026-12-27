@@ -47,6 +47,29 @@ export class Daylight {
       current.mist + (next.mist-current.mist)*mix + fog,
       rain,
     );
+    // Keep the sky fill cooler than the low key light. The western
+    // glow is applied directionally, leaving the opposite ridge in shade.
+    if (this.quality.tier>0) {
+      const dusk = Math.max(0,1-this.sun.y*2.56)*this.quality.tier*.5;
+      this.sky.r *= 1-.19*dusk;
+      this.sky.g *= 1+.055*dusk;
+      this.haze.r *= 1-.15*dusk;
+      this.haze.g *= 1+.115*dusk;
+      this.haze.b *= 1+.204*dusk;
+      this.light.g *= 1+.16*dusk;
+      this.light.b *= 1+.13*dusk;
+      if (this.quality.tier===2) {
+        // Cool skylight remains on the shaded side of the valley. Warm
+        // the illuminated cloud edges as the western sun drops.
+        const west = Math.min(1,Math.max(0,-this.sun.x*1.4));
+        const amber = dusk*west*Math.min(1,Math.max(0,(this.climate.x-.29)*3))*(1-rain);
+        this.haze.g *= 1+.116*amber;
+        this.haze.b *= 1-.119*amber;
+        this.light.g *= 1+.132*amber;
+        this.blush.g *= 1+.155*amber;
+        this.sky.r *= 1-.11*amber;
+      }
+    }
     const { skyline, forest } = this.quality.range;
     if (this.noise) this.noise.anisotropicFilteringLevel = 1 << this.quality.tier;
     this.horizonLimits.set(skyline-29, forest-31, this.quality.tier);
@@ -78,6 +101,12 @@ uniform vec3 sunDir, sunColor, skyColor, haze, climate, horizonLimits;
 vec3 zenith(vec3 dir) {
   float altitude = clamp(dir.y, 0., 1.);
   vec3 upper = skyColor * vec3(.34,.606,.846);
+  if (horizonLimits.z>.5) {
+    float sunward = pow(max(0.,dot(dir,sunDir)),3.);
+    vec3 horizon = mix(haze, sunColor, .13*sunward*(1.-climate.z));
+    upper = skyColor * vec3(.306,.528,.706);
+    return mix(horizon,upper,1.-exp(-4.36*altitude));
+  }
   return mix(haze, upper, 1. - exp(-7.3 * altitude));
 }
 // Retain variations in bright clouds, paint and specular streaks instead
@@ -104,13 +133,20 @@ float cloudBank(vec2 p) {
 }
 `;
 
-/** One impossible near moon. The wet road and windows see the same limb
+/** The wet road and windows see the same lunar limb
  * as the sky without drawing a second copy of the scene. */
 export const moonGLSL = `
 vec3 lunarDirection() {
   return normalize(vec3(-.251, .241-.055*sunDir.y, 1.));
 }
+float lunarRadius() {
+  return horizonLimits.z>1.5 ? .012 : horizonLimits.z>.5 ? .022 : .082;
+}
 float moonReflection(vec3 dir) {
+  if (horizonLimits.z>.5) {
+    float core = length(dir-lunarDirection())/lunarRadius();
+    return (1.-smoothstep(.71,1.3,core))*(1.-smoothstep(.14,.56,climate.x));
+  }
   return (1.-smoothstep(.057,.105,length(dir-lunarDirection())))
        * (.89 - .47*daylightStrength());
 }

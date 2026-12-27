@@ -68,7 +68,7 @@ function oval(g: Coachwork, mat: Finish, x: number, y: number, z: number, rx: nu
 export function buildMotorcycleWheel(radius: number, rear: boolean): Coachwork {
   const g = new Coachwork(radius);
   const w = rear ? .096 : .06;
-  const rubber: Finish = [.092, .089, .096, 0];
+  const rubber: Finish = [.092, .089, .096, 12];
   const rim: Finish = [.127, .146, .17, 3];
   const radial = (x: number, r: number, a: number): Point => [x, r * Math.cos(a), r * Math.sin(a)];
   const band = (mat: Finish, x: number, r: number, x1: number, r1: number) =>
@@ -99,7 +99,7 @@ export function buildMotorcycleWheel(radius: number, rear: boolean): Coachwork {
     const outer = rear ? .115 : .157;
     band(steel, disc, outer-.044, disc, outer-.053);
     band(steel, disc, .059, disc, .035);
-    band(alloy, disc, outer, disc, outer-.044);
+    band([.31, .306, .29, 11], disc, outer, disc, outer-.044);
     band(steel, disc, outer, disc-.007*s, outer);
     band(steel, disc-.007*s, outer, disc-.007*s, outer-.044);
     if (!rear) {

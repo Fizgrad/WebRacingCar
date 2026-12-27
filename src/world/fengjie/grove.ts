@@ -51,13 +51,18 @@ function shape(type: number, lod: number, variant: number, tier: number) {
         indices.push(a+i,a+j,b+i, a+j,b+j,b+i);
       }
     };
-    const root = ring(0,-.21,0,type === riverTree ? .055 : .037);
-    const split = ring(.008,.205,.01,.019);
-    connect(root,split);
-    for (let i=0;i<3;i++) {
-      const a = phase+i*tau/3;
-      connect(split,ring(width*.51*Math.sin(a),.49+.059*i,width*.51*Math.cos(a),.009));
+    let leader = ring(0,-.21,0,type === riverTree ? .055 : .037);
+    for (let i=0;i<4;i++) {
+      const a = phase+i*2.4, y = .173+.061*i;
+      const x = .017*Math.sin(a), z = .011*Math.cos(a);
+      const split = ring(x,y,z,.022-.003*i);
+      connect(leader,split);
+      leader = split;
+      const bend = ring(x+width*.22*Math.sin(a-.17),y+.14,z+width*.22*Math.cos(a-.17),.011);
+      connect(split,bend);
+      connect(bend,ring(width*.62*Math.sin(a),y+.23,width*.62*Math.cos(a),.004));
     }
+    connect(leader,ring(.036,.76,.046,.005));
   } else if (!bush) {
     const stem = vertex(.018,.631,.012,.376,.911,.171,.854,trunk);
     for (let i=0; i<3; i++) {
@@ -97,6 +102,14 @@ function shape(type: number, lod: number, variant: number, tier: number) {
       // a horizontal line when seen edge-on from the road.
       const peak = vertex(.046,top,-.032,0,1,0,1.22,leaf,(tile%2+.5)*.5,((tile>>1)+.5)*.5);
       indices.push(k,k+1,peak, k+1,k+3,peak, k+3,k+2,peak, k+2,k,peak);
+    } else if (tier===2 && lod<2) {
+      // A convex centre gives the branch depth when viewed edge-on.
+      // Keep all corners at the original extents for the distant LOD.
+      const depth = offset + Math.sign(offset || 1)*radius*.43;
+      const x = s*depth, z = c*depth;
+      const peak = vertex(x,bottom+(top-bottom)*.55,z,x/width,.21,z/width,1.03,
+        leaf,(tile%2+.5)*.5,((tile>>1)+.5)*.5);
+      indices.push(k,k+1,peak, k+1,k+3,peak, k+3,k+2,peak, k+2,k,peak);
     } else {
       indices.push(k,k+1,k+2, k+2,k+1,k+3);
     }
@@ -116,7 +129,8 @@ function shape(type: number, lod: number, variant: number, tier: number) {
   }
 
   const base = bush ? -.26 : type===windbreakTree ? .23 : .156;
-  const r = width*1.206;
+  const layered = tier===2 && lod<2 && !bush;
+  const r = width*(layered ? .825 : 1.206);
   bough(0,phase,r,base,1.06,.61*width,0);
   bough(1,phase+1.54,r*.968,base+.04,1.02,-.58*width,.055);
   if (!bush) bough(2,phase+.67,r,.38,1,r*1.98,0,true);
@@ -129,12 +143,25 @@ function shape(type: number, lod: number, variant: number, tier: number) {
   if (tier > 0 && (lod === 0 || tier === 2 && lod === 1)) {
     // Overlapping side sprays close the dark gaps beneath the pitched
     // crown. Each higher setting keeps the first two at identical angles.
-    const count = tier === 2 && !lod ? (bush ? 4 : 7) : 2;
+    const count = layered ? (lod ? 14 : 22) : tier === 2 ? (lod ? 4 : 5) : 2;
     for (let j=0;j<count;j++) {
-      const angle = phase+.41+j*2.4;
+      const angle = phase+.41+j*2.4+(layered ? .34*Math.sin(j*2.8+type) : 0);
       const t = .5+.5*Math.sin(j*4.2+type);
-      bough(j+5,angle,width*(.53+.14*t),base+.056+.21*t,.72+.23*t,
-        width*(.19-.33*t),width*(.55+.11*Math.sin(angle)));
+      if (layered) {
+        // The crown fans out into irregular shelves. Shorter outer twigs
+        // interrupt the skyline without enlarging the canopy envelope.
+        const spread = width*(.858-.29*t+.083*Math.sin(angle+type));
+        const bottom = base+.049+.448*t;
+        const top = Math.min(1.05,bottom+.24+.127*Math.cos(angle)**2);
+        bough(j+5,angle,width*(.36+.15*t),bottom,top,-.29*width,spread);
+        if (!lod) {
+          bough(j+6,angle-.19,width*.221,bottom+.04,top-.048,-.226*width,spread+.132*width);
+          bough(j+7,angle+.21,width*.193,bottom-.022,bottom+.133,.176*width,spread+.054*width);
+        }
+      } else {
+        bough(j+5,angle,width*(.53+.14*t),base+.056+.21*t,.72+.23*t,
+          width*(.19-.33*t),width*(.55+.11*Math.sin(angle)));
+      }
     }
     if (type === orchardTree && tier === 2 && !lod) {
       // Small groups of navel oranges hang low on the outside of the

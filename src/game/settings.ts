@@ -7,7 +7,7 @@ import type { DriveMonitor } from "./performance";
 const hints = {
   performance: "原版楼面和植被，动态分辨率",
   balanced: "立体窗台、阳台和分层树冠",
-  quality: "精细楼面、街景和林木，锁定高清分辨率",
+  quality: "实时车漆与江面倒影、精细林木和湿路灯影",
 };
 
 function read(name: string) {
@@ -29,7 +29,7 @@ export function readAntialias() {
  * paused. The settings affect the live renderer, including photo mode. */
 export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, resolution: DrivingResolution,
   camera: FollowCamera, monitor: DriveMonitor, suspend: () => void, change: () => void,
-  message: (text: string) => void) {
+  message: (text: string) => void, request: URLSearchParams) {
   const controller = new AbortController();
   const opts = { signal: controller.signal };
   const open = document.getElementById("openSettings")!;
@@ -82,10 +82,15 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
       camera.reset();
     }
   }
-  select("quality", read("graphics") ?? "balanced");
+  // A shared view only sets the initial session. Saving still requires
+  // an explicit change in the settings dialog.
+  select("quality", request.get("quality")==="high" ? "quality" : read("graphics") ?? "balanced");
   select("viewDistance", read("viewDistance") ?? "auto");
   select("weather", read("weather") ?? "clear");
   select("hour", read("hour") ?? "auto");
+  const hour = request.get("hour"), weather = request.get("weather");
+  if (hour && /^[0-5]$/.test(hour)) select("hour",hour);
+  if (weather) select("weather",weather);
   select("view", read("view") ?? "chase");
   select("steady", read("steady") ?? String(matchMedia("(prefers-reduced-motion: reduce)").matches));
 

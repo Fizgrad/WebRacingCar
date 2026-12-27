@@ -1,5 +1,4 @@
 import { FreeCamera, TransformNode, Vector3 } from "../babylon";
-import { Daylight } from "../render/daylight";
 import type { RenderContext } from "../render/scene";
 import type { CarSpec } from "../vehicle/cars";
 import { createCarModel } from "../vehicle/model";
@@ -15,10 +14,6 @@ export function createCarPreview(ctx: RenderContext, spawn: { position: Vector3;
   scene.activeCamera = camera;
   const stage = new TransformNode("menu.stage", scene);
   camera.parent = stage;
-  const fill = new Daylight(daylight.noise);
-  fill.update(2);
-  fill.sky.set(0.75, 0.82, 0.96);
-  fill.sun.set(-0.34, 0.88, -0.22).normalize();
   stage.position.copyFrom(spawn.position);
   stage.position.y -= .55;
   ctx.landscape.aim(stage.position.x, stage.position.z, spawn.yaw);
@@ -29,7 +24,9 @@ export function createCarPreview(ctx: RenderContext, spawn: { position: Vector3;
     if (current === next) return;
     current = next;
     car?.dispose();
-    car = createCarModel(scene, fill, next);
+    // Share the selected weather, reflections and street light with
+    // the vehicle that will leave this spot when the player starts.
+    car = createCarModel(scene, daylight, next, ctx.landscape.shade);
     car.root.parent = stage;
     for (const wheel of car.wheels) wheel.parent = car.root;
     car.shadow.parent = car.root;

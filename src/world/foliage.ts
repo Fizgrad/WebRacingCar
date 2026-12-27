@@ -1,4 +1,6 @@
 import type { Scene, ShaderMaterial } from "../babylon";
+import type { RenderQuality } from "../render/quality";
+import { detailedBroadleaf } from "./broadleaf";
 import { Finish, SceneryMesh, type Tint, type Vertex } from "./sceneryMesh";
 
 function generator(seed: number) {
@@ -11,6 +13,38 @@ function generator(seed: number) {
 const bark: Tint = [.345, .247, .193];
 const streetBark: Tint = [.345, .247, .193, Finish.wood];
 const tau = 2*Math.PI;
+
+/** The inner lobes give each branch volume. A shell of angled sprays
+ * catches the light at its edge on the highest detail setting. */
+class Boughs extends SceneryMesh {
+  spray(leaf: Tint, centre: Vertex, radius: number, angle: number, elevation: number) {
+    const s = Math.sin(angle), c = Math.cos(angle);
+    const reach = Math.cos(elevation), rise = Math.sin(elevation);
+    const point = (u: number,v: number): Vertex => {
+      const w = reach - v*rise;
+      return [centre[0]+radius*(s*w+c*u),centre[1]+.77*radius*(rise+v*reach),centre[2]+radius*(c*w-s*u)];
+    };
+    this.quad([leaf[0],leaf[1],leaf[2],Finish.hide],
+      point(-.83,-.87),point(.83,-.87),point(.83,.87),point(-.83,.87),.96+.21*rise);
+    this.mapLastQuad(.005,.995,.995,.005);
+  }
+}
+
+/** Smooth, tapered limbs set into the leader with a collared base. */
+function limb(g: SceneryMesh, start: Vertex, elbow: Vertex, tip: Vertex, young: boolean) {
+  const a = Math.atan2(tip[0]-start[0],tip[2]-start[2]);
+  const s = Math.sin(a), c = Math.cos(a);
+  const slope = Math.atan2(Math.hypot(tip[0]-start[0],tip[2]-start[2]),tip[1]-start[1]);
+  const path = young ? [start,tip] : [start,elbow,tip];
+  const radii = young ? [.073,.022] : [.116,.066,.024];
+  g.surface(bark,5,path.length-1,(j,k) => {
+    const theta = j*tau/5;
+    const r = radii[k];
+    const u = r*Math.sin(theta), v = r*Math.cos(theta);
+    const [x,y,z] = path[k], w = v*Math.cos(slope);
+    return [x+s*w+c*u, y-v*Math.sin(slope), z+c*w-s*u];
+  }, (i,k) => .72+.16*Math.cos(i*tau/5)+.14*k);
+}
 
 /** Tapered, buried base and a crooked leader shared by both detail levels. */
 function stem(g: SceneryMesh, conifer: boolean, sides: number, thickness = 1) {
@@ -69,10 +103,11 @@ export function pine(scene: Scene, mat: ShaderMaterial) {
 
 /** Overlapping rounded boughs. Share the same centres and palette at
  * both resolutions so the silhouette stays full when detail drops. */
-export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shrub" | "orchard" | "sapling" = "tree") {
+export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shrub" | "orchard" | "sapling" = "tree",
+  quality?: RenderQuality, street = false) {
   const shrub = type === "shrub", young = type === "sapling";
   const count = shrub || young ? 9 : 15;
-  const near = new SceneryMesh(), far = new SceneryMesh();
+  const near = new Boughs(), far = new Boughs();
   const rng = generator(shrub ? 133 : young ? 364 : 293);
   if (!shrub) {
     stem(near,false,young ? 5 : 8,young ? .68 : 1);
@@ -89,11 +124,7 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
     if (!shrub && i < (young ? 6 : 10)) {
       const start: Vertex = [.11-.224*f,(young ? .84 : 1.42)+1.53*f,.05];
       const elbow: Vertex = [x*.68,y*.78,z*.68], tip: Vertex = [x,y,z];
-      if (young) near.beam(bark,start,tip,.091);
-      else {
-        near.beam(bark,start,elbow,.133);
-        near.beam(bark,elbow,tip,.082);
-      }
+      limb(near,start,elbow,tip,young);
       if (i<(young ? 2 : 3)) far.beam(bark,start,tip,young ? .087 : .125);
     }
     const tone = rng()*.395+.445*f+(young ? .19 : .06);
@@ -104,18 +135,27 @@ export function broadleaf(scene: Scene, mat: ShaderMaterial, type: "tree" | "shr
     };
     // Spend the triangles saved at the poles on the curved outline.
     // Offset each ring by half a step to keep both diagonals equally short.
-    const n = young ? 8 : shrub ? 9 : 11;
+    const n = young ? 6 : shrub ? 7 : 8;
     near.ovoid(leaf,n,4,(j,k) => point(a+tau*(j+1-k*.5)/n,radii[k],rise[k]),
       (j,k) => .622+.143*k+.045*Math.sin(j*4.82+a));
+    const shell = (model: Boughs, sprays: number) => {
+      for (let j=0;j<sprays;j++) {
+        const elevation = Math.asin(1.84*(j+.5)/sprays-.91);
+        model.spray(leaf,[x,y,z],r*(.975+.051*Math.cos(a+4.1*j)),a+2.4*j,elevation);
+      }
+    };
+    if (type !== "orchard") shell(near,young ? 7 : shrub ? 9 : 11);
     // Keep the outer shoulders and the top, simplifying the overlapping centre.
     if (type === "orchard" || (i%2 && (young || i>=3))) continue;
-    const sides = shrub || young ? 6 : 9;
+    const sides = shrub || young ? 6 : 7;
+    shell(far,young ? 1 : shrub ? 3 : 6);
     far.ovoid(leaf,sides,3,(j,k) => point(a+tau*(j+.75-k*.5)/sides,
       distantRadii[k],distantRise[k]), (_,k) => .622+.19*k);
   }
   if (type === "orchard") return near.mesh(scene,"tree.proto",mat);
   const name = shrub ? "bush.proto" : young ? "sapling.proto" : "tree.proto";
   const mesh = treeMeshes(scene,mat,name,near,far,shrub ? 30 : young ? 37 : 52);
+  if (quality) detailedBroadleaf(mesh,mat,type,quality,street);
   mesh.addLODLevel(157,null);
   return mesh;
 }

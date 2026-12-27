@@ -13,19 +13,21 @@ const server = await createServer({
 const [
   { clipBanks }, { buildCourses }, { TrialRun, crossingFraction, bestSplits, formatTime },
   { FrameHistory }, { StreamQueue }, { DrivingResolution }, { RenderQuality }, { FollowCamera },
-  { Scene, Vector3, Quaternion, FreeCamera }, { createPhysicsWorld }, { WHEEL_QUERY, CAMERA_QUERY },
+  { Scene, Vector3, Quaternion, FreeCamera, ShaderMaterial }, { createPhysicsWorld }, { WHEEL_QUERY, CAMERA_QUERY },
   { Daylight }, { createLandscape }, { grassPatch }, { grassSurface },
+  { aggregatePixels }, { shoals },
   { buildFengjie, onRoad, onMap, crossing, roadStarts, atPlace, namedStart }, { createVehicle }, { CARS }, { planMarkings },
   { Building }, { homeHeight, shopHouse, houseOutline },
-  { cullStaticScenery }, { apartmentLots, insideHome, openSpace },
+  { cullStaticScenery }, { apartmentLots, insideHome, openSpace }, { available, move }, { shopFronts }, { shippingLane },
 ] = await Promise.all([
   "game/minimap", "game/courses", "game/race",
   "game/performance", "world/streamQueue", "render/resolution", "render/quality", "game/camera",
   "babylon", "physics/world", "physics/scenery",
   "render/daylight", "render/landscape", "world/foliage", "world/terrain",
+  "render/aggregate", "render/river",
   "world/fengjie/world", "vehicle/vehicle", "vehicle/cars", "world/fengjie/junctions",
   "world/county/signs", "world/county/residences",
-  "render/visibility", "world/fengjie/housing",
+  "render/visibility", "world/fengjie/housing", "world/county/street", "world/county/frontage", "world/fengjie/channel",
 ].map(name => server.ssrLoadModule("/src/" + name + ".ts"))).finally(() => server.close());
 
 const engine = new NullEngine(), scene = new Scene(engine);
@@ -382,6 +384,29 @@ function driveTurn(name, start, route, target = 5.1) {
 function verifyMeixiTurn() {
   const bridge = map.roads[175], road = map.roads[176];
   const join = bridge.at(bridge.length);
+  assert.equal(join.y,72);
+  assert.equal(bridge.half,6.5);
+  // The river is offset from the deck midpoint. Sample both red ribs
+  // at the springings, quarter points and crown in bridge-local metres.
+  const structure = scene.getMeshByName("fengjie.梅溪河大桥");
+  const far = structure.getLODLevels().find(l=>l.mesh)?.mesh;
+  assert.ok(far && far.getTotalIndices()<structure.getTotalIndices(), "missing Meixi arch LOD");
+  for (const mesh of [structure,far]) {
+    const xyz = mesh.getVerticesData("position"), paint = mesh.getVerticesData("color");
+    const levels = [-61.3,-17.3,-3.7,-17.3,-61.3];
+    const ribs = levels.map(()=>new Set());
+    for (let i=0;i<xyz.length/3;i++) {
+      const x = xyz[3*i], y = xyz[3*i+1], s = xyz[3*i+2]+bridge.length/2;
+      if (Math.abs(x)<bridge.half-.1) assert.ok(y<.06, "Meixi structure above asphalt");
+      if (s>86 && s<361) assert.ok(structure.position.y+y>0, "pier in the Meixi channel");
+      if (Math.abs(x)<2 || paint[4*i]<=2*Math.max(paint[4*i+1],paint[4*i+2])) continue;
+      const j = Math.round((s-79.5)/72);
+      if (j>=0 && j<levels.length && Math.abs(s-79.5-j*72)<4 && Math.abs(y-levels[j])<2) {
+        ribs[j].add(Math.sign(x));
+      }
+    }
+    ribs.forEach((sides,i)=>assert.equal(sides.size,2,"missing Meixi arch rib at " + (79.5+i*72)));
+  }
   const at = d => d < 0 ? bridge.at(bridge.length + d) : road.at(d);
   assert.ok(gap(join, at(0)) < .001 && Math.abs(join.y - at(0).y) < .001);
   // The heading used to change by 109 degrees at a single vertex.
@@ -405,6 +430,14 @@ function verifyMeixiTurn() {
     }
   }
   world.updateSceneQueries();
+  for (const s of [79.5,223.5,367.5]) {
+    const p = bridge.at(s);
+    for (const w of [-7.6,7.6]) {
+      const q = { x:p.x+w*Math.cos(p.yaw), y:p.y, z:p.z-w*Math.sin(p.yaw) };
+      const hit = down(q,WHEEL_QUERY);
+      assert.ok(hit && Math.abs(hit.timeOfImpact-2.797)<.01, "missing Meixi footway at " + s);
+    }
+  }
   const probe = (d, yaw) => {
     const p = at(d);
     for (const w of [-4.61, -1.73, 1.73, 4.61]) {
@@ -768,8 +801,10 @@ function verifyStructures() {
       driveTurn(island.name + " exit " + (i+1), start, [...path].reverse().concat(arc,exit));
     }
   }
-  assert.equal(roadStarts(map).length, 17);
-  for (const [name, id, s] of [["盘山公路",120,3988.55],["清水桥西口",31,249.48]]) {
+  assert.equal(roadStarts(map).length, 18);
+  for (const [name, id, s] of [
+    ["盘山公路",120,3988.55],["清水桥西口",31,249.48],["滨江路白马段",67,1425],
+  ]) {
     const {position, yaw} = namedStart(map,name).arrival;
     const spot = map.nearest(position.x,position.z);
     assert.equal(spot.road.id,id);
@@ -989,7 +1024,7 @@ function verifyHouses() {
     m.dispose();
     return { top, triangles };
   };
-  for (const quarter of ["lane", "avenue", "river"]) {
+  for (const quarter of ["lane", "avenue", "river", "baima"]) {
     for (let id = 0; id < 16; ++id) {
       const close = inspect(shopHouse(quarter,id,true,0));
       const medium = inspect(shopHouse(quarter,id,true,1));
@@ -1002,30 +1037,88 @@ function verifyHouses() {
       const far = inspect(outline,true);
       assert.ok(Math.abs(far.top-homeHeight(quarter,id)) < .01, "distant roof changed floors");
       assert.ok(Math.abs(mid.top-close.top) < .01, "roof jumped at shop LOD");
-      assert.ok(far.triangles <= 10 && mid.triangles < close.triangles, "expensive distant house");
+      if (quarter==="baima") assert.ok(close.top>9 && close.top<16, "oversized Baima shop house");
+      assert.ok(far.triangles <= (quarter==="baima" ? 14 : 10) && mid.triangles < close.triangles,
+        "expensive distant house");
     }
   }
-  // Same square kilometre in Yongan, streamed with two unrelated grids.
-  const sample = size => {
-    const ids = [];
-    for (let i=Math.floor(-700/size);i*size<300;i++) for (let j=Math.floor(-650/size);j*size<350;j++) {
-      for (const {x,z,w,d,yaw} of apartmentLots(map,i,j,size)) {
-        if (x< -700 || x>=300 || z< -650 || z>=350) continue;
+  // Even a completely flat, buildable main road needs openings. Leave at
+  // least one of the four bays free on each side, and keep shops contiguous.
+  const road = { name:"夔州路", at: z => ({x:0,z,yaw:0}) };
+  const block = { road, center:road.at(28), origin:0, span:56, half:8, riverside:false };
+  let retail = 0;
+  for (let i=0;i<64;i++) {
+    const shops = shopFronts(block,i,500236,()=>true,{allows:()=>true});
+    for (const side of [-1,1]) {
+      const bins = shops.filter(p=>p.side===side).map(p=>p.bin);
+      if (!bins.length) continue;
+      assert.ok(bins.length===2 || bins.length===3);
+      assert.equal(Math.max(...bins)-Math.min(...bins),bins.length-1);
+      retail += bins.length;
+    }
+  }
+  assert.ok(retail>128 && retail<384, "unexpected retail coverage");
+  // Compare one square kilometre of the old town with the west bank.
+  // Expand each footprint by two metres on all sides, including at seams.
+  const sample = (size, left, top) => {
+    const homes = [], expanded = [], groups = new Map();
+    const clear = { allows: () => true };
+    for (let i=Math.floor(left/size);i*size<left+1000;i++) for (let j=Math.floor(top/size);j*size<top+1000;j++) {
+      for (const home of apartmentLots(map,i,j,size)) {
+        const { x,z,w,d,yaw,estate } = home;
+        if (x<left || x>=left+1000 || z<top || z>=top+1000) continue;
         assert.ok(!openSpace(x,z) && insideHome(map,x,z));
+        for (const dx of [-w/2,w/2]) for (const dz of [-d/2,d/2]) {
+          const corner = move(home,dx,dz);
+          assert.ok(!openSpace(corner.x,corner.z), "apartment corner in a park or school");
+          assert.ok(insideHome(map,corner.x,corner.z), "footprint crosses a compound boundary");
+        }
         const p = map.nearest(x,z,225,"land");
         const angle = p.yaw-yaw;
         const reach = (w*Math.abs(Math.cos(angle))+d*Math.abs(Math.sin(angle)))/2;
         assert.ok(p.distance-p.road.half-reach>=18, "apartment too close to a shopfront");
-        ids.push(x + "/" + z);
+        const setback = { ...home, w:w+4, d:d+4 };
+        assert.ok(available(setback,clear,expanded), "insufficient clearance between homes");
+        expanded.push(setback);
+        if (!groups.has(estate)) groups.set(estate,[]);
+        groups.get(estate).push(home);
+        homes.push(home);
       }
     }
-    assert.equal(ids.length, new Set(ids).size);
-    return ids.sort();
+    let clustered = 0;
+    for (const row of groups.values()) {
+      const [first] = row;
+      const storeys = row.map(p=>p.floors);
+      assert.ok(Math.max(...storeys)-Math.min(...storeys)<=3);
+      assert.ok(row.every(p=>p.style===first.style && p.tall===first.tall && Math.abs(Math.sin(p.yaw-first.yaw))<1e-6));
+      if (row.length>=3) clustered += row.length;
+    }
+    assert.ok(clustered > .65*homes.length, "too many isolated residences");
+    return homes.sort((a,b)=>a.x-b.x || a.z-b.z);
   };
-  const blocks = sample(180);
-  assert.deepEqual(sample(144),blocks);
-  assert.ok(blocks.length>500 && blocks.length<700);
-  console.log("48 shop houses across all presets,",blocks.length,"Yongan apartment footprints per sample km²");
+  const blocks = sample(180,-700,-650), west = sample(180,-4350,-1100);
+  assert.deepEqual(sample(144,-700,-650),blocks, "layout changed between forest and skyline tiles");
+  const area = blocks.reduce((total,p)=>total+p.w*p.d,0);
+  assert.ok(area>75000 && area<115000, "unexpected old town coverage");
+  assert.ok(blocks.filter(p=>!p.tall && p.w>=28).length>.7*blocks.length);
+  assert.ok(west.filter(p=>p.tall).length>.6*west.length);
+  // Sample the upper and lower roads independently of the zoning predicate.
+  // The village can occupy either terrace, never the quay below Binjiang.
+  const east = [];
+  for (let i=11;i<34;i++) for (let j=-21;j< -4;j++) {
+    for (const h of apartmentLots(map,i,j,180)) {
+      if (h.x<2100 || h.z> -785) continue;
+      const { road } = map.nearest(h.x,h.z,225,"land");
+      if (!["滨江路","夔州东路"].includes(road.name)) continue;
+      assert.ok(!h.tall && h.floors>=2 && h.floors<=4 && h.w<=18, "urban block on the Baima hillside");
+      assert.ok(insideHome(map,h.x,h.z) && h.footing<7.5, "bad hillside foundation");
+      east.push(h);
+    }
+  }
+  assert.ok(east.length>80 && east.filter(h=>h.floors<=3).length>.85*east.length);
+  console.log(east.length,"low-rise houses along Baima");
+  console.log("64 shop houses across all presets, homes per km² in Yongan",blocks.length,
+    "covering",Math.round(area),"m², in Zhuyi",west.length);
 }
 
 function settleAt(p) {
@@ -1045,8 +1138,10 @@ function settleAt(p) {
 async function verifyStreaming() {
   const village = map.roads[190].at(715);
   const verge = map.roads[182].at(350);
+  const estate = map.roads[15].at(65);
+  const baima = map.roads[67].at(1450);
   const places = [{ x: 620, z: -390 }, { x: -1497, z: -2479 }, { x: 4350, z: 2855 },
-    verge, village, spawn.position];
+    verge, village, estate, baima, spawn.position];
   const marks = new Map(), sizes = new Map();
   for (let round = 0; round < 3; ++round) {
     for (const p of round === 1 ? [...places].reverse() : places) {
@@ -1071,6 +1166,25 @@ async function verifyStreaming() {
           assert.ok(world.castRay(probe, 10, true, undefined, CAMERA_QUERY), m.name + " missing roof collider");
         }
       }
+      if (p === baima) {
+        const shops = visible.filter(m=>m.name.startsWith("county.shop."));
+        assert.ok(shops.length && shops.every(m=>m.name.startsWith("county.shop.baima")),
+          "high-rise street scene in Baima");
+        assert.ok(!visible.some(m=>m.name.startsWith("county.gate.")), "apartment gate in the village");
+      }
+      if (p === estate) {
+        const gates = visible.filter(m=>m.name.startsWith("county.gate.") && gap(p,m.position)<85);
+        assert.ok(gates.length, "missing west bank compound entrance");
+        for (const gate of gates) {
+          const entry = { x:gate.position.x, z:gate.position.z, yaw:gate.rotation.y };
+          const solid = (side,depth) => {
+            const q = move(entry,side,depth);
+            return down({...q,y:map.elevation(q.x,q.z)},CAMERA_QUERY,2);
+          };
+          for (const x of [-3.7,3.7]) assert.ok(solid(x,0), "missing entrance pier collider");
+          for (const x of [-2,0,2]) for (let z=-7;z<=5;z++) assert.ok(!solid(x,z), "blocked entrance");
+        }
+      }
       if (p === places[0]) {
         assert.ok(visible.some(m => m.name.startsWith("county.shop.avenue")), "no Kuizhou Road storefronts");
         assert.ok(!visible.some(m => /^county\.(shed|ruin)/.test(m.name)));
@@ -1092,6 +1206,116 @@ async function verifyStreaming() {
     }
   }
   console.log("Seeded scenery repeats on return and live resource counts remain stable");
+}
+
+function verifyShipping() {
+  const lane = shippingLane();
+  const piers = [-230,230].map(offset => map.bridge.at(map.bridge.length/2+offset));
+  const start = lane.position(0);
+  assert.deepEqual(lane.position(lane.length), start, "open shipping circuit");
+  // A 36 m radius encloses even the largest hull, including its bow.
+  // Two consecutive centres are at most 4 m apart.
+  for (let s=0;s<lane.length;s+=4) {
+    const p = lane.position(s);
+    assert.ok(Number.isFinite(p.yaw) && map.shore(p.x,p.z)<-39, "ship grounding at " + s);
+    for (const pier of piers) assert.ok(gap(p,pier)>57, "ship crossing a pier at " + s);
+  }
+  console.log("Shipping circuit clears the banks and both Kuimen pylons");
+}
+
+// Rebuilding a scene must not move any of the cracks. The road tile
+// stores signed slopes; a biased mean would tip the distant reflections.
+function verifyMaterials() {
+  const { size, pixels } = aggregatePixels();
+  assert.equal(pixels.length, size*size*4);
+  assert.deepEqual(pixels,aggregatePixels().pixels);
+  for (const channel of [0,1]) {
+    let sum = 0;
+    for (let i=channel; i<pixels.length; i+=4) sum += pixels[i];
+    assert.ok(Math.abs(sum/(size*size)-128)<1, "biased road normal");
+  }
+
+  // Compare the moving river mask to a cold rebuild at the same position.
+  // Include diagonal slides and teleports larger than the entire window.
+  const before = scene.textures.length;
+  const material = new ShaderMaterial("shoal-test",scene,{});
+  const shelf = shoals(scene,material,map);
+  const texture = scene.textures.at(-1);
+  assert.equal(texture.name,"river.bankDistance");
+  let mask;
+  const update = texture.update.bind(texture);
+  texture.update = bytes => { mask = bytes; update(bytes); };
+  const near = map.bridge.at(map.bridge.length*.5);
+  const x = Math.round(near.x/48)*48, z = Math.round(near.z/48)*48;
+  const sample = (u,v) => shelf(x+u*48,z+v*48);
+  for (const [u,v] of [[0,0],[1,0],[2,-1],[-2,2],[0,0]]) {
+    sample(u,v);
+    const shifted = mask.slice();
+    sample(100,-100);
+    sample(u,v);
+    assert.deepEqual(shifted,mask,"river mask moves when the origin changes");
+  }
+  assert.ok(mask.includes(0) && mask.includes(255),"test must cover both open water and dry land");
+  material.dispose();
+  assert.equal(scene.textures.length,before);
+  console.log("Stable road grain and shoreline across terrain snaps and teleports");
+}
+
+// Exercise the actual street sections and their disposal. Reflections
+// must follow the live lamps even when the driver jumps across the map.
+function verifyLighting() {
+  const { lamps } = ctx.landscape;
+  const { quality } = daylight;
+  const saved = quality.preset;
+  const street = map.roads[50].at(130);
+  const targets = scene.customRenderTargets.length, cameras=scene.cameras.length;
+  const eye=new FreeCamera("streetTest",new Vector3(street.x,street.y+1.7,street.z),scene);
+  scene.activeCamera=eye;
+  eye.getViewMatrix(true);
+  daylight.weather = "rain";
+  quality.preset = "quality";
+  daylight.update(3);
+  county.reset(street);
+  settleAt(street);
+  assert.ok(lamps.points[3] > 0, "missing street lighting");
+  let last = 0;
+  for (let i = 0; i < lamps.points.length && lamps.points[i+3]; i += 4) {
+    const [x, y, z, weight] = lamps.points.slice(i,i+4);
+    const distance = gap(street, { x, z });
+    assert.ok(distance >= last && distance <= 112 && weight <= 1 && Number.isFinite(y));
+    last = distance;
+  }
+  for (const preset of ["quality", "balanced", "quality", "performance"]) {
+    quality.preset = preset;
+    daylight.update(3);
+    lamps.update(street);
+    const high = preset === "quality";
+    assert.equal(lamps.points.some(Boolean), high, "wet pavement preset");
+    for (let frame = 0; frame < 2; frame++) {
+      scene.onBeforeRenderObservable.notifyObservers(scene);
+      assert.equal(scene.customRenderTargets.length, targets + (high ? 2 : 0), "river and road reflection count");
+    }
+  }
+  quality.preset = "quality";
+  for (const weather of ["rain","clear","rain","mist"]) {
+    daylight.weather=weather;
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    const extra=Number(weather==="rain");
+    assert.equal(scene.customRenderTargets.length,targets+1+extra);
+    assert.equal(scene.cameras.length,cameras+1+extra);
+  }
+  eye.dispose();
+  assert.equal(scene.cameras.length,cameras);
+  county.reset(spawn.position);
+  settleAt(spawn.position);
+  lamps.update(street);
+  assert.ok(!lamps.points.some(Boolean), "a removed street still reflects its lamps");
+  quality.preset = saved;
+  daylight.weather = "clear";
+  daylight.update(0);
+  scene.onBeforeRenderObservable.notifyObservers(scene);
+  assert.equal(scene.customRenderTargets.length,targets);
+  console.log("River reflections switch cleanly and wet street lights unload after travel");
 }
 
 // Load scenery along the entire network. A 44 m lookahead stays within
@@ -1233,6 +1457,8 @@ try {
     const { verifyTiming } = await import("./timing.mjs");
     verifyTiming({ map, buildCourses, TrialRun, crossingFraction, bestSplits, formatTime });
     verifyGraph();
+    verifyMaterials();
+    verifyShipping();
     verifySurfaces();
     const { verifyJunctions } = await import("./junctions.mjs");
     verifyJunctions({ map, scene });
@@ -1254,6 +1480,7 @@ try {
     verifyHouses();
     await verifyStreaming();
     if (process.argv.includes("--full")) await verifyAllRoads();
+    verifyLighting();
   }
   county.dispose();
   assert.deepEqual(counts(), baseline, "leaked map resources");

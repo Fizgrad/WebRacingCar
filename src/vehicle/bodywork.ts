@@ -1,5 +1,5 @@
 import type { CarSpec } from "./cars";
-import { carbon, Coachwork, grille, mix, recess, type Finish, type Point } from "./coachwork";
+import { carbon, Coachwork, composite, grille, mix, recess, type Finish, type Point } from "./coachwork";
 import { addCabin } from "./sportCabin";
 import { addNose } from "./sportNoses";
 import { addTail } from "./sportTails";
@@ -13,7 +13,7 @@ function bump(x: number): number {
 
 /** Loft the body from sill to shoulder to hood. The lower edge of each
  * quarter panel follows the swept wheel opening, not a painted-on arch. */
-export function buildBody(car: CarSpec): Coachwork {
+export function buildBody(car: CarSpec, glazing: Coachwork): Coachwork {
   const body = new Coachwork();
   const { x: width, z: length } = car.chassisHalf;
   const { frontZ, rearZ } = car.wheelLocalPos;
@@ -128,9 +128,9 @@ export function buildBody(car: CarSpec): Coachwork {
     };
     addSide(body, car, paint, flank, panel);
   }
-  addCabin(body, car, paint, top);
-  addNose(body, car, bend, half(length), top);
-  addTail(body, car, bend, half(-length), top);
+  addCabin(body, car, paint, top, glazing);
+  addNose(body, glazing, car, bend, half(length), top);
+  addTail(body, glazing, car, bend, half(-length), top);
   addAero(body, car, paint, top);
   return body;
 }
@@ -161,7 +161,7 @@ function addSide(body: Coachwork, car: CarSpec, paint: Finish, side: Surface, to
   fold(recess,0,0,-.174,0);
   fold(carbon,0,.24,0,.009);
   fold(graphite,.24,.31,.009,.007);
-  fold(retro ? paint : carbon,.31,1,.007,-.032);
+  fold(retro ? paint : composite,.31,1,.007,-.032);
   fold(retro ? paint : graphite,1,1,-.032,-.137);
   for (const t of [0,1]) body.patch(carbon,1,1,(u,v)=>rocker(t,v,mix(-.14,-.032*v,u)));
 
@@ -216,10 +216,19 @@ function addSide(body: Coachwork, car: CarSpec, paint: Finish, side: Surface, to
     return z + (u ? -.042 : .088)*(1-v)**6;
   };
   for (const edge of [0,1]) {
-    body.patch(carbon,1,13,(u,v)=>side(shut(edge,v)+.008*u,.139+.861*v,.005));
-    // Blend the shut line over the shoulder up to the window gasket.
-    body.patch(carbon,6,1,(u,v)=>top(1-.16*u,shut(edge,1)+.008*v,.004));
+    // Follow the same sill-to-shoulder samples as the shell. A painted
+    // rolled lip on each side of the seam catches a thin grazing highlight.
+    const seam = (v:number,w:number,d:number) => side(shut(edge,v)+w,.139+.861*v,d);
+    body.patch(recess,1,24,(u,v)=>seam(v,-.001+.008*u,.005));
+    for (const sign of [-1,1]) {
+      body.patch(paint,4,24,(u,v)=>seam(v,.003+sign*(.004+.009*u),
+        .005+.003*Math.sin(Math.PI*u)-.006*u));
+    }
+    const cross = (u:number,v:number)=>top(1-.151*u,shut(edge,1)-.001+.008*v,.005);
+    body.patch(recess,10,1,cross);
+    body.patch(recess,1,1,(u,v)=>u ? cross(0,v) : seam(1,-.001+.008*v,.005));
   }
+  body.patch(carbon,20,1,(u,v)=>side(mix(shut(0,0),shut(1,0),u),.137+.007*v,.004));
   // The filler is on one side only. The machined surround sits in a
   // painted recess on the shoulder, well outside the rear quarter light.
   if (side(0,0,0)[0] < 0) {
@@ -238,9 +247,27 @@ function addSide(body: Coachwork, car: CarSpec, paint: Finish, side: Surface, to
     });
   }
   const grip = apex ? -.359 : retro ? -.118 : -.36;
-  body.patch(recess,8,3,(u,v)=>side(grip+.183*u,.846+.074*v,.006));
-  body.patch(retro ? carbon : paint,8,3,(u,v)=>side(grip+.008+.166*u,.871+.042*v,.012+.018*Math.sin(u*Math.PI)));
-  body.patch(graphite,8,1,(u,v)=>side(grip+.011+.156*u,.903+.009*v,.014+.018*Math.sin(u*Math.PI)));
+  // A recessed finger pocket with rounded corners. The hooked latch
+  // has a painted face and a black underside rather than a flat stripe.
+  const pocket = (u:number,v:number,d:number) => {
+    const k = 1-.17*(2*v-1)**4;
+    return side(grip+.093+(u-.5)*.201*k,.823+.102*v,d);
+  };
+  body.patch(recess,12,12,(u,v)=>pocket(u,v,.008));
+  for (const e of [0,1]) {
+    body.patch(graphite,12,1,(u,v)=>pocket(u,e+(.5-e)*.115*v,.009+.003*v));
+    body.patch(carbon,10,1,(u,v)=>pocket(e+(.5-e)*.051*v,u,.009+.003*v));
+  }
+  const latch = (u:number,v:number,d:number)=>pocket(.054+.892*u,.447+.412*v,
+    d+.023*(1-(2*u-1)**4)+.005*Math.sin(Math.PI*v));
+  body.patch(retro ? carbon : paint,16,5,(u,v)=>latch(u,v,.012));
+  for (const e of [0,1]) body.patch(e ? graphite : carbon,16,1,(u,v)=>{
+    const p = latch(u,e,.012);
+    const q = pocket(.054+.892*u,.447+.412*e,.011);
+    p[0] = mix(p[0],q[0],v);
+    return p;
+  });
+  body.patch(graphite,6,1,(u,v)=>latch(.763+.114*u,.41+.139*v,.014));
 
   // The hood perimeter threads between each lamp and the pair of extractors.
   body.patch(carbon,1,24,(u,v)=>top(.454+.009*u+(apex ? .204 : .149)*v**3,
@@ -249,7 +276,11 @@ function addSide(body: Coachwork, car: CarSpec, paint: Finish, side: Surface, to
   const marker = frontZ+.47;
   const indicator = retro ? .798 : .56;
   body.patch(carbon,7,2,(u,v)=>side(marker+.152*u,indicator+.077*v-.05*u,.006));
-  body.patch(signal,6,1,(u,v)=>side(marker+.009+.132*u,indicator+.02+.033*v-.05*u,.012));
+  body.patch(graphite,8,2,(u,v)=>side(marker+.004+.144*u,indicator+.012+.054*v-.05*u,.01));
+  for (let i=0;i<8;i++) body.patch(signal,2,3,(u,v)=>{
+    const t=(i+.85*u)/8;
+    return side(marker+.009+.132*t,indicator+.02+.033*v-.05*t,.013+.002*Math.sin(Math.PI*v));
+  });
   if (!apex) return;
   const outlet: Surface = (u,v,d)=>top(.754+.171*u-.072*v,1.414-.435*v-.021*u,d);
   body.patch(recess,6,10,(u,v)=>outlet(u,v,.009));

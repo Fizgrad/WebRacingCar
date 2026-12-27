@@ -79,7 +79,7 @@ export function buildRidges({ scene, daylight, landscape }: RenderContext, map: 
           land *= .951+.071*tuft.b;
         #endif
         float fade = smoothstep(.66*ridgeLimit,.95*ridgeLimit,range);
-        vec3 air = mix(haze,zenith(normalize(p)),.24);
+        vec3 air = mix(valleyAir(normalize(p)),zenith(normalize(p)),.24);
         gl_FragColor = vec4(mix(land,air,.6*fade),opacity);
       }`,
   };

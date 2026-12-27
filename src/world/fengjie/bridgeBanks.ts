@@ -19,13 +19,15 @@ export function bridgeBanks(map: Fengjie, size: number) {
   return (x0: number, z0: number, grove: Grove, plant: Plant, shade?: Crown[]) => {
     for (const end of ends) {
       const { road, tx, tz } = end;
-      const reach = Math.min(154,road.length*.5);
+      const meixi = road.name === "梅溪河大桥";
+      const reach = Math.min(meixi ? 186 : 154,road.length*.5);
+      const width = meixi ? 112 : 61, margin = width+2;
       const x1 = end.x - tx*84, x2 = end.x + tx*reach;
       const z1 = end.z - tz*84, z2 = end.z + tz*reach;
-      const left = Math.max(x0, Math.ceil((Math.min(x1,x2)-63)/3)*3);
-      const top = Math.max(z0, Math.ceil((Math.min(z1,z2)-63)/3)*3);
-      const right = Math.min(x0+size, Math.max(x1,x2)+63);
-      const bottom = Math.min(z0+size, Math.max(z1,z2)+63);
+      const left = Math.max(x0, Math.ceil((Math.min(x1,x2)-margin)/3)*3);
+      const top = Math.max(z0, Math.ceil((Math.min(z1,z2)-margin)/3)*3);
+      const right = Math.min(x0+size, Math.max(x1,x2)+margin);
+      const bottom = Math.min(z0+size, Math.max(z1,z2)+margin);
       if (left >= right || top >= bottom) continue;
       // These are the same 3 m vertices that support the near heightfield.
       // Even on steep exposed cuts no interpolation can float a root.
@@ -33,8 +35,11 @@ export function bridgeBanks(map: Fengjie, size: number) {
         const along = (x-end.x)*tx+(z-end.z)*tz;
         if (along < -84 || along >= reach) continue;
         const across = (x-end.x)*tz-(z-end.z)*tx;
-        if (Math.abs(across) > 61) continue;
-        const street = map.nearest(x,z,61);
+        if (Math.abs(across)>width) continue;
+        // Outside the 61 m road exclusion the regular forest already
+        // fills the rural slope, but town cells still have bare shoulders.
+        if (Math.abs(across)>61 && (along<0 || !map.nearTown(x,z))) continue;
+        const street = map.nearest(x,z,width);
         if (!street) continue;
         const deck = street.road === road;
         if (!deck && (street.road.zone !== "hill" || along > 0)) continue;
@@ -45,13 +50,16 @@ export function bridgeBanks(map: Fengjie, size: number) {
         const turn = ((salt>>>8)&255)*Math.PI/128;
         const roll = (salt>>>16)/65536;
         const patch = .5+.26*Math.sin(.21*x+.14*z)+.24*Math.sin(.19*z-.091*x);
-        const high = edge > 9 && roll < (deck ? .15+.23*patch : .153);
+        const bank = meixi && deck && along>0;
+        const high = edge > 9 && roll < (bank ? .085+.21*patch : deck ? .15+.23*patch : .153);
         if (!high && (edge > 25 || roll > .34+.54*patch)) continue;
         const radius = high ? 10 : 7;
         if (map.shore(x,z)<radius+1 || map.reserved(x,z,radius)) continue;
         const y = map.ground(x,z,street);
         // Keep the water visible down the channel and leave level yards alone.
-        if (y < street.y-5 || (!deck && edge > 6 && y < street.y+1.5)) continue;
+        if (!bank && (y < street.y-5 || (!deck && edge > 6 && y < street.y+1.5))) continue;
+        // Below the red arch keep the springs and pier bases in view.
+        if (bank && (y<3 || (y<street.y-5 && edge<8))) continue;
         if (high) {
           const h = Math.min((edge-1)*.85, 5.2+age*5.4+patch*1.4);
           plant(x,y,z,h,age>.73 ? 3 : salt%3,turn);

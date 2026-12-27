@@ -11,7 +11,7 @@
 
   const canvas = document.querySelector("canvas");
   const output = document.querySelector("#result");
-  const { scene, engine, daylight } = createRenderContext(canvas);
+  const { scene, engine, daylight, landscape } = createRenderContext(canvas);
   engine.setSize(384, 240);
   const gl = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
   const camera = new FreeCamera("test", Vector3.Zero(), scene);
@@ -20,7 +20,7 @@
   camera.fov = 0.86;
   daylight.county = true;
   daylight.update(0.1);
-  const { material } = countySurface(scene, daylight);
+  const { material } = countySurface(scene, daylight, landscape.shade);
   const shop = frontage(3, true).mesh(scene, "shop", material);
   shop.isVisible = false;
   const building = shop.createInstance("building");

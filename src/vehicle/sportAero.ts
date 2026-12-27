@@ -1,5 +1,5 @@
 import type { CarSpec } from "./cars";
-import { alloy, carbon, Coachwork, grille, mix, recess, type Finish, type Point } from "./coachwork";
+import { alloy, carbon, Coachwork, composite, grille, mix, recess, type Finish, type Point } from "./coachwork";
 
 const sides = [-1, 1];
 const satin: Finish = [.244,.26,.284,3];
@@ -12,7 +12,7 @@ export function addAero(body: Coachwork, car: CarSpec, paint: Finish, top: Deck)
   const h = apex ? .842 : retro ? .766 : .667;
   const span = apex ? 1.03 : retro ? .869 : .961;
   const z = -length+.17;
-  const foil = retro ? paint : carbon;
+  const foil = retro ? paint : composite;
   const deck = (x:number, depth:number, height:number) => {
     const p = top(x, -length + depth);
     p[1] += height;
@@ -51,6 +51,14 @@ export function addAero(body: Coachwork, car: CarSpec, paint: Finish, top: Deck)
     for (const edge of [0,1]) {
       body.patch(foil,28,6,(u,v)=>section(2*u-1,v,edge));
       body.patch(edge && !retro ? satin : foil,28,1,(u,v)=>section(2*u-1,edge,v));
+    }
+    if (!retro) {
+      // Radiused trailing edge with a bright, narrow milled lip.
+      body.patch(satin,28,4,(u,v)=>{
+        const p = section(2*u-1,1,.24*v);
+        p[2] -= .002+.003*Math.sin(Math.PI*v);
+        return p;
+      });
     }
     if (!retro) for (const s of sides) {
       body.patch(paint,2,6,(u,v)=>{
@@ -105,7 +113,17 @@ export function addAero(body: Coachwork, car: CarSpec, paint: Finish, top: Deck)
     const end: [number,number][] = apex ?
       [[h-.166,z-.145],[h+.136,z-.192],[h+.113,z+.148],[h+.024,z+.266],[h-.109,z+.189]] :
       [[h-.029,z-.129],[h+.162,z-.103],[h+.092,z+.338],[h+.013,z+.228]];
-    body.fin(carbon,s*span,.026,end);
+    body.fin(composite,s*span,.026,end);
+    // Recessed adjuster bolts and washers in each end plate.
+    for (const [dy,dz] of apex ? [[.042,-.074],[-.092,.047],[.048,.086]] : [[.064,.07],[.063,.157]]) {
+      for (const washer of [true,false]) {
+        body.patch(washer ? satin : alloy,washer ? 16 : 6,1,(u,v)=>{
+          const radius = washer ? .016-.008*v : .008*v;
+          const angle = u*Math.PI*2;
+          return [s*(span+(washer ? .014 : .016)),h+dy+radius*Math.sin(angle),z+dz+radius*Math.cos(angle)];
+        });
+      }
+    }
     body.fin(paint,s*(span+.014),.005,apex ?
       [[h+.071,z-.164],[h+.094,z-.165],[h+.068,z+.132],[h+.061,z+.146]] :
       [[h+.094,z-.076],[h+.121,z-.084],[h+.088,z+.243],[h+.074,z+.2]]);

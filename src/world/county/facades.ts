@@ -104,7 +104,7 @@ function awning(g: Building, x: number, w: number, color: Tint, striped: boolean
   }
 }
 
-export function shop(g: Building, x: number, w: number, sign: number, near: boolean, variant: number) {
+export function shop(g: Building, x: number, w: number, sign: number, near: boolean, variant: number, detailed = false) {
   const shutter = sign % 3 === 1 || variant === 1;
   g.box(slate, x, 1.64, -0.064, w - 0.21, 3.21, 0.27);
   g.box(shadow, x, 1.58, -0.194, w - 0.42, 3.03, 0.087);
@@ -113,7 +113,12 @@ export function shop(g: Building, x: number, w: number, sign: number, near: bool
   else g.box(pane, x, 1.64, -0.244, w - 0.55, 2.69, 0.083);
   g.box(soot, x, 3.84, -0.241, w - 0.032, 1.222, 0.492);
   g.sign(sign, x, 3.84, -0.5, w - 0.093, 1.09, sign % 3 === 0 || sign === 0);
-  if (!shutter) {
+  if (!shutter && detailed) {
+    g.box(slate,x,2.763,-.327,w-.494,.493,.08);
+    for (let k=-2;k<=2;k++) {
+      g.box(pane,x+k*1.023,2.77,-.381,.963,.367,.049);
+    }
+  } else if (!shutter) {
     g.box(shadow, x + 0.67, 1.45, -0.282, 1.37, 2.39, 0.083);
     g.box(tint(pane, 1.41), x + 0.67, 1.52, -0.33, 1.24, 2.04, 0.039);
     g.box(cream, x, 2.52, -0.36, w - 0.46, 0.087, 0.072);
@@ -128,7 +133,7 @@ export function shop(g: Building, x: number, w: number, sign: number, near: bool
     g.box(shadow, x, 0.316, -0.32, w - 0.553, 0.088, 0.088);
     if (variant === 1) g.sign(55, x - 0.3, 1.67, -0.322, 1.21, 0.43);
   }
-  if (variant === 2 || variant === 4) awning(g, x, w - 0.21, canopies[sign % 5], variant === 2);
+  if (!detailed && (variant === 2 || variant === 4)) awning(g, x, w - 0.21, canopies[sign % 5], variant === 2);
   else g.box(tint(cream, 0.77), x, 3.18, -0.24, w - 0.173, 0.119, 0.74);
 
   const blade = blades.get(sign);

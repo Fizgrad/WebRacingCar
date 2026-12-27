@@ -1,7 +1,10 @@
 import { ShaderMaterial, type Scene } from "../../babylon";
 import { daylightGLSL, type Daylight } from "../../render/daylight";
 import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
+import { streetShadeGLSL, type StreetShade } from "../../render/streetShade";
 import { signAtlas, W, H, COL, ROW } from "./signs";
+import { oppositeWalls, oppositeGLSL } from "./opposite";
+import { coatingsGLSL } from "./coatings";
 import { windowsGLSL } from "./windows";
 
 const vertexSource = `
@@ -16,7 +19,7 @@ attribute vec2 uv;
 #endif
 ${relativeGLSL}
 varying vec4 paint;
-varying vec3 p, n, local;
+varying vec3 p, n, local, caseNormal;
 varying vec2 st;
 void main(){
   #ifdef INSTANCES
@@ -27,6 +30,7 @@ void main(){
   local=position;
   p=relativePoint(model,position);
   n=mat3(model)*normal;
+  caseNormal=-model[2].xyz;
   st=uv;
   paint=color;
   gl_Position=projectRelative(p);
@@ -37,13 +41,16 @@ const fragmentSource = `
 #endif
 precision highp float;
 ${daylightGLSL}
-${windowsGLSL}
 ${valleyMistGLSL}
+${streetShadeGLSL}
 uniform vec3 cameraPosition;
-uniform sampler2D noiseMap,signs;
-varying vec3 p,n,local;
+uniform sampler2D signs;
+varying vec3 p,n,local,caseNormal;
 varying vec2 st;
 varying vec4 paint;
+${oppositeGLSL}
+${windowsGLSL}
+${coatingsGLSL}
 // The projected pixel size must come from the unwrapped coordinates:
 // differentiating fract() or the alternating brick offset aliases at seams.
 vec2 bands(vec2 uv, vec2 pixel, float halfLine){
@@ -66,9 +73,10 @@ void main(){
  vec3 N=normalize(n);
  if(dot(V,N)<0.)N=-N;
  if (st.x < -11.) {
-   vec3 facade=windows(st,paint.rgb,N,dist);
-   float mist=max(.37*smoothstep(34.,168.,dist)+.064,valleyMist(dist,p.y+cameraPosition.y));
-   gl_FragColor=vec4(mix(softHighlights(facade),haze,mist),1.);
+   vec3 facade=windows(st,paint,n,-p);
+   float mist=valleyMist(dist,p.y+cameraPosition.y);
+   if(horizonLimits.z<.5) mist=max(.37*smoothstep(34.,168.,dist)+.064,mist);
+   gl_FragColor=vec4(mix(softHighlights(facade),valleyAir(-V),mist),1.);
    return;
  }
  vec2 uv=vec2(local.x+.93*local.z,local.y);
@@ -113,7 +121,13 @@ void main(){
  float rough=(grit.r-.5)*.24+(wear.g-.5)*.112+(stain.g-.5)*.206;
  float chip=smoothstep(.54,.79,.64*wear.a+.14*leaks.a+.25*grit.g+.18*stain.b);
  // Enamel lettering is sealed. Porous plaster ages more visibly.
- float weathering=printed ? .09 : horizonLimits.z<.5 ? 1. : .56;
+ bool displayCase=st.y>.9 && st.x==0.;
+ bool paving=st.y<-.91 && st.x==0.;
+ float weathering=printed || displayCase ? .09 : horizonLimits.z<.5 ? 1. : .56;
+ if (horizonLimits.z>1.5) {
+   if(finish>1.5) weathering*=.48;
+   if(paving) weathering*=.23;
+ }
  run*=weathering;
  chip*=weathering;
  rough*=weathering;
@@ -123,7 +137,7 @@ void main(){
    dye=mix(dye,vec3(.424,.387,.343),.56*peel*weathering);
    dye*=1.-.1*run;
 
- }else if(finish<2.5&&!printed){
+ }else if(finish<2.5&&!printed && horizonLimits.z<1.5){
    vec2 scale=vec2(4.5,6.5);
    dye*=1.-.21*detail*courses(uv*scale,pixel*scale,.044);
  }else if(finish>4.5&&finish<5.5){
@@ -141,18 +155,61 @@ void main(){
  vec3 base=dye*(patina+rough);
  vec3 fill=(.18+.83*skyColor)*(.53+.47*overhang);
  vec3 c=base*(fill+sunColor*key*.82)*(.61+.39*above);
+ if(horizonLimits.z>1.5) {
+   if(finish>1.5&&finish<2.5&&!printed&&!displayCase) c=ceramic(c,uv,pixel,N,V);
+   if (printed) {
+     // Satin enamel fascia. Darken just behind the upper aluminium lip.
+     vec2 cell=fract(st*vec2(4.,16.));
+     float falloff=1.-smoothstep(.025,.124,cell.y);
+     c*=1.-.177*falloff;
+     c+=.053*gloss*sunColor+rim*.059*skyColor;
+   }
+   if (displayCase) {
+     // All products behind a chiller share its outer pane. Use the shop
+     // front normal rather than each individual bottle's curved normal.
+     vec3 front=normalize(caseNormal);
+     vec3 light=reflection(V,front,.571);
+     float fresnel=pow(clamp(1.-dot(V,front),0.,1.),3.);
+     float depth=smoothstep(.778,2.31,local.y);
+     float occluded=.82+.14*depth+.16*N.y;
+     c*=occluded;
+     c+=paint.rgb*vec3(.803,.837,.724)*(.149+.22*night)*depth;
+     c=mix(c,light,.181+.391*fresnel);
+   }
+ }
  if(finish>2.5&&finish<3.5){
    float oxide=smoothstep(.60,.74,damp+.16*wear.a);
-   c=mix(c,c*vec3(1.06,.53,.31),oxide)+sunColor*gloss*.45+.095*rim;
+   if (horizonLimits.z>.5) {
+     oxide*=.13+.71*smoothstep(.55,.8,leaks.g)*smoothstep(.43,.73,stain.g);
+     if(horizonLimits.z<1.5) {
+       vec3 bounce=reflect(-V,N);
+       c+=mix(vec3(.025,.038,.035),zenith(bounce)*.136,smoothstep(-.1,.23,bounce.y));
+     }
+   }
+   c=mix(c,c*vec3(1.06,.53,.31),oxide);
+   if(horizonLimits.z>1.5)c=metalCoat(c,dye,V,N,uv,dist);
+   else c+=sunColor*gloss*.45+.095*rim;
  }
  if(finish>3.5&&finish<4.5){
    vec3 ray=reflect(-V,N);
    vec3 light=mix(vec3(.103,.135,.125),zenith(ray),smoothstep(.03,.465,ray.y));
-   c=mix(c,light+sunColor*gloss,.21+.41*rim)*(.94-.23*run);
+   if(horizonLimits.z>.5) {
+     light=reflection(V,N,.5);
+     float shine=mix(.278,.804,rim);
+     c=mix(c*.74,light,shine)*(.96-.13*run);
+   } else c=mix(c,light+sunColor*gloss,.21+.41*rim)*(.94-.23*run);
  }
 
  if(finish>5.5){
    c=mix(c,dye*(.98+.26*night)*(.96+.08*grit.g),printed?.31+.64*night:.82+.18*night);
+ }
+ if (printed && finish<2.5 && horizonLimits.z>1.5 && st.y<.5 && local.z<-.3 && local.z>-.6) {
+   // A pair of lamps washes the enamel sign from above. Keep the
+   // lettering legible without turning the whole board into a lightbox.
+   vec2 cell=fract(st*vec2(4.,16.));
+   vec2 uvLamp=vec2((abs(cell.x-.5)-.25)*4.4,cell.y);
+   float pool=exp(-2.4*dot(uvLamp,uvLamp));
+   c+=night*dye*vec3(.835,.627,.351)*pool;
  }
  if(st.x < -1.){
    float kind=floor(.5-st.x*.5);
@@ -168,12 +225,39 @@ void main(){
    }else if(kind<3.5){
      float ribs=bands(t*19.,panelPixel*19.,.103).y;
      c*=1.-.32*ribs;
+     if (horizonLimits.z>1.5) {
+       float edge=bands(t*19.-.168,panelPixel*19.,.103).y;
+       float raking=cos(119.38*t.y+1.)*(1.-smoothstep(.006,.036,panelPixel.y));
+       vec3 normal=normalize(N+vec3(0.,.21*raking,0.));
+       vec3 roll=metalCoat(c,dye,V,normal,uv,dist);
+       c=mix(c,roll,.56*detail);
+       c+=edge*(.132*skyColor+.195*sunColor*key)*detail;
+       c*=.82+.18*smoothstep(.06,.27,.5-abs(t.x));
+     }
    }else{
      c=mix(c,frame,courses(t*6.,panelPixel*6.,.05));
    }
  }
+ // Kerbs, drainage grids and tactile strips share one projection
+ // with the adjacent road. A wet paving slab catches light at grazing angles.
+ if(paving && horizonLimits.z>1.5) {
+   float shade=streetShadow(p.xz+cameraPosition.xz);
+   float stone=smoothstep(.34,.86,N.y);
+   float wet=climate.z*stone*smoothstep(.21,.7,grit.g*.32+wear.b*.68);
+   // Exposed quartz on flamed granite, brighter on dry slab edges.
+   vec4 rock=texture2D(noiseMap,local.xz*.652);
+   vec4 quartz=texture2D(noiseMap,local.xz*1.02+.001*rock.gb);
+   float aggregate=.47*(rock.r-.5)+.36*(quartz.r-.5)+.21*(quartz.b-.5);
+   float pit=smoothstep(.53,.78,rock.a*.33+quartz.a*.67);
+   c*=1.+aggregate-.247*pit-.26*wet;
+   vec3 sheen=reflection(V,normalize(N+vec3(quartz.g-.5,0.,rock.g-.5)*.088),.47);
+   c=mix(c,sheen,.47*wet*(.23+rim));
+   c*=.76+.24*smoothstep(.083,.106,local.y);
+   c*=1.-vec3(.417,.361,.26)*shade;
+   c*=.81+.19*smoothstep(-2.42,-2.2,local.z);
+ }
  float fog=valleyMist(dist,p.y+cameraPosition.y);
- gl_FragColor=vec4(mix(softHighlights(c),haze,fog),1.);
+ gl_FragColor=vec4(mix(softHighlights(c),valleyAir(-V),fog),1.);
 }`;
 
 // Beyond the shop windows a brick or tile is smaller than a pixel.
@@ -198,26 +282,32 @@ void main() {
   if (st.x>.0001) base = texture2D(signs,st).rgb;
   vec3 c = base*((.14+.71*skyColor)*(.76+.21*N.y)+sunColor*.69*max(dot(N,sunDir),0.));
   if (paint.a>5.5) c=mix(c,base,.68);
-  if (st.x < -11.) c = windows(st,paint.rgb,N,d);
+  if (st.x < -11.) c = windows(st,paint,n,-p);
   float mist = valleyMist(d,p.y+cameraPosition.y);
-  gl_FragColor = vec4(mix(softHighlights(c),haze,mist),opacity);
+  gl_FragColor = vec4(mix(softHighlights(c),valleyAir(normalize(p)),mist),opacity);
 }`;
 
 /** The detailed and distant shopfronts use the same small sign atlas. */
-export function countySurface(scene: Scene, day: Daylight) {
+export function countySurface(scene: Scene, day: Daylight, shade: StreetShade) {
   const atlas = signAtlas(scene);
+  const capable=day.county && scene.getEngine().getCaps().maxFragmentUniformVectors>=64;
   const material = new ShaderMaterial(
     "county.masonry",
     scene,
     { vertexSource, fragmentSource },
     {
-      defines: scene.getEngine().getCaps().standardDerivatives ? ["#define COUNTY_DERIVATIVES"] : [],
+      defines: [
+        scene.getEngine().getCaps().standardDerivatives ? "#define COUNTY_DERIVATIVES" : "",
+        capable ? "#define OPPOSITE" : "",
+      ].filter(Boolean),
       attributes: ["position", "normal", "color", "uv"],
       uniforms: [...relativeUniforms],
     },
   );
   material.backFaceCulling = false;
   material.setTexture("signs", atlas);
+  material.setTexture("shadeMask",shade.texture);
+  material.setVector3("shadeFrame",shade.frame);
   day.bind(material);
   const far = new ShaderMaterial("county.facade", scene, { vertexSource, fragmentSource: farSource }, {
     attributes: ["position", "normal", "color", "uv"],
@@ -228,9 +318,11 @@ export function countySurface(scene: Scene, day: Daylight) {
   far.forceDepthWrite = true;
   far.setTexture("signs", atlas);
   day.bind(far);
+  const reflections=capable ? oppositeWalls(scene,day,material) : undefined;
   return {
-    material, far,
+    material, far, reflections,
     dispose() {
+      reflections?.dispose();
       far.dispose();
       material.dispose();
       atlas.dispose();

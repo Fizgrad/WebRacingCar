@@ -1,5 +1,6 @@
 import { carbon, Coachwork, mix, recess, type Finish, type Point } from "./coachwork";
 import type { CarSpec } from "./cars";
+import { sportTyre } from "./sportTyres";
 import { addSportRim } from "./sportRims";
 
 export function rimScale(car: CarSpec): number {
@@ -18,7 +19,7 @@ export function buildWheel(car: CarSpec, side: number, rear: boolean): Coachwork
   const radius = rear ? car.wheelRadiusRear : car.wheelRadiusFront;
   const g = new Coachwork(radius);
   const half = car.profile ? car.profile.tyreWidth / 2 : rear ? 0.155 : 0.125;
-  const rubber: Finish = [0.062, 0.061, 0.069, 0];
+  const rubber: Finish = [0.09, 0.089, 0.094, 12];
   const offroad = car.id === "pickup";
   const suv = car.id === "suv";
   const rim: Finish = offroad ? [.225,.226,.218,3] : suv ? [.264,.289,.327,3] : [0.44, 0.459, 0.485, 3];
@@ -29,6 +30,11 @@ export function buildWheel(car: CarSpec, side: number, rear: boolean): Coachwork
     const y = radius * r * (r <= .78 ? scale : mix(scale, 1, Math.min(1, (r - .78) / .13)));
     return [x * side, y * Math.cos(a), y * Math.sin(a)];
   };
+  if (!car.profile) {
+    sportTyre(g,half,radial);
+    addSportRim(g, car, rear, half, radial);
+    return g;
+  }
   function band(mat: Finish, x0: number, r0: number, x1: number, r1: number): void {
     g.patch(mat, 40, 1, (u, v) => radial(mix(x0, x1, v), mix(r0, r1, v), u * 2 * Math.PI));
   }
@@ -70,10 +76,6 @@ export function buildWheel(car: CarSpec, side: number, rear: boolean): Coachwork
   band(rubber, half + .006, .852, half + .004, .845);
   band([0.045, 0.046, 0.05, 0], half + 0.002, 0.911, half + 0.004, 0.869);
   band(rubber, half + 0.004, 0.869, half, 0.78);
-  if (!car.profile) {
-    addSportRim(g, car, rear, half, radial);
-    return g;
-  }
   const lip: Finish = [0.821, 0.813, 0.786, 3];
   const recessRim: Finish = [0.161, 0.169, 0.183, 3];
   band(lip, half, 0.78, half + 0.004, 0.761);
@@ -110,7 +112,7 @@ export function buildWheel(car: CarSpec, side: number, rear: boolean): Coachwork
   band(recess, half - 0.078, 0.702, half - 0.078, 0);
 
   // Brushed annular disc, a ring of cooling slots, and five recessed lugs.
-  band([0.29, 0.282, 0.277, 3], half - 0.06, 0.608, half - 0.06, 0.316);
+  band([0.29, 0.282, 0.277, 11], half - 0.06, 0.608, half - 0.06, 0.316);
   band(recessRim, half - 0.06, 0.316, half - 0.035, 0.269);
   for (let i = 0; i < 19; i++) {
     const a = i * 2 * Math.PI / 19;

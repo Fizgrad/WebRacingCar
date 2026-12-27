@@ -138,12 +138,16 @@ const paint = [
 ];
 export function signAtlas(scene: Scene) {
   const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+  // Draw Chinese lettering at two samples per atlas unit when supported.
+  // The logical UVs remain identical on smaller WebGL implementations.
+  const scale=scene.getEngine().getCaps().maxTextureSize>=2*W ? 2 : 1;
   let pixels = new Uint8Array(4);
   if (canvas) {
-    canvas.width = W;
-    canvas.height = H;
+    canvas.width = scale*W;
+    canvas.height = scale*H;
     const c = canvas.getContext("2d");
     if (c) {
+      c.scale(scale,scale);
       const rand = random(97);
       lettering.forEach((title, i) => {
         const x = (i % 4) * COL,
@@ -215,9 +219,9 @@ export function signAtlas(scene: Scene) {
           c.fillText("★", x + 29, y + 32);
           c.fillText("★", x + 483, y + 32);
         }
-        for (let k = 0; k < 420; k++) {
-          c.fillStyle = rand() < 0.47 ? "#312d234d" : "#d4c9a94d";
-          c.fillRect(x + 2 + rand() * 502, y + 2 + rand() * 55, rand() * 5, 0.6 + rand() * 2.5);
+        for (let k = 0; k < 300; k++) {
+          c.fillStyle = rand() < 0.47 ? "#312d2337" : "#d4c9a92d";
+          c.fillRect(x + 2 + rand() * 502, y + 2 + rand() * 55, rand() * 2.98, 0.3 + rand() * 1.31);
         }
       });
       for (const [slot, name, paper, ink] of Object.values(tablets)) {
@@ -245,13 +249,13 @@ export function signAtlas(scene: Scene) {
           c.restore();
         }
       }
-      pixels = new Uint8Array(c.getImageData(0, 0, W, H).data.buffer);
+      pixels = new Uint8Array(c.getImageData(0, 0, W*scale, H*scale).data.buffer);
     }
   }
   const tex = RawTexture.CreateRGBATexture(
     pixels,
-    pixels.length > 4 ? W : 1,
-    pixels.length > 4 ? H : 1,
+    pixels.length > 4 ? W*scale : 1,
+    pixels.length > 4 ? H*scale : 1,
     scene,
     true,
     false,
@@ -265,12 +269,24 @@ export function signAtlas(scene: Scene) {
 // Positive U is reserved for the sign atlas, (0,0) for plain geometry.
 // U bands shared with windowsGLSL. Even the widest facade leaves room for
 // the distant outline's separate UV tag at -64.
-export type WindowStyle = boolean | "grille" | "curtain";
+export type WindowStyle = boolean | "grille" | "curtain" | "display";
 const panels = { window: 1, barred: 2, shutter: 3, factory: 4 } as const;
 
 /** In right-handed mode an observer on -Z sees +X on the left. */
 export class Building extends Props {
   protected override uvs: number[] = [];
+
+  /** Preserve the panel and lettering atlas while marking the plain
+   * surfaces seen through a single plane of display-case glass. */
+  behindGlass(draw: () => void) {
+    this.groupUV(0,0);
+    const first = this.uvs.length;
+    draw();
+    this.groupUV(0,0);
+    for (let i=first; i<this.uvs.length; i+=2) {
+      if (this.uvs[i]===0 && this.uvs[i+1]===0) this.uvs[i+1]=1;
+    }
+  }
 
   /** The full height of a stack of windows occupies a single quad.
    * Horizontal coordinates count bays, vertical coordinates count floors.
@@ -278,7 +294,7 @@ export class Building extends Props {
   bays(color: Tint, a: Vertex, b: Vertex, height: number, columns: number, floors: number, style: WindowStyle = false, baseFloor = 0) {
     const up = ([x,y,z]: Vertex): Vertex => [x, y+height, z];
     this.quad(color, a, b, up(b), up(a));
-    const u = style === "grille" ? -48 : style === "curtain" ? -22 : style ? -32 : -12;
+    const u = style === "grille" ? -48 : style === "display" ? -42 : style === "curtain" ? -22 : style ? -32 : -12;
     this.mapLastQuad(u, floors, u - columns, baseFloor);
   }
 

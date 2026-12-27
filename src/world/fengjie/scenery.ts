@@ -11,7 +11,7 @@ import { buildLandmarks } from "./landmarks";
 import { buildGuardrails } from "./guardrails";
 import { buildWoods } from "./woods";
 import { buildSkyline } from "./skyline";
-import { openSpace, roomForTerrace } from "./housing";
+import { baimaBank, estateAccess, openSpace } from "./housing";
 import { StreamQueue } from "../streamQueue";
 import { SEED } from "./stream";
 import type { canopyShade } from "./canopy";
@@ -59,8 +59,9 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
     } else {
       const n = Math.max(1, Math.round(road.length / 57)), span = road.length / n;
       for (let i = 0; i < n; i++) {
+        const center = road.at((i + .5) * span);
         town.push({
-          road, center: road.at((i + .5) * span), origin: i * span,
+          road, center, origin: i * span, lowRise: baimaBank(center.x,center.z),
           span, half: road.half, riverside: road.zone === "bank",
         });
       }
@@ -72,7 +73,6 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   function owns(block: TownBlock, plot: Lot) {
     const { w, d } = plot;
     if (w>9 && d>7 && openSpace(plot.x,plot.z)) return false;
-    if (w>15 && d>10 && !roomForTerrace(map,plot.x,plot.z)) return false;
     const y = map.elevation(plot.x, plot.z);
     for (const u of [-.5, .5]) {
       for (const v of [-.5, .5]) {
@@ -93,7 +93,7 @@ export function buildScenery(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const bridge = map.bridge;
   const north = bridge.at(74), south = bridge.at(bridge.length - 74);
   const streets = buildStreets(ctx, phys, clearance, seed, { layout: {
-    blocks: town, owns, jobs: queue.layer(),
+    blocks: town, owns, canEnter: entry => estateAccess(map,entry), jobs: queue.layer(),
     directions: [
       { ...north, yaw: north.yaw + Math.PI, half: bridge.half, left: "诗城路", right: "滨江路" },
       { ...south, half: bridge.half, left: "奉利路", right: "甘钦线" },

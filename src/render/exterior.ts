@@ -44,7 +44,7 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
     fragmentSource: `
       precision highp float;
       uniform vec4 vFogInfos;
-      uniform vec3 cameraPosition, sunDir, sunColor, skyColor, haze, climate;
+      uniform vec3 cameraPosition, sunDir, sunColor, skyColor, haze, climate, horizonLimits;
       uniform sampler2D noiseMap;
       uniform vec3 wind;
       ${groundMistGLSL}
@@ -130,7 +130,7 @@ export function exterior(scene: Scene, daylight: Daylight, name: string, memory 
           float fog = .64*smoothstep(vFogInfos.y,vFogInfos.z,distanceToEye);
           fog = max(fog,.88*smoothstep(105.,165.,distanceToEye));
         #endif
-        gl_FragColor = vec4(mix(color,haze,fog),1.);
+        gl_FragColor = vec4(mix(color,valleyAir(-view),fog),1.);
       }`,
   }, {
     defines: [memory ? "#define MEMORY" : "", daylight.county ? "#define HILLSIDE" : ""].filter(Boolean),

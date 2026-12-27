@@ -1,4 +1,5 @@
 import { alloy, carbon, Coachwork, mix, recess, type Finish, type Point } from "./coachwork";
+import { addRotor, brakeLayout } from "./sportBrakes";
 import type { CarSpec } from "./cars";
 
 const tau = 2 * Math.PI;
@@ -6,7 +7,6 @@ const gunmetal: Finish = [.16, .176, .212, 3];
 const bright: Finish = [.81, .806, .777, 3];
 const bronze: Finish = [.6, .365, .17, 3];
 const silver: Finish = [.64, .647, .635, 3];
-const rotor: Finish = [.27, .26, .246, 3];
 
 type SpokeSection = [radius: number, angle: number, halfAngle: number, depth: number];
 
@@ -20,22 +20,9 @@ export function addSportRim(
   const apex = car.id === "apex-rs";
   const face = retro ? silver : apex ? gunmetal : bronze;
   const bevel: Finish = retro ? bright : apex ? alloy : [.89, .659, .348, 3];
-  const recessDepth = retro ? (rear ? .069 : .044) : .012;
-  const hub = retro ? recessDepth - .01 : rear ? .034 : .025;
-  const disc = hub + .051;
-  function band(mat: Finish, r0: number, d0: number, r1: number, d1: number, count = 40) {
+  const { recessDepth, hub, disc, outer } = brakeLayout(car,rear);
+  function band(mat: Finish, r0: number, d0: number, r1: number, d1: number, count = 80) {
     wheel.patch(mat, count, 1, (u,v) => radial(half - mix(d0, d1, v), mix(r0, r1, v), u * tau));
-  }
-
-  // Moulded ribs on the outer sidewall fade into the shoulder at each end.
-  for (let i = 0; i < 4; i++) {
-    for (let k = -4; k <= 4; k++) {
-      const a = i * tau / 4 + k * .05;
-      wheel.patch([.116,.114,.119,0], 1, 1, (u,v) => {
-        const r = .834 - (.04 - .006 * Math.abs(k)) * v;
-        return radial(half + (r - .78) * .045 + .001, r, a + .028 * (u + v));
-      });
-    }
   }
 
   // Rolled lip, recessed barrel, and the annular shadow behind the brake.
@@ -46,23 +33,7 @@ export function addSportRim(
   band(gunmetal, .718, recessDepth, .692, disc + .02);
   band(recess, .692, disc + .02, 0, disc + .02);
 
-  // Staggered cooling slots and the raised brake rotor mounting bell.
-  const outer = (rear ? .542 : .6) - (retro ? .05 : 0);
-  band(gunmetal, outer, disc + .02, outer, disc);
-  band(alloy, outer, disc, outer - .014, disc);
-  band(rotor, outer - .014, disc, .338, disc);
-  band(alloy, .338, disc, .325, disc + .002);
-  band(gunmetal, .325, disc + .002, .297, disc - .011);
-  band(carbon, .297, disc - .011, .16, disc - .011);
-  for (let i = 0; i < 20; i++) {
-    const a = tau * i / 20;
-    for (const offset of [0, .5]) {
-      wheel.patch(recess, 1, 1, (u,v) => radial(half - disc + .001,
-        .362 + (outer - .387) * (offset + .333 * v), a + offset * .28 + .086 * v + .026 * u));
-    }
-    if (i % 2) wheel.patch(alloy, 1, 1, (u,v) =>
-      radial(half - disc + .013, .26 + .023 * v, a + .078 * (u - .5)));
-  }
+  addRotor(wheel,(d,r,a)=>radial(half-d,r,a),disc,outer);
 
   // The forged face, bevels and side webs share section points. Keep the
   // normals sharp along the milled edges, including at the V10's dogleg.

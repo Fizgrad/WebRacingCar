@@ -7,9 +7,9 @@ import { coachStation, school } from "./entrances";
 import { van } from "../county/remains";
 import { Building } from "../county/signs";
 import type { TownAssets } from "../county/town";
-import { amber, cream, jade, pane, red, slate, step, tile } from "../county/palette";
+import { amber, jade, slate, step, tile } from "../county/palette";
 import { move } from "../county/street";
-import { Props, steel } from "../props";
+import { Props } from "../props";
 import { pagoda, promenade, yidouGate } from "./riverTowers";
 import { hospital, museum } from "./institutions";
 import { primarySchool, experimentalSchool } from "./campuses";
@@ -19,21 +19,7 @@ import { laiweiGate } from "./laiwei";
 import { runningTrack } from "./west";
 import { tollBooth } from "./tollBooth";
 import type { Fengjie } from "./land";
-
-function ferry() {
-  const g = new Props();
-  g.box(red, 0, .48, 0, 24, 1.65, 6.36);
-  g.box(tile, 0, 1.39, 0, 24.6, .23, 6.67);
-  g.box(cream, -1, 2.69, 0, 16, 2.58, 5.7);
-  g.box(pane, -1, 3.04, 0, 16.12, 1.26, 5.8);
-  for (let i = -8; i < 8; i += 2) g.box(tile, i, 3.14, 0, .17, 1.73, 5.85);
-  g.box(red, -1, 4.02, 0, 16.64, .26, 6.22);
-  g.box(cream, 3, 5.04, 0, 5.18, 1.78, 4.94);
-  g.box(pane, 3, 5.46, 0, 5.24, .76, 5.02);
-  g.box(red, 3, 5.94, 0, 5.76, .21, 5.32);
-  g.box(steel, -1, 6.28, 0, .12, 4.6, .12);
-  return g;
-}
+import { ferry } from "./shipping";
 
 export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
   { surface: town, tree }: TownAssets, river: ShaderMaterial) {
@@ -141,7 +127,7 @@ export function buildLandmarks(ctx: RenderContext, phys: PhysicsWorld, map: Feng
         for (let i = 0; i < 6; ++i) plant(side * (i%3 === 0 ? 7.5 : 11), 9 + 13 * i);
       }
     } else if (kind === "quay") {
-      put(ferry(), river, site, 0);
+      put(ferry(), river, { ...site, yaw: yaw + Math.PI/2 }, 0, .83);
     } else if (kind === "square") {
       const paving = new Props();
       promenade(paving);

@@ -1,8 +1,10 @@
 import type { CarSpec } from "./cars";
-import { alloy, carbon, Coachwork, grille, lens, mix, recess, reverse, tail, type Finish, type Point } from "./coachwork";
+import { alloy, carbon, Coachwork, composite, grille, lens, mix, recess, reverse, tail, type Finish, type Point } from "./coachwork";
 
 const titanium: Finish = [.26, .28, .31, 3];
 const bright: Finish = [.81, .82, .79, 3];
+// Blue=4 marks a lightly smoked cover with a warmer return.
+const cover: Finish = [0,0,4,2];
 const smoked: Finish = [.106, .009, .016, 9];
 const ruby: Finish = [.54, .012, .015, 4];
 const enamel: Finish = [.92, .88, .765, 7];
@@ -17,6 +19,16 @@ function pipe(body: Coachwork, x: number, y: number, z: number, r: number) {
   body.ring(titanium, x, y, z - .005, r * .91, r * .83, .008);
   body.ring(carbon, x, y, z + .003, r * .83, r * .745, .044);
   body.ring(recess, x, y, z + .047, 0, r * .745);
+  // A second rolled inner lip and crimped heat shield surround the bore.
+  body.ring(titanium,x,y,z+.014,r*.797,r*.716,.004);
+  body.ring(recess,x,y,z+.018,r*.716,r*.683,.028);
+  for (let i=0;i<12;i++) {
+    body.patch(alloy,3,1,(u,v)=>{
+      const a = (i+.56*u)*Math.PI/6;
+      const radius = r*(1.035+.074*v);
+      return [x+radius*Math.cos(a),y+radius*Math.sin(a),z+.036+.006*v];
+    });
+  }
 }
 
 /** The plate is flat and reads left to right when looking down the +Z axis. */
@@ -34,9 +46,15 @@ function plate(body: Coachwork, y: number, z: number) {
   bar(titanium, -.241, -.078, .482, .156, 0);
   bar(recess, -.235, -.073, .47, .146, .002);
   bar(enamel, -.227, -.066, .454, .132, .004);
+  // Rolled plate surround, camera lens and two recessed lamp hoods.
+  bar(alloy,-.225,-.07,.45,.003,.005);
+  body.ring(carbon,0,y+.105,z+.037,0,.021);
+  body.ring(titanium,0,y+.105,z+.037,.021,.014,-.006);
+  body.ring([.058,.098,.127,2],0,y+.105,z+.03,0,.013);
   for (const s of sides) {
     body.ring(titanium, s*.201, y+.035, z-.007, 0, .01);
     body.ring(bright, s*.201, y+.035, z-.009, 0, .006);
+    bar(carbon,s*.157-.038,.078,.076,.018,-.019);
     bar([.89,.824,.63,7], s*.157-.026, .081, .052, .009, -.015);
   }
   // FJ · 07 in enamel.
@@ -54,7 +72,7 @@ function plate(body: Coachwork, y: number, z: number) {
 }
 
 export function addTail(
-  body: Coachwork, car: CarSpec, bend: number, width: number, top: (x: number, z: number) => Point,
+  body: Coachwork, glazing: Coachwork, car: CarSpec, bend: number, width: number, top: (x: number, z: number) => Point,
 ): void {
   const apex = car.id === "apex-rs";
   const retro = car.id === "retro-wedge";
@@ -104,6 +122,14 @@ export function addTail(
       // An unbroken light pipe divides into fluted, swept-back shoulder lamps.
       strip(carbon, 0,.813,.224,.248,.089,.021, .006,.015);
       strip(smoked, 0,.803,.23,.254,.076,.027,.004,.009);
+      glazing.patch(cover,30,8,(u,v)=>{
+        const x = (.8+.004*v)*u;
+        return [s*x,.228+.025*u+(.078+.01*u)*v,rear(x)-.034-.018*(1-(2*v-1)**2)];
+      });
+      glazing.patch(cover,18,6,(u,v)=>{
+        const x = .395+.38*u-.019*v;
+        return [s*x,.165+.044*u+.064*v,rear(x)-.044-.005*Math.sin(v*Math.PI)];
+      });
       strip(recess, .375,.782,.16,.204,.096,.026,-.026,.01);
       strip(smoked, .392,.774,.166,.212,.103,.029,-.015,-.01);
       strip(lens, .411,.77,.175,.218,.092,.032,-.011,-.016);
@@ -112,12 +138,26 @@ export function addTail(
         strip([.79,.022,.018,4],x,x+.021,y,y+.002,.043,.041,.023,-.001*i);
       }
       strip(reverse,.407,.465,.184,.193,.017,.04,.012);
-      strip(tail,0,.791,.256,.29,.021,.039,.004);
+      // Curved optical guide under the clear smoked outer trim. The
+      // rounded profile keeps a glint as the viewing angle changes.
+      body.patch(tail,24,8,(u,v)=>{
+        const x = .791*u+.004*v*u;
+        return [s*x,.256+.034*u+.021*v,rear(x)-.039-.006*Math.sin(Math.PI*v)];
+      });
+      strip([1.,.23,.105,4],0,.79,.266,.3,.004,.046,.002);
+      strip([.254,.157,.156,3],0,.79,.308,.331,.005,.035);
       strip(ruby,0,.775,.245,.279,.006,.04);
       strip(titanium,0,.784,.294,.323,.007,.034);
 
       // Recessed outboard cooling apertures with pitched horizontal vanes.
       strip(carbon,.383,.711,-.153,-.113,.219,.027,.074,.023);
+      strip(titanium,.451,.779,.061,.124,.007,.035,.006);
+      // A pair of flush parking sensors in the curved bumper fascia.
+      for (const x of [.319,.778]) {
+        const y = x>.5 ? .024 : .064, z=rear(x)-.025;
+        body.ring(carbon,s*x,y,z,.018,.014,-.002);
+        body.ring(paint,s*x,y,z-.002,0,.014);
+      }
       strip(grille,.406,.7,-.14,-.105,.196,.034,.071,.013);
       for (let i=0; i<4; i++) {
         const y=-.115+i*.047, x=.413+i*.017;
@@ -140,6 +180,10 @@ export function addTail(
         body.ring(carbon,s*x,y,z,.11,.112,.078);
         body.ring(titanium,s*x,y,z,.11,.102,-.006);
         body.ring(smoked,s*x,y,z-.006,0,.102);
+        glazing.patch(cover,48,8,(u,v)=>{
+          const a = u*2*Math.PI;
+          return [s*x+.102*v*Math.cos(a),y+.102*v*Math.sin(a),z-.007-.021*(1-v**4)];
+        });
         body.ring(lens,s*x,y,z-.011,.062,.097,.005);
         body.ring(tail,s*x,y,z-.015,.075,.09,.003);
         body.ring(lens,s*x,y,z-.014,.092,.099,.003);
@@ -159,6 +203,10 @@ export function addTail(
       strip(grille,0,.778,.129,.167,.089,.029,.026,.084);
       strip(recess,.169,.772,.123,.189,.096,.031,.082,.049);
       strip(smoked,.198,.765,.135,.197,.079,.037,.074,.045);
+      glazing.patch(cover,24,8,(u,v)=>{
+        const x = .197+.572*u+.071*v;
+        return [s*x,.133+.061*u+(.082+.055*u)*v,rear(x)-.052-.012*Math.sin(v*Math.PI)];
+      });
       strip(lens,.228,.756,.15,.213,.042,.041,.064,.056);
       strip(tail,.217,.795,.16,.30,.021,.05,.025);
       for (const x of [.394,.587]) {
@@ -180,12 +228,12 @@ export function addTail(
     const lip = retro ? .067 : .094;
     const w = width - .019;
     const floor = (u: number) => -.326 + (retro ? .02 : apex ? .049 : .126) * u**4;
-    body.patch(carbon, 18, 2, (u,v) =>
+    body.patch(composite, 18, 2, (u,v) =>
       [s*w*u, floor(u)-.017*v, mix(rear(w*u)-lip, -length+.48,v)]);
     const apron = (u: number,v: number): Point => [
       s*w*u, mix(floor(u),-.256+(retro ? .081 : apex ? .104 : .15)*u**3,v), rear(w*u)-lip+.113*v,
     ];
-    body.patch(carbon, 18, 2, apron);
+    body.patch(composite, 18, 2, apron);
     body.patch(apex || retro ? titanium : paint,18,1,(u,v) => {
       const [x,y,z] = apron(u,.13*v);
       return [x,y,z-.003];
@@ -197,7 +245,13 @@ export function addTail(
     const fins = retro ? [.295,.564,.766] : apex ? [.244,.423,.626,.787] : [.083,.228,.477,.733];
     for (const x of fins) {
       const z=rear(x)-lip, y=floor(x/w);
-      body.fin(carbon,s*x,.02,[
+      // Bevel the exposed leading edge so a thin highlight separates
+      // the fences from the dark radiator screen behind them.
+      body.patch(titanium,4,1,(u,v)=>[
+        s*x+.008*(2*u-1),mix(y-.042,-.193,v),
+        mix(z-.028,z+.024,v)-.003*Math.sin(Math.PI*u),
+      ]);
+      body.fin(composite,s*x,.02,[
         [y-.042,z-.028],[-.193,z+.024],[-.139,z+.067],[y-.021,z+.405],
       ]);
     }

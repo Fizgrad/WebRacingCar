@@ -1,4 +1,5 @@
 import type { Mesh } from "../../babylon";
+import type { StreetShade } from "../../render/streetShade";
 import type { Daylight } from "../../render/daylight";
 
 export interface Crown {
@@ -11,7 +12,7 @@ export interface Crown {
 /** Tree cover on the innermost terrain grid. A colour weight on the
  * existing mountainside can't hover above a cut or intersect a road.
  * Rebuild only when the grid, the close forest or the sun moves. */
-export function canopyShade(ground: Mesh, daylight: Daylight, count: number, radius: number, step: number) {
+export function canopyShade(ground: Mesh, daylight: Daylight, street: StreetShade, count: number, radius: number, step: number) {
   const patches = new Map<Mesh, Crown[]>();
   const shade = new Float32Array(count);
   const width = radius*2/step + 1;
@@ -19,6 +20,7 @@ export function canopyShade(ground: Mesh, daylight: Daylight, count: number, rad
   let dirty = true;
 
   function add(mesh: Mesh, crowns: Crown[]) {
+    for (const tree of crowns) if (tree.h>2) street.add(mesh,tree);
     patches.set(mesh, crowns);
     dirty = true;
     mesh.onDisposeObservable.addOnce(() => {
