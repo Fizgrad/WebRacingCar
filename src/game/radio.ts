@@ -1,9 +1,11 @@
 import { filter, gain, glide, oscillator } from "./acoustics";
 import { Ensemble } from "./ensemble";
 import { stations } from "./stations";
-import type { DreamVoice, Score } from "./score";
+import type { DreamScore, DreamVoice, Score } from "./score";
 
-const frequency = (key: number) => 438 * 2 ** ((key - 69) / 12);
+const tapePitch = 438;
+const frequency = (key: number) => tapePitch * 2 ** ((key - 69) / 12);
+const tapeCents = 1200 * Math.log2(tapePitch/440);
 
 /** Queue each bar against the audio clock. The dream station uses
  * a lightly warped tape, the dance station a strict tempo. */
@@ -154,25 +156,31 @@ export class DreamRadio {
     this.nextBar = start + this.renderBar(this.score,this.bar++,start);
   }
 
-  private renderBar({ bpm, beats, bars, voice }: Score, index: number, start: number) {
+  private renderBar(score: Score, index: number, start: number) {
+    const { bpm, beats, bars } = score;
     const beat = 60 / bpm;
+    if ("duet" in score) {
+      const tapeBeat = beat * (1 + .019*Math.sin(index*2.53) + (index === bars.length-1 ? .04 : 0));
+      this.dream(score,index,start,tapeBeat);
+      return beats*tapeBeat;
+    }
+    const { voice } = score;
     const measure = bars[index];
     if (voice === "house" || voice === "breaks" || voice === "garage" || voice === "wave" || voice === "trance") {
       this.ensemble.club(voice,measure,start,beat,index);
       return beats*beat;
-    }
-    if (voice === "felt" || voice === "box" || voice === "glass") {
-      const tapeBeat = beat * (1 + .019*Math.sin(index*2.53) + (index === bars.length-1 ? .04 : 0));
-      this.dream(voice,bars,index,start,tapeBeat,beats*tapeBeat);
-      return beats*tapeBeat;
     }
     const rubato = beat * (1 + .012*Math.sin(.81*index) + (index === bars.length-1 ? .12 : 0));
     this.ensemble.chamber(voice,measure,start,rubato,beats,index);
     return beats*rubato;
   }
 
-  private dream(voice: DreamVoice, bars: Score["bars"], index: number, start: number, beat: number, length: number) {
+  private dream({ voice, bars, beats, duet, soloBars }: DreamScore, index: number, start: number, beat: number) {
+    const length = beats*beat;
     const [chord, melody] = bars[index];
+    const [answer, solo] = duet;
+    const instruments = this.ensemble.instruments;
+    const middle = index >= soloBars[0] && index < soloBars[1];
     for (const [i, key] of chord.entries()) {
       const onset = start + i * 0.073;
       if (!i) {
@@ -180,16 +188,33 @@ export class DreamRadio {
         this.tone(key + 12, onset, 0.014, length * 1.12, 0.26, this.air);
       } else {
         // A pair of slowly beating, slightly detuned tape strings.
-        const level = 0.015 - i * 0.001;
+        const level = (0.015 - i * 0.001) * (middle ? .69 : .89);
         this.tone(key, onset, level, length * 1.65, length * 0.33, this.left, 0.9974);
         this.tone(key, onset + 0.09, level, length * 1.76, length * 0.4, this.right, 1.003);
       }
     }
-    if (voice === "box") this.strike("felt", chord[2], start + beat, 0.4);
+    // Answer the opening on the weak beat of the waltz or the second
+    // group of a 3+2 / 3+3 bar. Leave the last chord alone to decay.
+    if (index < bars.length-1) {
+      const offset = beats === 3 ? 1 : beats === 4 ? 1.5 : 3;
+      const octave = answer === "celesta" || answer === "kalimba" ? 12 : 0;
+      const reply = (k: number, t: number, level: number) =>
+        instruments.note(answer,chord[k]+octave,start+t*beat,beat*1.45,level,this.left,tapeCents);
+      reply(index%2 ? 2 : 1,offset,middle ? .032 : .047);
+      if (index%2 === 0 || !melody.length) reply(3,offset+.67,.029);
+    }
 
     for (const [i, [offset, key, accent = 1]] of melody.entries()) {
       const when = start + offset * beat;
-      this.strike(voice, key, when, accent);
+      // Pass the tune to the second player in the middle section. Keep
+      // a trace of the original tape attack and let the soloist breathe.
+      this.strike(voice, key, when, accent * (middle ? .39 : 1));
+      if (middle || (index%4 === 2 && i === 0)) {
+        const gap = (melody[i+1]?.[0] ?? beats)-offset;
+        const octave = solo === "horn" || solo === "viola" || solo === "organ" ? -12 : 0;
+        instruments.note(solo,key+octave,when,Math.min(1.83,gap*.86)*beat,
+          (middle ? .055 : .029)*accent,this.right,tapeCents);
+      }
       if (i === 0 && index % 3 === 0) {
         this.tone(key + 12, when + 1.46 * beat, 0.011, 3.28, 0.41, this.right, 1.005);
       }

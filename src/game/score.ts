@@ -1,3 +1,5 @@
+import type { Instrument } from "./instruments";
+
 /** Original short scores. Chords run bass first; melody entries give the
  * (fractional) beat within that bar, MIDI note number, and optional accent.
  * Empty bars let both the instrument and the room decay. */
@@ -7,18 +9,26 @@ export type DreamVoice = "felt" | "glass" | "box";
 export type ChamberVoice = "piano" | "harp" | "cello" | "flute" | "violin";
 export type DanceVoice = "house" | "breaks" | "garage" | "wave" | "trance";
 
-export interface Score {
+interface Composition {
   id: string;
   label: string;
   bpm: number;
   beats: number;
-  voice: DreamVoice | ChamberVoice | DanceVoice;
   bars: Measure[];
 }
 
-export const DREAM_TRACKS: readonly Score[] = [
+export interface DreamScore extends Composition {
+  voice: DreamVoice;
+  duet: [answer: Instrument, solo: Instrument];
+  soloBars: [start: number, endExclusive: number];
+}
+
+export type Score = DreamScore | (Composition & {voice: ChamberVoice | DanceVoice});
+
+export const DREAM_TRACKS: readonly DreamScore[] = [
   {
     id: "afternoon", label: "午后失物", bpm: 64, beats: 4, voice: "felt",
+    duet: ["celesta","clarinet"], soloBars: [4,12],
     // A piano in an empty school. A different note is missing on each return.
     bars: [
       [[38, 54, 57, 61, 64], [[.18, 69], [1.52, 66, .77], [3.08, 64, .66]]],
@@ -41,6 +51,7 @@ export const DREAM_TRACKS: readonly Score[] = [
   },
   {
     id: "tide", label: "泳池潮汐", bpm: 52, beats: 5, voice: "glass",
+    duet: ["vibes","flute"], soloBars: [4,8],
     // Slow 3+2 metre, high glass over low swells. One ceiling lamp goes flat.
     bars: [
       [[36, 51, 55, 62, 65], [[.38, 79, .73], [3, 74]]],
@@ -59,6 +70,7 @@ export const DREAM_TRACKS: readonly Score[] = [
   },
   {
     id: "last-bus", label: "昨日末班", bpm: 72, beats: 3, voice: "box",
+    duet: ["pizzicato","accordion"], soloBars: [4,12],
     // A wind-up waltz that forgets the third beat.
     bars: [
       [[33, 48, 52, 59], [[.05, 76], [.96, 72, .66], [1.51, 71, .6]]],

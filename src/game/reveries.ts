@@ -1,18 +1,19 @@
-import type { DreamVoice, Measure, Score } from "./score";
+import type { DreamScore, DreamVoice, Measure } from "./score";
 
 // Two eight-bar phrases return as a quieter, more spacious third phrase.
 // Alternate high echoes and low answers, then let the final chord ring.
 function reverie(id: string, label: string, voice: DreamVoice, bpm: number, beats: number,
-  theme: Measure[], middle: Measure[], ending: Measure): Score {
+  duet: DreamScore["duet"], theme: Measure[], middle: Measure[], ending: Measure): DreamScore {
   const returnTheme = theme.map<Measure>(([chord, melody], i) => [
     chord, melody.slice(0,i % 2 ? 1 : 2).map(([t,key,accent = 1],j) =>
       [t, key + (j === 0 && i % 4 === 2 ? -12 : 0), accent*.81]),
   ]);
-  return { id, label, voice, bpm, beats, bars: [...theme,...middle,...returnTheme,ending] };
+  return { id, label, voice, duet, bpm, beats, soloBars: [theme.length,theme.length+middle.length],
+    bars: [...theme,...middle,...returnTheme,ending] };
 }
 
 export const REVERIES = [
-  reverie("stairs","雾中石阶","felt",61,4,[
+  reverie("stairs","雾中石阶","felt",61,4,["nylon","viola"],[
     [[41,52,57,60,67],[[.32,72],[1,69,.6],[2.54,64]]],
     [[40,50,55,60],[[.12,67],[3.28,62,.7]]],
     [[38,48,53,57,64],[[.56,65],[1.1,69],[1.8,72,.6],[3.07,76,.75]]],
@@ -31,7 +32,7 @@ export const REVERIES = [
     [[36,53,55,58,62],[[.19,67,.7],[1.61,65],[2.57,62,.5]]],
     [[36,52,55,58],[]],
   ],[[41,53,57,60,64],[[.16,67,.8],[1.58,60,.53]]]),
-  reverie("waves","江面回声","glass",56,5,[
+  reverie("waves","江面回声","glass",56,5,["harp","flute"],[
     [[31,50,55,59,64],[[.2,71],[2.89,78,.54]]],
     [[33,52,55,62],[[1.12,76],[3.3,74,.7]]],
     [[35,54,57,62,66],[[.53,69],[2.31,71],[4.03,74,.58]]],
@@ -50,7 +51,7 @@ export const REVERIES = [
     [[38,50,55,57,60],[[1.95,67],[3.69,72,.57]]],
     [[38,54,57,60],[[2.5,66,.6]]],
   ],[[31,50,55,59,64],[[1.21,74,.61]]]),
-  reverie("ticket","褪色车票","box",70,3,[
+  reverie("ticket","褪色车票","box",70,3,["kalimba","clarinet"],[
     [[40,52,55,59],[[.07,71],[.57,76,.67],[1.4,79],[2.48,78,.6]]],
     [[35,54,57,62],[[0,74],[1.95,71,.73]]],
     [[36,52,55,59],[[.47,72],[1.5,67,.7],[2.06,71,.9]]],
@@ -69,7 +70,7 @@ export const REVERIES = [
     [[30,52,57,60],[[.25,66],[1.53,72,.8],[2,69,.7]]],
     [[35,51,54,57],[[.04,63],[2.51,66,.6]]],
   ],[[40,52,55,59],[[.02,64],[1.48,71,.51]]]),
-  reverie("balcony","旧楼天台","felt",74,4,[
+  reverie("balcony","旧楼天台","felt",74,4,["tines","organ"],[
     [[32,48,55,58,63],[[.1,63],[.86,70],[2.26,72],[3.53,67,.63]]],
     [[31,50,55,58],[[1.07,65],[2.79,62,.61]]],
     [[29,48,51,56,60],[[.14,60],[1.06,65],[1.75,68,.64],[3.02,72]]],
@@ -88,7 +89,7 @@ export const REVERIES = [
     [[39,49,56,58],[[.23,61],[1.44,63],[3.08,68]]],
     [[39,49,55,58],[[1.23,67,.65]]],
   ],[[32,48,55,58,63],[[.2,60],[1.8,63,.73]]]),
-  reverie("landing","无人渡口","glass",66,6,[
+  reverie("landing","无人渡口","glass",66,6,["celesta","horn"],[
     [[35,50,54,57,61],[[.07,78],[2.03,73],[3.51,69,.64]]],
     [[31,50,54,59],[[.96,71],[4.54,66]]],
     [[28,50,55,59,66],[[.26,67],[2.02,74],[4.13,78,.82]]],

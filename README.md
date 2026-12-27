@@ -88,6 +88,8 @@ npm run dev
 | [古典乐](http://localhost:5173/WebRacingCar/?station=classical) | 白帝晚钟、梅溪水纹、夔门挽舟、朱衣春早、瞿塘逐帆 |
 | [电音](http://localhost:5173/WebRacingCar/?station=electronic) | 码头霓虹、山脊脉冲、雨巷频率、桥灯掠影、破晓隧道 |
 
+同一首曲子里也会换乐器。《午后失物》由钢片琴回应钢琴，中段交给单簧管。《梅溪水纹》的竖琴与长笛轮流主奏。《雨巷频率》用电钢琴切分和弦，鼓点停下时由颤音琴接过旋律。所有音色都在浏览器内合成，无需下载采样包。
+
 ## 车辆调校
 
 漫游和 14 条计时赛道都可选择九辆车。按 T 回主菜单，点车名可直接选择，左右方向键可以轮换预览。也能用链接预选车辆，例如[驾驶中巴跑清水桥环线](http://localhost:5173/WebRacingCar/?car=minibus&trial=qingshui)。

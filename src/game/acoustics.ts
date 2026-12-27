@@ -29,8 +29,8 @@ export function oscillator(ctx: BaseAudioContext, hz: number, harmonics?: number
 
 // A seeded source, offset for each layer so wind, tyre scrub and tape
 // never reinforce each other's transients.
-export function noise(ctx: BaseAudioContext) {
-  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 3.71), ctx.sampleRate);
+export function noise(ctx: BaseAudioContext, seconds = 3.71) {
+  const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
   const data = buffer.getChannelData(0);
   let state = 0x534516;
   for (let i = 0; i < data.length; i++) {
