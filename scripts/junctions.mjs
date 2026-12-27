@@ -49,6 +49,7 @@ export function verifyJunctions({ map, scene }) {
   const cell = v => Math.floor(v/12);
   const key = (x,z) => x*65536+z;
   let triangles = 0, overlaps = 0, visible = 0, probes = 0;
+  const rampLines = [];
   const examples = [];
   function check(a, b) {
     if (separate(a,b) || separate(b,a)) return;
@@ -80,7 +81,8 @@ export function verifyJunctions({ map, scene }) {
     const ids = mesh.getIndices(), origin = mesh.position;
     const points = Array.from({length: pos.length/3}, (_, i) => ({
       x: origin.x+pos[i*3], y: origin.y+pos[i*3+1], z: origin.z+pos[i*3+2],
-      guide: section[i*2+1] < -.5, deck: detail[i*2] > 4.5, start: control[i*2], end: control[i*2+1],
+      guide: section[i*2+1] < -.5, ink: Math.round(-section[i*2+1]),
+      deck: detail[i*2] > 4.5, start: control[i*2], end: control[i*2+1],
     }));
     for (let i = 0; i < ids.length; i += 3) {
       let a = points[ids[i]], b = points[ids[i+1]], c = points[ids[i+2]];
@@ -90,6 +92,7 @@ export function verifyJunctions({ map, scene }) {
       const x0 = Math.min(a.x,b.x,c.x), x1 = Math.max(a.x,b.x,c.x);
       const z0 = Math.min(a.z,b.z,c.z), z1 = Math.max(a.z,b.z,c.z);
       const t = { a, b, c, determinant: Math.abs(det), x0, x1, z0, z1, seen: 0 };
+      if (a.ink >= 2) rampLines.push(t);
       triangles++;
       for (let x = cell(x0); x <= cell(x1); x++) for (let z = cell(z0); z <= cell(z1); z++) {
         const id = key(x,z);
@@ -104,6 +107,24 @@ export function verifyJunctions({ map, scene }) {
       }
     }
   }
+
+  // A marking can be clear of every triangle but still be buried or
+  // suspended over the wrong arm. Check the visible asphalt at corners
+  // and inside every splitter and turn guide after clipping.
+  const styles = new Set();
+  for (const { a,b,c } of rampLines) {
+    styles.add(a.ink);
+    for (const p of [a,b,c,{ x:(a.x+b.x+c.x)/3, y:(a.y+b.y+c.y)/3, z:(a.z+b.z+c.z)/3 }]) {
+      const onSurface = buckets.get(key(cell(p.x),cell(p.z)))?.some(t => {
+        if (t.a.guide || cross(t.a,t.b,p) < -.0001 || cross(t.b,t.c,p) < -.0001 ||
+            cross(t.c,t.a,p) < -.0001) return false;
+        const lift = p.y - sample(t,p,"y");
+        return lift > .01 && lift < .06;
+      });
+      assert.ok(onSurface, "misplaced ramp paint at " + p.x + ", " + p.z);
+    }
+  }
+  assert.deepEqual(styles,new Set([2,3,4,5]),"missing solid or dashed ramp paint");
 
   // A missing arm also has zero overlap. Check the asphalt beneath both
   // lanes and the centre, independently on the upper and lower roads.

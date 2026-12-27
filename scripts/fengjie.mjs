@@ -458,6 +458,42 @@ function verifyWestExit() {
   console.log("West exit clearances and two 1 km drives over all three bridges passed");
 }
 
+function verifyQingshuiLayout(deck, lower) {
+  // Approximate offsets in metres from the underpass, using the 25 m
+  // scale bar. Keep some tolerance for the obscured edges of the ramps.
+  const origin = deck.at(deck.crossing);
+  const east = map.roads[206], west = map.roads[202];
+  assert.ok(Math.abs(deck.at(0).x - deck.at(deck.length).x) < 6, "skewed Qingshui deck");
+  assert.ok(Math.abs(Math.max(...east.points.map(p => p.x)) - origin.x - 55) < 3, "east ramp too narrow");
+  assert.ok(Math.abs(Math.min(...west.points.map(p => p.z)) - origin.z + 87) < 3, "west loop misplaced");
+  const fork = map.roads.filter(r => gap(r.points[0],east.points[0]) < .01 ||
+    gap(r.points.at(-1),east.points[0]) < .01);
+  assert.deepEqual(fork.map(r => r.id), [204,205,206], "shortcut through the planted bank");
+
+  // The outer lane of Shicheng First Road shares asphalt with both
+  // slip roads. A diverging grade here creates a step under one wheel.
+  const street = map.roads[34];
+  for (let s = 0; s < street.length; s += .5) {
+    const p = street.at(s), w = street.half - .8;
+    const hit = down({ x: p.x+w*Math.cos(p.yaw), y: p.y, z: p.z-w*Math.sin(p.yaw) }, WHEEL_QUERY, 2);
+    assert.ok(hit && Math.abs(hit.timeOfImpact - 1.94) < .12, "uneven Qingshui fork at " + s);
+  }
+
+  // The girders are visual geometry. Check their clearance at both lane
+  // edges as well as the centre, including the rising eastern approach.
+  const mesh = scene.getMeshByName("fengjie." + deck.name);
+  let minimum = Infinity;
+  for (let s = lower.s - 16; s <= lower.s + 16; s += .5) {
+    const p = lower.road.at(s);
+    for (const w of [-lower.road.half, 0, lower.road.half]) {
+      const start = new Vector3(p.x+w*Math.cos(p.yaw), p.y+.06, p.z-w*Math.sin(p.yaw));
+      const hit = new Ray(start, Vector3.Up(), 12).intersectsMesh(mesh, false);
+      if (hit.hit) minimum = Math.min(minimum,hit.distance);
+    }
+  }
+  assert.ok(Number.isFinite(minimum) && minimum > 6.4, "Qingshui clearance " + minimum);
+}
+
 function verifyQingshuiMarkings(paint) {
   // The first right exit serves traffic heading towards the bridge.
   // The next one serves drivers coming back from the bridge.
@@ -505,6 +541,35 @@ function verifyQingshuiMarkings(paint) {
   }
   assert.equal(map.roads[207].oneWay,-1);
   assert.equal(map.roads[208].oneWay,1);
+
+  // Along Shicheng First Road the western T allows both turns. At the
+  // eastern fork only the approach from under the bridge can take 207.
+  const plan = id => paint.get(map.roads[id]);
+  assert.equal(plan(35).start.paint,3);
+  assert.equal(plan(199).start.paint,5);
+  assert.equal(plan(203).end.paint,30);
+  assert.equal(plan(199).end.paint,3);
+  assert.ok(plan(199).end.fork);
+  for (const arm of [plan(34).start,plan(34).end,plan(200).start,
+    plan(203).start,plan(206).start,plan(206).end]) {
+    assert.equal(arm.paint,1,"through lane must not yield or suggest a U-turn");
+  }
+  for (const id of [201,202,204,205,207,208]) {
+    const road = map.roads[id], reverse = road.oneWay < 0;
+    const arm = reverse ? plan(id).start : plan(id).end;
+    assert.equal(arm.paint,25,"single merge arrow and yield bars on ramp " + id);
+    // Check both ends of the paint. On short ramp 208 the arrow tail
+    // comes close to 207 while the yield bars have to clear road 34.
+    for (const [distance, width] of [[.75,road.half-.24],[14.32,.19]]) {
+      const offset = arm.inset + distance;
+      const s = reverse ? offset : road.length-offset, p = road.at(s);
+      for (const w of [-width,0,width]) {
+        const x = p.x+w*Math.cos(p.yaw), z = p.z-w*Math.sin(p.yaw);
+        const other = map.nearest(x,z,12,p.y,{road,s});
+        assert.ok(!other || other.distance > other.road.half, "clipped marking on ramp " + id);
+      }
+    }
+  }
 }
 
 function verifyMarkings() {
@@ -604,6 +669,7 @@ function verifyStructures() {
   const cross = west.at(west.crossing);
   const local = map.nearest(cross.x, cross.z, 1, "land");
   assert.equal(local.road.name, "诗城一路");
+  verifyQingshuiLayout(west, local);
   assert.ok(Math.abs(cross.y - local.y - 9) < .01);
   assert.equal(crossing(map, cross), "deck");
   for (const level of ["deck", "land"]) {

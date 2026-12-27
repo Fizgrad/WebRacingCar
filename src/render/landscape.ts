@@ -342,8 +342,8 @@ void main() {
   float code = atStart ? first : last;
   float paintMask = section.x != 0. ? smoothstep(-.86,.48,openRoad) : 1.;
   bool slip = detail.x < 4.5 && abs(detail.z) > .5;
-  bool merge = detail.x < 4.5 && detail.w > 0.;
-  if (merge) paintMask = 1.;
+  bool merge = !slip && detail.x < 4.5 && detail.w > 0.;
+  if (merge && halfRoad > 6.75) paintMask = 1.;
   float edge = x - halfRoad;
   vec2 p = toSurface.xz + cameraPosition.xz;
   // Grain is world-locked. Wheel tracks, tar repairs and the paving join
@@ -414,7 +414,10 @@ void main() {
   float centre = (1.-smoothstep(.073-aa, .073+aa, x)) *
     max(solid,dashes(road.y,9.,1.58,dashAA));
   float border = 1. - smoothstep(.084-aa, .084+aa, abs(edge + .22));
-  if (slip) centre = 0.;
+  if (slip) {
+    centre = 0.;
+    if (detail.w > 0.) border = 0.;
+  }
   if (merge) border *= dashes(road.y,3.,.86,dashAA);
   // Keep the threshold between the 13 m and 14 m classes. Perspective
   // interpolation can round a constant width slightly downwards.
@@ -426,7 +429,8 @@ void main() {
   }
   float flakes = smoothstep(.651,.799,.63*fine.a+.37*slab.g)*closeUp;
   float flecks = .78 + .46*grit + .27*(fine.g-.5) - .39*smoothstep(.52,.893,fine.a) - .41*flakes;
-  vec3 paint = mix(vec3(.955,.731,.322), mix(vec3(.854,.854,.821),lineColor,.35), .064 + .92 * border);
+  float white = section.y < -1.5 ? 1.-mod(floor(-section.y+.5),2.) : border;
+  vec3 paint = mix(vec3(.955,.731,.322), mix(vec3(.854,.854,.821),lineColor,.35), .064 + .92 * white);
   paint *= mix(vec3(.841,.91,.98),vec3(1.04,.99,.947),dapple);
   tar = mix(tar, paint, max(centre, border) * lanes * paintMask * clamp(flecks+.074*dapple,0.,1.) * ink);
 
@@ -454,8 +458,8 @@ void main() {
   if (code > .5 && gap < 15.) {
     float side = atStart ? road.x : -road.x;
     bool fork = mod(floor(marks/(atStart ? 32. : 2048.)),2.) > .5;
-    float mask = slip ? junctionPaint(code,gap,side+halfRoad,2.*halfRoad,footprint,false)
-                      : junctionPaint(code,gap,side,halfRoad,footprint,fork);
+    float mask = junctionPaint(code,gap,slip ? side+halfRoad : side,
+      slip ? 2.*halfRoad : halfRoad,footprint,fork,slip);
     vec3 chalk = vec3(.95,.94,.88)*(.43+.53*skyColor+.13*dapple);
     tar = mix(tar,chalk,mask*clamp(flecks+.19,.54,1.));
   }
@@ -469,7 +473,14 @@ void main() {
   }
   tar = mix(unmarked,tar,paintMask);
   if (detail.x > 4.5) tar = deckFinish(tar,-edge,dist,alongAA,fine.g);
-  if (section.y < -.5) {
+  if (section.y < -1.5) {
+    // White and yellow ramp guides share the asphalt lighting and wear.
+    float dash = section.y < -3.5 ? dashes(road.y,3.,.83,dashAA) : 1.;
+    if (dash < .01) discard;
+    vec3 dye = paint*vec3(1.02,1.,.94)*(.72+.21*smoothstep(.29,.65,slab.b)+.07*stripe);
+    float coverage = strip(road.x,detail.y,aa);
+    tar = mix(tar,dye,coverage*dash*clamp(flecks+.074*dapple,.46,1.));
+  } else if (section.y < -.5) {
     float guide = strip(road.x,.091,aa)*strip(road.y,.81,min(dashAA,2.8));
     tar = mix(tar,paint,guide*clamp(flecks,.56,1.));
   }

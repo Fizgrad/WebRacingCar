@@ -1,12 +1,12 @@
-// A repeatable 3.43 km circuit. Return from the roundabout via the hillside
-// streets, pass under Qingshui Bridge and climb back up the west ramp.
+// Return from the roundabout via the hillside streets and the eastern
+// woodland edge, pass under Qingshui Bridge and climb up the west ramp.
 // The sign denotes direction along an edge of the shipped road graph.
 export function westCircuit(map, approach = false) {
   // The optional one-way route has long straights and dense shop fronts.
   // It ends before the first roundabout instead of wrapping back to road 0.
   const edges = approach
     ? [0, 2, 4, 7, 9, 12, 15, 18, 21, 23, 26, 30, 31, 196, 197, 198, 33, 217, 218, 219, 220]
-    : [197, 198, 33, 217, 218, 219, 220, 194, 195, 192, 37, 115, 117, -200, -34, -199, -203, -202];
+    : [197, 198, 33, 217, 218, 219, 220, 194, 195, 192, 37, 115, 117, -209, -200, -34, -199, -203, -202];
   const top = approach ? 48 : 27;
   const path = [];
   let length = 0;

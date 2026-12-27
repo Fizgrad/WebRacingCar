@@ -6,6 +6,7 @@ import type { RenderContext } from "../../render/scene";
 import type { Network, Road, RoadPoint } from "./network";
 import { planMarkings } from "./junctions";
 import { Paving } from "./paving";
+import { paintRamps, rampMouth } from "./rampPaint";
 
 const TILE = 288;
 const RISE = .06;
@@ -152,13 +153,17 @@ export function buildRoads(ctx: RenderContext, phys: PhysicsWorld, network: Netw
       if (deck) batch.hasBridge = true;
       // Non-bridge streets can reuse the two deck coordinates. The
       // signed distance to a merge controls only the outer edge line.
-      const mouth = Math.max((start.merge ?? -80)-p.s,(finish.merge ?? -80)+p.s-road.length);
+      const mouth = road.oneWay ? rampMouth(road.id,p.s,road.length) :
+        Math.max((start.merge ?? -80)-p.s,(finish.merge ?? -80)+p.s-road.length);
+      // Both ramps beside the triangular island meet only the north
+      // edge of Shicheng First Road. Keep the opposite edge solid.
+      const north = road.id === 34 ? Math.max(15.5-p.s,13+p.s-road.length) : mouth;
       for (let j = 0; j < 5; j++) {
         const w = j === 0 ? width+1 : j === 4 ? -width-1 : (2-j)*width;
         const x = p.x + nx * w, z = p.z + nz * w;
         batch.point(x, p.y, z, w, p.s * scale, zone === "hill" ? -width : width, paint,
           p.s - start.inset, road.length - p.s - finish.inset, deck?.span ?? kind, bend,
-          deck?.lamp ?? road.oneWay, deck?.joint ?? mouth);
+          deck?.lamp ?? road.oneWay, deck?.joint ?? (w >= 0 ? north : mouth));
         if (physical && j > 0 && j < 4) vertices.push(x, p.y + RISE, z);
       }
     };
@@ -204,6 +209,7 @@ export function buildRoads(ctx: RenderContext, phys: PhysicsWorld, network: Netw
     paving.apron(batch,first);
   }
 
+  paintRamps(network,paving,tile);
   paving.finish();
   for (const batch of tiles.values()) {
     const mesh = new Mesh("fengjie.street", ctx.scene);

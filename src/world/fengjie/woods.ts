@@ -9,7 +9,7 @@ import { crownAtlas } from "./crowns";
 import { leafSurface } from "../terrain";
 import type { Fengjie } from "./land";
 import type { Crown, canopyShade } from "./canopy";
-import { planted, fieldEdge } from "./west";
+import { planted, fieldEdge, qingshuiBed, qingshuiIsland } from "./west";
 import { NearbyContacts, streamTiles, tileSeed } from "./stream";
 
 const SIZE = 144;
@@ -68,6 +68,35 @@ function undergrowth(map: Fengjie, u: number, v: number, grove: Grove) {
     if (roll > .82+.19*slope) continue;
     const h = 2.09+height*1.48;
     grove.plant(x-x0,y,z-z0,h,color,Math.atan2(dx,dz),false,Math.min(.65,slope));
+  }
+}
+
+// The small bed between the two exits and Shicheng First Road is narrower
+// than the tree grid. Keep it below eye level and trim all three sides.
+function splitter(map: Fengjie, x0: number, z0: number, grove: Grove) {
+  const { x: cx, z: cz } = qingshuiIsland;
+  if (cx < x0 || cx >= x0+SIZE || cz < z0 || cz >= z0+SIZE) return;
+  // Root the hedge on the same 3 m triangles as the near terrain.
+  // The two ramp grades meet inside a single cell at the south corner.
+  const heights = new Map<number, number>();
+  const ground = (x: number, z: number) => {
+    const key = x*32+z;
+    let y = heights.get(key);
+    if (y === undefined) {
+      y = map.ground(x,z,map.nearest(x,z,38,"land"));
+      heights.set(key,y);
+    }
+    return y;
+  };
+  for (let j = -8; j <= 8; j++) for (let i = -10; i <= 10; i++) {
+    const x = cx + i*.84 + .42*(j%2), z = cz + j*.79;
+    if (!map.allows(x,z,.91,.85)) continue;
+    const seed = tileSeed(i,j,4120) >>> 0;
+    const a = Math.floor(x/3)*3, b = Math.floor(z/3)*3;
+    const u = (x-a)/3, v = (z-b)/3;
+    const p = ground(a+3,b), q = ground(a,b+3);
+    const y = u+v<1 ? (1-u-v)*ground(a,b)+u*p+v*q : (u+v-1)*ground(a+3,b+3)+(1-v)*p+(1-u)*q;
+    grove.plant(x-x0,y-.08,z-z0,.68+.16*(seed&255)/255,5+seed%3,((seed>>>8)&255)*Math.PI/128);
   }
 }
 
@@ -178,20 +207,42 @@ export function buildWoods(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie,
         }
       }
     }
-    // A regular, jittered planting rhythm in the interchange. Stagger the
-    // broader crowns on the wooded slope below the third bridge.
+    // Open lawn west of Qingshui, a fringe of trees along the east parapet
+    // and a continuous canopy across the wooded hillside beyond the ramps.
     if (x0 < -591 && x0 + SIZE > -1425 && z0 < -180 && z0 + SIZE > -711) {
-      const rows = x0 < -1200 ? 24 : 16;
+      splitter(map,x0,z0,g);
+      const rows = x0 >= -1200 ? 16 : z0 < -600 ? 30 : 24;
       const seed = random(tileSeed(u, v, 63475));
       for (let i = 0; i < rows; i++) for (let j = 0; j < rows; j++) {
         const x = x0 + (i + .15 + seed() * .7) * SIZE / rows;
         const z = z0 + (j + .15 + seed() * .7) * SIZE / rows;
         if (!planted(x, z) || fieldEdge(x, z) < 4) continue;
+        const bed = qingshuiBed(x,z);
+        if (bed === "island") continue;
         const p = map.nearest(x, z, 38);
+        const salt = tileSeed(i+u*rows,j+v*rows,712) >>> 0;
+        if (bed) {
+          if (bed === "lawn" && salt%4 !== 0) continue;
+          const age = (salt&255)/255, angle = ((salt>>>8)&255)*Math.PI/128;
+          // Step the crown size down to the edge of the lane or the
+          // 24 m deck. A full-size tree would empty the narrow east strip.
+          const deck = bed === "loop" || bed === "lawn" ? map.nearest(x,z,27,"deck") : undefined;
+          const space = Math.min(p ? p.distance-p.road.half-1.4 : Infinity, deck ? deck.distance-12.4 : Infinity);
+          const width = bed === "wood" ? 1.16 : .81;
+          const low = bed === "split" || bed === "lawn" || space < 3.6*width ||
+            (bed === "loop" && x > -1318 && z > -642 && salt%5 !== 0);
+          const height = bed === "wood" ? 7.6+4.1*age : 5.5+2.6*age;
+          const h = low ? .74+.66*age : Math.min(height,space/width);
+          const radius = h*(low ? 1.16 : width);
+          if ((low && radius > space) || !map.allows(x,z,radius)) continue;
+          const y = map.ground(x,z,p);
+          if (low) g.plant(x-x0,y-.1,z-z0,h,5+salt%3,angle);
+          else plant(x,y,z,h,bed === "wood" ? 2+salt%2 : salt%2,angle);
+          continue;
+        }
         if (p && p.distance < (p.road.zone === "bridge" ? 16 : p.road.half + 4.4)) continue;
         const y = map.ground(x,z,p), h = (x < -1200 ? 3.25 : 6.6) * (.72 + seed() * .75);
         plant(x, y, z, h, seed() < .68 ? 0 : 1, seed() * 6.28);
-        const salt = tileSeed(i+u*rows,j+v*rows,712);
         if ((salt&1) && fieldEdge(x,z)>7 && (!p || p.distance>p.road.half+7)) {
           g.plant(x-x0,y,z-z0,Math.min(2.4,h*.39),5+(salt&2),(salt & 1023)*6.28/1024);
         }

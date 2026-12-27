@@ -12,20 +12,32 @@ export function fieldEdge(x: number, z: number) {
   return Math.hypot(dx * c - dz * s, Math.max(0, Math.abs(dx * s + dz * c) - 25)) - 29;
 }
 
+export const qingshuiIsland = { x: -1288, z: -593 };
+
+/** Reserve the photographed gaps between ramps for grass and trees.
+ * The actual carriageway edges trim these envelopes on the terrain. */
+export function qingshuiBed(x: number, z: number, pad = 0) {
+  if (x < -1400-pad || x > -1160+pad || z < -706-pad || z > -565+pad) return;
+  const north = z + 697;
+  if (north > -pad && north < 36+pad &&
+      (Math.abs(x+1378-.05*north) < .32*north+pad ||
+       Math.abs(x+1354-.68*north) < .49*north+pad)) return "split";
+  // The narrow bank between the north-east ramp and the lower lane
+  // slopes across the street. A full sidewalk here tilts into traffic.
+  const bank = x+1310;
+  if (bank > -29-pad && bank < 34+pad && Math.abs(z+677-.84*bank) < 5+1.31*pad) return "split";
+  const west = z + 611, east = z + 618;
+  if (((x+1367-.22*west)/(16+pad))**2 + (west/(45+pad))**2 < 1) return "lawn";
+  if (((x+1317+.12*east)/(27+pad))**2 + (east/(44+pad))**2 < 1) return "loop";
+  if ((x-qingshuiIsland.x)**2 + (z-qingshuiIsland.z)**2 < (14+pad)**2) return "island";
+  if (((x+1252+.26*(z+631))/(38+pad))**2 + ((z+631)/(33+pad))**2 < 1 ||
+      ((x+1212+.32*(z+653))/(42+pad))**2 + ((z+653)/(39+pad))**2 < 1) return "wood";
+}
+
 export function planted(x: number, z: number, pad = 0) {
   if (x < -1425 - pad || z < -711 - pad || x > -598 + pad || z > -180 + pad) return false;
-  if (x < -1250) {
-    // Two triangular islands separate the departures from the returns.
-    // Taper their north tips and leave the sight lines at the noses clear.
-    if (z < -669 + pad && z > -711 - pad) {
-      const t = z + 711;
-      if (Math.abs(x+1383-.045*t) < .32*t + pad ||
-          Math.abs(x+1370-.59*t) < .26*t + pad) return true;
-    }
-    const w = z + 613, e = z + 620;
-    return ((x + 1374 - w * .23) / (21 + pad)) ** 2 + (w / (52 + pad)) ** 2 < 1 ||
-      ((x + 1327 - e * .16) / (26 + pad)) ** 2 + (e / (49 + pad)) ** 2 < 1;
-  }
+  if (z < -565 + pad && qingshuiBed(x,z,pad)) return true;
+  if (x < -1250) return false;
   // The school slope and low shoulder beside the second crossing remain
   // wooded even where the procedural urban mask reaches the viaduct.
   if (x < -960) {

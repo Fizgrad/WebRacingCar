@@ -2,7 +2,7 @@
 
 在同一张奉节县城地图里选车漫游或跑计时赛。**漫游模式**从长江南岸的奉利路出发，右侧可以看见江面和夔门长江大桥。沿江到桥头，右转上桥进城，直行去甘钦线跑山。**竞速模式**可挑选 12 条赛道，覆盖城区、桥下、沿江和山路，共约 51.17 公里。
 
-地图包含约 138.3 公里的可驾驶道路、125 个可分岔路口和 7 座桥。全图可以直接选 18 个地标、3 个转盘、梅溪河大桥、九流子大桥、二号桥、三号桥和政通桥、清水桥的上下层。路网、江岸和山势参考公开地理数据，楼房、车道宽度、标线和坡度按游戏体验做了简化。详见[地图范围、数据来源和使用说明](docs/fengjie.md)。
+地图包含约 138.3 公里的可驾驶道路、124 个可分岔路口和 7 座桥。全图可以直接选 18 个地标、3 个转盘、梅溪河大桥、九流子大桥、二号桥、三号桥和政通桥、清水桥的上下层。路网、江岸和山势参考公开地理数据，楼房、车道宽度、标线和坡度按游戏体验做了简化。详见[地图范围、数据来源和使用说明](docs/fengjie.md)。
 
 按 **M → 查找地标**，可到[政府包](https://fizgrad.github.io/WebRacingCar/?start=政府包)、[奉师附小](https://fizgrad.github.io/WebRacingCar/?start=奉师附小)、[实验中学](https://fizgrad.github.io/WebRacingCar/?start=实验中学)、[奉节饭店](https://fizgrad.github.io/WebRacingCar/?start=奉节饭店)和[洋洋百货](https://fizgrad.github.io/WebRacingCar/?start=洋洋百货)。使用跟车视角时，停车镜头会朝向入口，起步后回正。
 
@@ -40,7 +40,7 @@ npm run dev
 | [宝塔坪小环](http://localhost:5173/WebRacingCar/?trial=terraces) | 1.12 公里 | 6 | 宝塔坪北坡的街巷短环和折返弯 |
 | [海成穿拱](http://localhost:5173/WebRacingCar/?trial=underpass) | 1.99 公里 | 11 | 从夔门广场出发，穿过政通桥下驶向人和街 |
 | [夔州穿城](http://localhost:5173/WebRacingCar/?trial=old-town) | 2.06 公里 | 11 | 人和街转盘、政通桥和明良街转盘 |
-| [清水桥环线](http://localhost:5173/WebRacingCar/?trial=qingshui) | 3.43 公里 | 19 | 连过三座桥，绕过转盘，经诗城一路下穿清水桥，从西侧匝道回到起点 |
+| [清水桥环线](http://localhost:5173/WebRacingCar/?trial=qingshui) | 3.43 公里 | 19 | 连过三座桥，绕过转盘，沿东侧林缘接诗城一路，下穿清水桥，从西侧匝道回到起点 |
 | [朱衣双街](http://localhost:5173/WebRacingCar/?trial=zhuyi) | 4.11 公里 | 22 | 沿诗城西路、北翔街和夔州西路绕一圈 |
 | [宝塔坪追风](http://localhost:5173/WebRacingCar/?trial=pagoda) | 4.49 公里 | 24 | 从梅溪河大桥经武大线驶入诗城东路 |
 | [沿江长街](http://localhost:5173/WebRacingCar/?trial=riverside) | 4.84 公里 | 26 | 滨江路高速弯和长直道 |

@@ -58,7 +58,7 @@ float laneArrow(vec2 p, float directions, vec2 aa, bool fork) {
   return alpha;
 }
 
-float junctionPaint(float code, float d, float side, float width, vec2 aa, bool fork) {
+float junctionPaint(float code, float d, float side, float width, vec2 aa, bool fork, bool slip) {
   if (code < .5 || d < 0. || d > 14.65) return 0.;
   float mode = floor(code/8.);
   float directions = mod(code,8.);
@@ -80,7 +80,8 @@ float junctionPaint(float code, float d, float side, float width, vec2 aa, bool 
     float edge = abs(lateral)-(2.44-h)*.37;
     float tri = max(edge,max(-h,h-2.44));
     float filterWidth = edge > -h ? aa.x+.37*aa.y : aa.y;
-    float yieldMark = control.x+control.y > 17.9 ? strip(tri,.105,filterWidth) : 0.;
+    // A single merge has no opposing triangle competing for the same space.
+    float yieldMark = control.x+control.y > (slip ? 14.8 : 17.9) ? strip(tri,.105,filterWidth) : 0.;
     alpha = max(alpha,max(bars,yieldMark));
   } else if (mode == 1.) {
     alpha = max(alpha,strip(d-stop,.205,aa.y));

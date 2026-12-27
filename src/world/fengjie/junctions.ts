@@ -75,23 +75,20 @@ function treatment(network: Network, a: Arm, arms: Arm[]): Approach {
       inset = Math.max(inset, width / Math.max(.3, Math.abs(across)));
       if (along > .5) narrow = true;
     }
-    if (along > .89) continue;
+    // At a ramp split the adjacent prong can be a legal exit for the
+    // opposite flow. Do not point drivers back around the splitter.
+    if (along > (slip ? .5 : .89)) continue;
     if (b.road.oneWay && !outgoing(b)) continue;
     if (along <= -.78) forward.push(b);
     turns |= along <= -.78 ? ahead : across < 0 ? left : right;
   }
   if (circle) return { inset: 6.15, paint: 16 + right };
   if (road.oneWay) {
-    // A slip lane has only one arrow across its full width. Its nose
-    // yields beyond the overlapping ribbons, never across the trunk.
-    return { inset: clearFork(network,a,Math.min(24,inset+1)), paint: 24+(turns || ahead) };
+    // Find the first clear cross-section on the actual curve. The tangent
+    // overestimates the inset on the short ramp beside the planted island.
+    return { inset: clearFork(network,a,road.half+1), paint: 24+(turns || ahead) };
   }
-  // Keep a through lane continuous where a ramp peels off. Give the
-  // smaller arm a yield line, without a pedestrian crossing on the ramp.
-  if (slip && !road.name.endsWith("匝道") && (turns & ahead)) return { inset: road.half + 1, paint: turns };
-  inset = Math.min(24, inset + 1);
-  if (narrow && !slip) inset = clearFork(network,a,inset);
-  const fork = !slip && forward.length === 2 && arms.length === 3;
+  const fork = forward.length === 2 && arms.length === 3;
   if (fork) {
     // Compare the two branches to one another, even on a bending main road.
     const main = forward.find(b => b.road.name === road.name && road.name) ?? forward[0];
@@ -102,6 +99,11 @@ function treatment(network: Network, a: Arm, arms: Arm[]): Approach {
     if (road.name !== main.road.name && side(main)*side(branch)<-.035) turns = left | right;
     else turns |= main.x*branch.z - main.z*branch.x < 0 ? left : right;
   }
+  // On a two-way ramp splitting into two one-way arms, only traffic
+  // merging in yields. The outbound lane follows its own arrow.
+  if (slip && (turns & ahead)) return { inset: road.half + 1, paint: turns, fork };
+  inset = Math.min(24, inset + 1);
+  if (narrow && !slip) inset = clearFork(network,a,inset);
   if (road.zone === "hill") {
     // No pedestrian crossing out in the mountains. Give way on the
     // narrower branch and on the approach from a trail into town.

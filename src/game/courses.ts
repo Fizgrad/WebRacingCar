@@ -21,11 +21,11 @@ const itineraries: Itinerary[] = [
     edges: [91], start: 24, runout: 138 },
   { id: "old-town", name: "夔州穿城", via: "人和街转盘 · 政通桥 · 明良街转盘", kind: "城区技巧",
     edges: [36,221,213,210,39,191,42,47,50,52,215,216,54,56], start: 38, runout: 92 },
-  // Pass under the outbound deck on Shicheng First Road, then climb
-  // the west ramp. The penultimate gate belongs on the lower level.
+  // Follow the eastern woodland edge to Shicheng First Road, pass
+  // under the outbound deck at gate 18, then climb the west ramp.
   { id: "qingshui", name: "清水桥环线", via: "清水桥 · 三号桥 · 夔州路转盘 · 诗城一路 · 西侧匝道", kind: "环线一圈",
-    edges: [197,198,33,217,218,219,220,194,195,192,37,115,117,-200,-34,-199,-203,-202],
-    start: 12, runout: 0, circuit: true, gateCount: 19, lastGateUnder: 198, recordVersion: 2 },
+    edges: [197,198,33,217,218,219,220,194,195,192,37,115,117,-209,-200,-34,-199,-203,-202],
+    start: 12, runout: 0, circuit: true, gateCount: 19, lastGateUnder: 198, recordVersion: 3 },
   { id: "pagoda", name: "宝塔坪追风", via: "梅溪河大桥 · 武大线 · 诗城东路", kind: "穿谷下坡",
     edges: [174,175,176,177], start: 25, runout: 126 },
   { id: "riverside", name: "沿江长街", via: "夔门大桥北口 · 滨江路 · 诗城中路口", kind: "滨江高速",

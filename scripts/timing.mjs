@@ -79,15 +79,17 @@ export function verifyTiming({ map, buildCourses, TrialRun, crossingFraction, be
     assert.equal(bestSplits(course,"test",records),undefined);
     // Even a valid split list with a matching gate count must be isolated
     // when the route changes. Other courses keep using their original keys.
-    const oldKey = "fengjie.trial.v1." + info.id + ".test";
+    const currentVersion = info.id === "qingshui" ? 3 : 1;
+    const key = version => "fengjie.trial.v" + version + "." + info.id + ".test";
     const oldSplits = gates.map((_, i) => 1000 * (i + 1));
-    if (info.id === "qingshui") {
-      data.set(oldKey, JSON.stringify(oldSplits));
+    for (let v = 1; v < currentVersion; ++v) {
+      data.set(key(v), JSON.stringify(oldSplits));
       assert.equal(bestSplits(course, "test", records), undefined);
     }
     const first = play("test",20);
     assert.ok(first.record && first.saved);
-    assert.deepEqual(JSON.parse(data.get(oldKey)), info.id === "qingshui" ? oldSplits : first.splits);
+    for (let v = 1; v < currentVersion; ++v) assert.deepEqual(JSON.parse(data.get(key(v))), oldSplits);
+    assert.deepEqual(JSON.parse(data.get(key(currentVersion))), first.splits);
     assert.ok(!play("test",18).record);
     assert.deepEqual(bestSplits(course,"test",records), first.splits);
     assert.equal(bestSplits(course,"other",records),undefined);
