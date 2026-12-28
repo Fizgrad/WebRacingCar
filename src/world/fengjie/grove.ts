@@ -191,8 +191,8 @@ function shape(type: number, lod: number, variant: number, tier: number) {
     }
   }
 
-  // A coarser model is an exact prefix of the finer mesh. The last
-  // few rows are already transparent when streaming drops a layer.
+  // A coarser model is an exact prefix of the finer mesh. The shader
+  // has already clipped the extra shoots when streaming drops a layer.
   if (tier===2) sprays(0,bush ? 1 : 5);
   if (lod<2) {
     layer = 1;
@@ -266,6 +266,9 @@ export class Grove {
     const colors = data.colors = new Float32Array(this.size*4);
     const uvs = data.uvs = new Float32Array(this.size*2);
     const branch = data.uvs2 = new Float32Array(this.size*2);
+    // All branches and the stem must cross an LOD boundary together.
+    // Store the root in tile coordinates before rotating or bending foliage.
+    const roots = data.uvs3 = new Float32Array(this.size*2);
     const indices = data.indices = this.size < 65536 ? new Uint16Array(this.count) : new Uint32Array(this.count);
     let n = 0, k = 0;
     for (const { x,y,z,h,angle,tree,grade } of this.plants) {
@@ -288,13 +291,14 @@ export class Grove {
         branch[n*2+1] = a[10];
         uvs[n*2] = y;
         uvs[n*2+1] = h;
+        roots[n*2] = x;
+        roots[n*2+1] = z;
         n++;
       }
     }
     const mesh = new Mesh("fengjie.grove",scene);
     data.applyToMesh(mesh);
     mesh.isPickable = false;
-    mesh.alphaIndex = -15;
     mesh.material = material;
     return mesh;
   }

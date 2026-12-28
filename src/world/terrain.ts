@@ -65,7 +65,7 @@ void main() {
   #endif
   vec3 relative = relativePoint(model,position);
   #ifdef GROVE
-    relative.xz += branchWind(relative+cameraPosition,wind.z);
+    relative.xz += branchWind(relative+cameraPosition,model[3].xz-cameraPosition.xz,wind.z);
   #elif defined(VERGE)
     float tier = horizonLimits.z;
     trunk = float(color.a > 4.5 && color.a < 5.5);
@@ -146,11 +146,11 @@ void main() {
   vec3 worldPos = p+cameraPosition;
   float d = length(p);
   #ifdef GROVE
-    float opacity = groveOpacity(length(p.xz));
+    vec3 spray = branchTexture(d);
+    float opacity = 1.;
     vec3 N = normalize(n+vec3(.0001));
     float shade = .88;
     if (branchUV.x >= 0.) {
-      vec3 spray = branchTexture(d,opacity);
       N = normalize(N + vec3(spray.rg-.5,.0)*.69);
       shade = .42+.96*spray.b;
     }
@@ -396,10 +396,10 @@ void main() {
 
 function terrainSurface(scene: Scene, light: Daylight, name: string, fragmentSource: string, defines: string[] = []) {
   const grove = defines.includes("#define GROVE");
-  const blend = grove || defines.includes("#define VERGE");
+  const blend = defines.includes("#define VERGE");
   const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
     defines, needAlphaBlending: blend,
-    attributes: defines.includes("#define RIVER") ? ["position"] : grove ? ["position", "normal", "color", "uv", "uv2"] :
+    attributes: defines.includes("#define RIVER") ? ["position"] : grove ? ["position", "normal", "color", "uv", "uv2", "uv3"] :
       blend ? ["position", "normal", "color", "uv", "uv2"] :
       defines.includes("#define GRASS") ? ["position", "normal", "color", "uv2"] : ["position", "normal", "color"],
     uniforms: [...relativeUniforms],

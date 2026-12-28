@@ -19,6 +19,7 @@ function canopyMaterial({scene,daylight,landscape}: RenderContext) {
       attribute vec4 world0,world1,world2,world3;
       ${relativeGLSL}
       varying vec3 point,face;
+      varying float curve;
       varying vec4 stand;
       void main() {
         // The field uses absolute translations. Even at a grid snap the
@@ -29,6 +30,7 @@ function canopyMaterial({scene,daylight,landscape}: RenderContext) {
         float tuft = sin(dot(position,vec3(4.2,7.61,6.8))+vigor*36.);
         point = root+shape*(position*(1.+.069*tuft));
         vec3 leaf = normalize(shape*vec3(normal.x,.58*normal.y,normal.z));
+        curve = dot(leaf,normalize(-point));
         face = leaf+vec3(canopyInfo.x,.53,canopyInfo.y)*.46;
         stand = vec4(position.y,vigor,canopyInfo.w,length(root.xz));
         gl_Position = projectRelative(point);
@@ -40,14 +42,15 @@ function canopyMaterial({scene,daylight,landscape}: RenderContext) {
       uniform vec3 cameraPosition;
       uniform sampler2D crowns;
       varying vec3 point,face;
+      varying float curve;
       varying vec4 stand;
       void main() {
         float d = stand.w;
         float near = smoothstep(.56*horizonLimits.y,.957*horizonLimits.y,d);
         float extent = min(stand.z,174.+2.1*horizonLimits.y);
         float fade = 1.-smoothstep(.73*extent,extent,d);
-        float opacity = near*fade*smoothstep(-.34,.29,stand.x);
-        if (opacity<.018) discard;
+        float cover = near*fade*smoothstep(-.34,.29,stand.x);
+        if (cover<.001) discard;
         vec3 N = normalize(face);
         vec3 pos = point+cameraPosition;
         vec3 direction = normalize(point);
@@ -57,10 +60,13 @@ function canopyMaterial({scene,daylight,landscape}: RenderContext) {
         vec4 group = texture2D(crowns,mat2(.8,.6,-.6,.8)*v*.018);
         vec4 sprays = texture2D(crowns,vec2(u.x,v.y)*.028);
         float tip = .46*leaf.b+.32*group.b+.22*sprays.b;
-        float edge = 1.-smoothstep(.05,.87,abs(dot(direction,N)));
-        float cluster = .27*leaf.b+.28*group.b+.45*sprays.b;
-        opacity *= smoothstep(.421,.587,cluster+.46*(1.-edge));
-        if (opacity<.062) discard;
+        // Thousands of crowns share one unsorted draw. Blending with the
+        // sky while writing depth punched pale holes in the next tree.
+        // Erode the outline in leaf clusters and keep the core opaque.
+        float core = smoothstep(.03,.84,abs(curve));
+        float cluster = .47*leaf.b+.29*group.b+.24*sprays.b;
+        float density = .493*cluster+.393*core+.114*stand.y;
+        if (density < .447+.546*(1.-pow(cover,.63))) discard;
         vec4 grove = texture2D(noiseMap,pos.xz*.0022+pos.y*vec2(.0004,.0009));
         float vigor = smoothstep(.16,.86,.083*leaf.a+.131*group.a+.39*grove.b+.396*stand.y);
         vec3 tint = mix(vec3(.064,.179,.142),vec3(.295,.448,.18),vigor);
@@ -73,12 +79,11 @@ function canopyMaterial({scene,daylight,landscape}: RenderContext) {
         vec3 c = tint*light*(.124+.931*tip+.356*height+.656*rim*lit);
         c += tint*sunColor*.41*height*pow(max(.0,dot(direction,sunDir)),5.);
         c *= valleyLight(pos);
-        gl_FragColor = vec4(mix(c,airAlong(point,cameraPosition),valleyMist(point,cameraPosition)),opacity);
+        gl_FragColor = vec4(mix(c,airAlong(point,cameraPosition),valleyMist(point,cameraPosition)),1.);
       }`,
-  },{attributes:["position","normal","canopyInfo"],uniforms:[...relativeUniforms],needAlphaBlending:true});
+  },{attributes:["position","normal","canopyInfo"],uniforms:[...relativeUniforms]});
   material.setTexture("crowns",landscape.crowns);
   daylight.bind(material);
-  material.forceDepthWrite = true;
   return material;
 }
 
@@ -198,7 +203,6 @@ export function forestBelt(ctx: RenderContext,map: Fengjie) {
   mesh.isPickable = false;
   mesh.alwaysSelectAsActiveMesh = true;
   mesh.doNotSyncBoundingInfo = true;
-  mesh.alphaIndex = -18;
   mesh.isVisible = false;
   let x0 = Infinity, z0 = Infinity;
   let field: ReturnType<typeof canopyField> | undefined;

@@ -54,7 +54,7 @@ function leafAt(uv, a, b, c, u, v) {
   if (uv[a] < 0) return true;
   const x = uv[a]*(1-u-v) + uv[b]*u + uv[c]*v;
   const y = uv[a+1]*(1-u-v) + uv[b+1]*u + uv[c+1]*v;
-  return pixels[4*(Math.floor(y*size)*size + Math.floor(x*size))+3] >= 255*.38;
+  return pixels[4*(Math.floor(y*size)*size + Math.floor(x*size))+3] > 255*.535;
 }
 
 // Estimate visible canopy from above. Sample every 4 m on undeveloped
@@ -217,7 +217,15 @@ for (let tier=0;tier<3;tier++) {
 const queue = new StreamQueue();
 const forest = buildWoods({ scene, daylight }, phys, map, queue.layer(), { add() {} });
 const places = [[182, .12], [189, .72], [201, .56], [172, .3]];
-// Wind UVs store the anchor and height on every vertex in a plant. Keep
+// A faded tree must leave gaps open for trees farther down the slope.
+// Blending the sky and writing depth inside one unsorted batch used to
+// leave white silhouettes on the ridge at road 120, station 4120.
+const checkForestDepth = mesh => {
+  assert.equal(mesh.material.needAlphaBlendingForMesh(mesh),false,mesh.name + " blends unsorted crowns");
+  assert.equal(mesh.material.disableDepthWrite,false,mesh.name + " cannot occlude other trees");
+};
+
+// UV and UV3 store the root and height on every vertex in a plant. Keep
 // the sequence for each tile to catch holes when its LOD changes.
 const anchors = new Map();
 const sample = ([id, fraction], measured = false) => {
@@ -238,6 +246,7 @@ const sample = ([id, fraction], measured = false) => {
     vertices += mesh.getTotalVertices();
     triangles += faces(mesh);
     assert.equal(mesh.material.name, "fengjie.leaves");
+    checkForestDepth(mesh);
     const p = mesh.getVerticesData("position"), uv = mesh.getVerticesData("uv");
     assert.equal(uv.length, 2 * mesh.getTotalVertices());
     const branch = mesh.getVerticesData("uv2");
@@ -246,21 +255,25 @@ const sample = ([id, fraction], measured = false) => {
     assert.ok(p.every(Number.isFinite) && uv.every(Number.isFinite));
     assert.ok(mesh.getVerticesData("color").every(Number.isFinite));
     assert.ok(mesh.getVerticesData("normal").every(Number.isFinite));
-    const heights = [];
+    const roots = mesh.getVerticesData("uv3");
+    assert.equal(roots.length,uv.length);
+    assert.ok(roots.every(Number.isFinite));
+    const planted = [];
     let rooted = true;
     for (let i=0; i<uv.length; i+=2) {
-      if (!i || uv[i] !== uv[i-2] || uv[i+1] !== uv[i-1]) {
+      if (!i || uv[i] !== uv[i-2] || uv[i+1] !== uv[i-1] ||
+          roots[i] !== roots[i-2] || roots[i+1] !== roots[i-1]) {
         assert.ok(rooted, "unanchored crown");
         assert.ok(uv[i+1] > 0, "zero height in wind shader");
-        heights.push(uv[i],uv[i+1]);
+        planted.push(roots[i],uv[i],roots[i+1],uv[i+1]);
         rooted = false;
       }
       if (p[i*1.5+1] < uv[i]) rooted = true;
     }
     assert.ok(rooted, "unanchored crown");
-    plants += heights.length/2;
-    if (anchors.has(key)) assert.deepEqual(heights, anchors.get(key), key + " changed plants between LODs");
-    else anchors.set(key, heights);
+    plants += planted.length/4;
+    if (anchors.has(key)) assert.deepEqual(planted, anchors.get(key), key + " changed plants between LODs");
+    else anchors.set(key, planted);
     for (const i of mesh.getIndices()) assert.ok(i < mesh.getTotalVertices(), "invalid forest index");
   }
   assert.ok(triangles > 0 && tiles.length <= forest.loaded);
@@ -424,6 +437,7 @@ assert.ok(stoneCount>1000);
 const crowns = forestCover(scene);
 const belt = forestBelt({scene,daylight,landscape:{crowns}},map);
 const canopy = scene.getMeshByName("fengjie.canopy");
+checkForestDepth(canopy);
 const lines = new Map();
 const field = canopyField(map);
 let shared = 0;

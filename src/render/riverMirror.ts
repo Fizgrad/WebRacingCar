@@ -41,7 +41,7 @@ function reflectionMaterial(scene: Scene, light: Daylight, kind: "bank" | "ridge
         #endif
         point = relativePoint(world,position);
         #ifdef GROVE
-          point.xz += branchWind(point+cameraPosition,wind.z);
+          point.xz += branchWind(point+cameraPosition,world[3].xz-cameraPosition.xz,wind.z);
         #endif
         face = mat3(world)*normal;
         #ifdef GRID
@@ -62,7 +62,6 @@ function reflectionMaterial(scene: Scene, light: Daylight, kind: "bank" | "ridge
         ${forestGLSL}
       #elif defined(GROVE)
         ${groveFragmentGLSL}
-        ${coverageGLSL}
       #elif defined(STONE)
         ${limestoneGLSL}
         ${coverageGLSL}
@@ -82,12 +81,10 @@ function reflectionMaterial(scene: Scene, light: Daylight, kind: "bank" | "ridge
           float sun = max(0.,dot(n,sunDir));
           vec3 lit = pigment.rgb*(.13 + skyColor*(.46+.19*n.y) + .71*sun*sunColor);
           #ifdef GROVE
-            float alpha = groveOpacity(length(point.xz));
+            vec3 spray = branchTexture(length(ray));
             if (branchUV.x>=0.) {
-              vec3 spray = branchTexture(length(ray),alpha);
               lit *= .42+.96*spray.b;
             }
-            fadeOut(1.-alpha);
           #elif defined(STONE)
             float d = length(ray);
             float end = pigment.a>1.5 ? 76. : 177.;
@@ -103,7 +100,7 @@ function reflectionMaterial(scene: Scene, light: Daylight, kind: "bank" | "ridge
       }`,
   }, {
     defines: kind==="bank" ? ["#define GRID","#define BANK"] : ["#define "+(bank ? "BANK" : kind.toUpperCase())],
-    attributes: ["position","normal",...(bank ? [] : ["color"]),...(grove ? ["uv","uv2"] : []),
+    attributes: ["position","normal",...(bank ? [] : ["color"]),...(grove ? ["uv","uv2","uv3"] : []),
       ...(kind==="bank" ? ["uv","uv2","uv3","parentSurface"] : [])],
     uniforms: [...relativeUniforms],
   });
