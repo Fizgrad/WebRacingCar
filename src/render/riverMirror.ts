@@ -6,6 +6,7 @@ import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTa
 import { Color4, ShaderMaterial, type Scene } from "../babylon";
 import { daylightGLSL, type Daylight } from "./daylight";
 import { coverageGLSL, relativeGLSL, relativeUniforms, valleyMistGLSL } from "./relative";
+import { visibilityStats } from "./visibility";
 
 // Looking into the river is equivalent to drawing the shoreline upside
 // down below y=0. Use the main camera's actual lens, including photo mode.
@@ -122,7 +123,15 @@ function mirror(scene: Scene, light: Daylight) {
   const grove = reflectionMaterial(scene,light,"grove");
   const stone = reflectionMaterial(scene,light,"stone");
   const objects = reflectionMaterial(scene,light,"objects");
-  const target = new RenderTargetTexture("river.reflection",{width:1536,height:864},scene);
+  const engine = scene.getEngine();
+  // The water shader filters several taps across a moving ripple. Keep
+  // that pass below the main view's pixel count, including small screens.
+  const size = () => ({
+    width: Math.min(1536,Math.max(320,64*Math.ceil(engine.getRenderWidth(true)/96))),
+    height: Math.min(864,Math.max(192,32*Math.ceil(engine.getRenderHeight(true)/48))),
+  });
+  const target = new RenderTargetTexture("river.reflection",size(),scene);
+  target.refreshRate = 0;
   target.clearColor = new Color4(0,0,0,0);
   target.renderParticles = false;
   target.renderSprites = false;
@@ -142,11 +151,28 @@ function mirror(scene: Scene, light: Daylight) {
       target.setMaterialForRendering(mesh,material);
       assigned.add(mesh);
     }
-    return !mesh.isBlocked;
+    if (mesh.isBlocked) return false;
+    // The vertex shader mirrors y across the Yangtze. Test the reflected
+    // box, not the object's direct visibility from the driver's seat.
+    if (!land && mesh.isWorldMatrixFrozen && !mesh.hasInstances && !scene.skipFrustumClipping) {
+      const {centerWorld:p,extendSizeWorld:r} = mesh.getBoundingInfo().boundingBox;
+      for (const plane of scene.frustumPlanes) {
+        const n = plane.normal;
+        if (n.x*p.x-n.y*p.y+n.z*p.z+plane.d+Math.abs(n.x)*r.x+
+            Math.abs(n.y)*r.y+Math.abs(n.z)*r.z < -2) return false;
+      }
+    }
+    return true;
   };
   scene.customRenderTargets.push(target);
   return {
     target,
+    update() {
+      if (visibilityStats(scene).dry) return;
+      const next = size();
+      if (next.width!==target.getRenderWidth() || next.height!==target.getRenderHeight()) target.resize(next);
+      target.resetRefreshCounter();
+    },
     dispose() {
       target.dispose();
       bank.dispose();
@@ -172,6 +198,7 @@ export function reflectRiver(scene: Scene, light: Daylight, water: ShaderMateria
       pass.dispose();
       pass = undefined;
     }
+    pass?.update();
   });
   if (light.noise) water.setTexture("riverView",light.noise);
   water.onDisposeObservable.addOnce(() => {

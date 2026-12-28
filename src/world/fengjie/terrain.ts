@@ -6,6 +6,7 @@ import type { RenderContext } from "../../render/scene";
 import { shoals } from "../../render/river";
 import { waterSurface } from "../terrain";
 import { farthestRidge } from "../../render/quality";
+import { terrainCover } from "../../render/visibility";
 import { planted } from "./west";
 import { plazaWidth } from "./toll";
 import { ease, type Fengjie } from "./land";
@@ -268,6 +269,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const grid = terrainGrid(campus,arcade);
   const { positions, indices, uvs, cuts, soils, normals, ranges, parentSurface, update, prefetch, warm } = grid;
   const mesh = new Mesh("fengjie.terrain", scene);
+  const cover = terrainCover(mesh,NEAR,STEP,positions,cuts);
   const shade = canopyShade(mesh, daylight, landscape.shade, positions.length / 3, NEAR, STEP);
   const turf = createTurf(ctx);
   mesh.material = landscape.ground;
@@ -323,6 +325,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
     river.position.copyFrom(mesh.position);
     updateBanks(cx, cz);
     update(cx, cz, map);
+    cover?.update(cx,cz,positions,uvs,cuts);
     turf.follow(x,z,cx,cz,grid,STEP,NEAR);
     if (!collider) {
       const data = new VertexData();

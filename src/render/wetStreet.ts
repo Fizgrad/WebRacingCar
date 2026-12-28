@@ -23,6 +23,15 @@ function mirror(scene: Scene, asphalt: ShaderMaterial) {
     return Vector3.DistanceSquared(eye.position,b.centerWorld) < (b.radiusWorld+129)**2;
   };
   target.onBeforeRenderObservable.add(() => scene.setTransformMatrix(view,lens));
+  const visible: Scene["meshes"] = [];
+  target.getCustomRenderList = (_,meshes) => {
+    visible.length = 0;
+    if (meshes) for (const mesh of meshes) {
+      if (!mesh.isWorldMatrixFrozen || mesh.hasInstances || scene.skipFrustumClipping ||
+          mesh.isInFrustum(scene.frustumPlanes)) visible.push(mesh);
+    }
+    return visible;
+  };
   scene.customRenderTargets.push(target);
   asphalt.setTexture("streetView",target);
   return {

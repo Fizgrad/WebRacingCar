@@ -1,4 +1,6 @@
 import { ShaderMaterial } from "../../babylon";
+import { Wall } from "../../render/occlusion";
+import { registerWall } from "../../render/visibility";
 import type { StreamJobs } from "../streamQueue";
 import type { PhysicsWorld } from "../../physics/world";
 import { daylightGLSL } from "../../render/daylight";
@@ -291,7 +293,7 @@ export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const stream = streamTiles(phys, jobs, SIZE, ctx.daylight.quality, "skyline", (i, j, lod) => {
     const geometry = new Building();
     const contacts = new NearbyContacts();
-    const shadows: (Lot & { h: number })[] = [];
+    const shadows: (Lot & { h: number; base: number })[] = [];
     const center = { x: (i+.5)*SIZE, z: (j+.5)*SIZE };
     let houses = 0;
     geometry.distant(() => {
@@ -325,12 +327,16 @@ export function buildSkyline(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       houses++;
       if (!lod) {
         contacts.add(x, z, bodies => bodies.box(x,base-footing+height/2,z,w,height,d,yaw));
-        shadows.push({x,z,w,d,yaw,h:floors*3.04});
+        shadows.push({x,z,w,d,yaw,h:floors*3.04,base});
       }
     }
     if (!houses) return;
     const mesh = geometry.mesh(ctx.scene,"fengjie.apartments",material);
-    for (const block of shadows) ctx.landscape.shade.add(mesh,block);
+    for (const block of shadows) {
+      ctx.landscape.shade.add(mesh,block);
+      const {x,z,w,d,yaw,h,base} = block;
+      if (h>4*3.04) registerWall(new Wall(mesh,x,z,yaw,w-.5,d-.5,base+.3,base+h-.3));
+    }
     mesh.alphaIndex = -10;
     mesh.freezeWorldMatrix();
     return { mesh, contacts };

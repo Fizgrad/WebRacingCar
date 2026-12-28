@@ -4,6 +4,7 @@ import { daylightGLSL } from "../../render/daylight";
 import { relativeGLSL, relativeUniforms, valleyMistGLSL } from "../../render/relative";
 import type { RenderContext } from "../../render/scene";
 import { random } from "../county/palette";
+import { FoliageView } from "./foliageView";
 import type { Fengjie } from "./land";
 import { tileSeed } from "./stream";
 
@@ -118,7 +119,10 @@ function crown(mesh: Mesh) {
 // 48 m survey vertices outlive the transition to the outermost grid.
 const spacing = 24, radius = 54;
 const capacity = 2304*26+1792*7;
-type Stand = { matrices: Float32Array; factors: Float32Array };
+type Stand = {
+  matrices: Float32Array; factors: Float32Array;
+  x: number; y: number; z: number; reach: number; radius: number;
+};
 
 function sample(map: Fengjie,x: number,z: number,outer: boolean): Stand | undefined {
   const salt = tileSeed(x,z,128243)>>>0;
@@ -141,7 +145,7 @@ function sample(map: Fengjie,x: number,z: number,outer: boolean): Stand | undefi
   const glade = Math.sin(x*.019+z*.031)*Math.cos(x*.03-z*.017);
   const h = (9.25+3.73*glade+3.18*seed)*(1.-.24*slope);
   const count = outer ? 18+Math.floor(9*rng()) : 4+Math.floor(4*rng());
-  let used = 0;
+  let used = 0, reach = 0, low = Infinity, high = -Infinity;
   const matrices = new Float32Array(count*16), factors = new Float32Array(count*4);
   for (let i=0;i<count;i++) {
     const theta = i*2.4+seed*6.28;
@@ -161,11 +165,18 @@ function sample(map: Fengjie,x: number,z: number,outer: boolean): Stand | undefi
     const height = h*(.713+.457*rng()-.09*i/count);
     const tint = .38*seed+.62*rng();
     if (base<9 || (bank<55 && map.shore(x+dx,z+dz)<size+2) || !map.allows(x+dx,z+dz,size,3)) continue;
+    // Include the uneven ring, shader displacement and buried underside.
+    reach = Math.max(reach,Math.sqrt(dx*dx+dz*dz)+1.15*size);
+    low = Math.min(low,base-.68*height);
+    high = Math.max(high,base+1.07*height);
     matrices.set([c,0,s,0, 0,height,0,0, -s,0,c,0, x+dx,base,z+dz,1],used*16);
     factors.set([nx,nz,tint,outer ? 1171 : 538],used*4);
     used++;
   }
-  return {matrices:matrices.subarray(0,used*16),factors:factors.subarray(0,used*4)};
+  if (!used) return;
+  const middle = (low+high)*.5;
+  return {matrices:matrices.subarray(0,used*16),factors:factors.subarray(0,used*4),
+    x,y:middle,z,reach,radius:Math.sqrt(reach*reach+(high-middle)**2)};
 }
 
 /** A rolling cache keyed by the world lattice. Reuse the same GPU
@@ -173,8 +184,14 @@ function sample(map: Fengjie,x: number,z: number,outer: boolean): Stand | undefi
 export function canopyField(map: Fengjie) {
   const matrices = new Float32Array(capacity*16), factors = new Float32Array(capacity*4);
   const cache = new Map<number,{key:number; stand?:Stand}>();
-  function fill(cx: number,cz: number) {
-    let count = 0;
+  // Revisit the lattice only on 48 m terrain snaps. A camera turn just
+  // filters the resident stands in their original draw order.
+  const resident: Stand[] = [];
+  let x0 = Infinity, z0 = Infinity;
+  function survey(cx: number,cz: number) {
+    x0=cx;
+    z0=cz;
+    resident.length=0;
     for (let i=-radius;i<=radius;i++) for (let j=-radius;j<=radius;j++) {
       const r2 = i*i+j*j, outer = i%2===0 && j%2===0;
       if (r2>radius*radius || (!outer && r2>27*27)) continue;
@@ -185,11 +202,17 @@ export function canopyField(map: Fengjie) {
         info = {key,stand:sample(map,u*spacing,v*spacing,outer)};
         cache.set(slot,info);
       }
-      if (info.stand) {
-        matrices.set(info.stand.matrices,count*16);
-        factors.set(info.stand.factors,count*4);
-        count += info.stand.factors.length/4;
-      }
+      if (info.stand) resident.push(info.stand);
+    }
+  }
+  function fill(cx: number,cz: number,visible?: (stand: Stand) => boolean) {
+    if (cx!==x0 || cz!==z0) survey(cx,cz);
+    let count = 0;
+    for (const stand of resident) {
+      if (visible && !visible(stand)) continue;
+      matrices.set(stand.matrices,count*16);
+      factors.set(stand.factors,count*4);
+      count += stand.factors.length/4;
     }
     return count;
   }
@@ -197,6 +220,7 @@ export function canopyField(map: Fengjie) {
 }
 
 export function forestBelt(ctx: RenderContext,map: Fengjie) {
+  const {scene,daylight} = ctx;
   const material = canopyMaterial(ctx);
   const mesh = new Mesh("fengjie.canopy",ctx.scene);
   mesh.material = material;
@@ -204,11 +228,49 @@ export function forestBelt(ctx: RenderContext,map: Fengjie) {
   mesh.alwaysSelectAsActiveMesh = true;
   mesh.doNotSyncBoundingInfo = true;
   mesh.isVisible = false;
-  let x0 = Infinity, z0 = Infinity;
+  const view = new FoliageView(18,.053);
+  let x0 = Infinity, z0 = Infinity, near = 0, far = 0, dirty = true;
   let field: ReturnType<typeof canopyField> | undefined;
+
+  function visible(stand: Stand) {
+    const eye = scene.activeCamera!.globalPosition;
+    const {x,y,z,reach,radius} = stand;
+    const d2 = (x-eye.x)**2+(z-eye.z)**2, pad = reach+view.travel;
+    if (d2<Math.max(0,near-pad)**2 || d2>(Math.min(far,stand.factors[3])+pad)**2) return false;
+    const range = Math.sqrt(d2+(y-eye.y)**2)+radius;
+    return view.intersects(x,y,z,radius+view.margin(range));
+  }
+
+  function upload(filter?: (stand: Stand) => boolean) {
+    if (!field) return;
+    const count = field.fill(x0,z0,filter);
+    mesh.thinInstanceCount = count;
+    mesh.isVisible = count>0;
+    if (count) {
+      mesh.thinInstanceBufferUpdated("matrix");
+      mesh.thinInstancePartialBufferUpdate("canopyInfo",field.factors.subarray(0,count*4),0);
+    }
+  }
+
+  const observer = scene.onBeforeActiveMeshesEvaluationObservable.add(() => {
+    const eye = scene.activeCamera?.globalPosition;
+    if (!field || !eye || daylight.quality.tier<2) return;
+    // Round the fragment shader's fade limits outwards. The continuous
+    // LOD transition stays in the shader, with no per-frame buffer swap.
+    const forest = daylight.quality.visibleRange.forest-31;
+    const start = spacing*Math.floor(.56*forest/spacing);
+    const end = spacing*Math.ceil((174+2.1*forest)/spacing);
+    if (!view.changed(scene,eye,dirty || near!==start || far!==end)) return;
+    near=start;
+    far=end;
+    dirty=false;
+    upload(visible);
+  });
+
   function follow(cx: number,cz: number) {
-    if (ctx.daylight.quality.tier<2) {
+    if (daylight.quality.tier<2) {
       mesh.isVisible = false;
+      dirty=true;
       return;
     }
     if (cx!==x0 || cz!==z0) {
@@ -220,11 +282,15 @@ export function forestBelt(ctx: RenderContext,map: Fengjie) {
         mesh.thinInstanceSetBuffer("matrix",field.matrices,16,false);
         mesh.thinInstanceSetBuffer("canopyInfo",field.factors,4,false);
       }
-      mesh.thinInstanceCount = field.fill(cx,cz);
-      mesh.thinInstanceBufferUpdated("matrix");
-      mesh.thinInstanceBufferUpdated("canopyInfo");
+      dirty = true;
     }
-    mesh.isVisible = mesh.thinInstanceCount>0;
+    // With no camera (headless terrain survey) retain the complete field.
+    if (!scene.activeCamera && dirty) upload();
   }
-  return {follow,dispose(){ mesh.dispose(); material.dispose(); }};
+  function dispose() {
+    scene.onBeforeActiveMeshesEvaluationObservable.remove(observer);
+    mesh.dispose();
+    material.dispose();
+  }
+  return {follow,dispose};
 }

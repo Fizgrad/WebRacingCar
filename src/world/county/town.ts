@@ -1,4 +1,6 @@
 import { Mesh, TransformNode, type ShaderMaterial } from "../../babylon";
+import { Wall } from "../../render/occlusion";
+import { registerWall } from "../../render/visibility";
 import type { RenderContext } from "../../render/scene";
 import type { PhysicsWorld } from "../../physics/world";
 import { part, SceneryBodies } from "../../physics/scenery";
@@ -289,6 +291,13 @@ export function buildStreets(
     for (const { front, plot, id } of shops) {
       neighbors.push(plot);
       const building=put(prefab("shop." + quarter + id, near => shopHouse(quarter,id,near,daylight.quality.tier), true), front);
+      if (!stage && building.isAnInstance) {
+        // Both LODs start with the same 12 x 8.95 m solid shop body.
+        const middle = move(front,0,4.55);
+        const y = building.position.y;
+        registerWall(new Wall(building,middle.x,middle.z,front.yaw,11.6,8.6,y-2,
+          y+shopElevation(quarter,id).height-.2));
+      }
       finish.reflections?.add(section,front,building.position.y,shopElevation(quarter,id));
       addBody(plot, homeHeight(quarter,id));
       put(shade, move(front, 0, 1.5), false, 7.2, 5.1);

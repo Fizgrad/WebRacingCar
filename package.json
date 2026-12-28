@@ -11,6 +11,8 @@
     "test:handling": "node scripts/handling.mjs",
     "test:trials": "node scripts/fengjie.mjs --trials",
     "test:vegetation": "node scripts/vegetation.mjs",
+    "test:resolution": "node scripts/resolution.mjs",
+    "test:occlusion": "node scripts/occlusion.mjs",
     "test:fengjie": "node scripts/fengjie.mjs",
     "bench:fengjie": "node scripts/fengjie.mjs --bench",
     "bench:browser": "vite build --config scripts/bench.config.mjs && vite preview --config scripts/bench.config.mjs",

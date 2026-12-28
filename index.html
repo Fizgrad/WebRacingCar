@@ -72,6 +72,15 @@
           </div>
           <p id="qualityHint"></p>
         </fieldset>
+        <fieldset aria-describedby="resolutionHint">
+          <legend>渲染分辨率</legend>
+          <div class="segments">
+            <label><input name="resolution" type="radio" value="auto"><span>跟随画质</span></label>
+            <label><input name="resolution" type="radio" value="adaptive"><span>动态</span></label>
+            <label><input name="resolution" type="radio" value="fixed"><span>固定</span></label>
+          </div>
+          <p id="resolutionHint" aria-live="polite"></p>
+        </fieldset>
         <fieldset aria-describedby="viewDistanceHint">
           <legend>渲染距离 <small>自动档随画质和负载调整</small></legend>
           <div class="segments distances">

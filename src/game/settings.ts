@@ -5,7 +5,7 @@ import { drivingViews, type FollowCamera } from "./camera";
 import type { DriveMonitor } from "./performance";
 
 const hints = {
-  performance: "原版楼面和植被，动态分辨率",
+  performance: "简化楼面、树冠与地表细节",
   balanced: "立体窗台、阳台和分层树冠",
   quality: "实时车漆与江面倒影、精细林木和湿路灯影",
 };
@@ -42,6 +42,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
   smooth.checked = initialSmooth;
   const stats = dialog.querySelector<HTMLInputElement>("#showStats")!;
   const hint = dialog.querySelector("#qualityHint")!;
+  const resolutionHint = dialog.querySelector("#resolutionHint")!;
   const distanceHint = dialog.querySelector("#viewDistanceHint")!;
 
   const choices = (element: string, name: string, value: string, text: string) => {
@@ -67,6 +68,8 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
   function select(name: string, value: string) {
     if (name === "quality" && (value === "performance" || value === "quality" || value === "balanced")) {
       resolution.select(value);
+    } else if (name === "resolution") {
+      resolution.setMode(value === "fixed" || value === "adaptive" ? value : "auto");
     } else if (name === "viewDistance") {
       light.quality.viewDistance = value === "near" || value === "medium" || value === "far" ? value : "auto";
     } else if (name === "hour") {
@@ -85,6 +88,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
   // A shared view only sets the initial session. Saving still requires
   // an explicit change in the settings dialog.
   select("quality", request.get("quality")==="high" ? "quality" : read("graphics") ?? "balanced");
+  select("resolution", read("resolution") ?? "auto");
   select("viewDistance", read("viewDistance") ?? "auto");
   select("weather", read("weather") ?? "clear");
   select("hour", read("hour") ?? "auto");
@@ -96,7 +100,7 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
 
   function sync() {
     const values: Record<string, string> = {
-      hour: String(atmosphere.hour ?? "auto"), quality: light.quality.preset,
+      hour: String(atmosphere.hour ?? "auto"), quality: light.quality.preset, resolution: resolution.mode,
       viewDistance: light.quality.viewDistance, weather: light.weather, view: camera.view,
     };
     for (const input of dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')) {
@@ -105,6 +109,9 @@ export function createSettings(light: Daylight, atmosphere: MemoryAtmosphere, re
     steady.checked = camera.reducedMotion;
     stats.checked = monitor.visible;
     hint.textContent = hints[light.quality.preset];
+    resolutionHint.textContent = resolution.mode === "auto" ? "低、中画质动态调节，高画质固定"
+      : resolution.adaptive ? "驾驶时随负载调整清晰度，优先保持流畅"
+      : "保持当前画质的最高渲染分辨率";
     const { skyline, forest, ridge } = light.quality.range;
     distanceHint.textContent = `建筑 ${skyline} 米 · 树林 ${forest} 米 · 远山 ${ridge} 米`;
     drivingViews.forEach((view, i) => { viewLabels[i].textContent = camera.viewName(view); });

@@ -1,6 +1,7 @@
 import "@babylonjs/core/Engines/Extensions/engine.query";
 import type { Engine, Scene } from "../babylon";
-import type { RenderQuality } from "../render/quality";
+import type { DrivingResolution } from "../render/resolution";
+import { visibilityStats } from "../render/visibility";
 import type { PhysicsWorld } from "../physics/world";
 
 interface StreamStats {
@@ -74,6 +75,9 @@ export class DriveMonitor {
   private renderSum = 0;
   private cpuSum = 0;
   private lastGpu = 0;
+  private queryRevision = 0;
+  revision = 0;
+  get gpuStamp() { return this.lastGpu; }
   cpu = 0;
   gpu = 0;
   gpuPending = 0;
@@ -83,7 +87,7 @@ export class DriveMonitor {
 
   constructor(private readonly engine: Engine, private readonly scene: Scene,
     private readonly phys: PhysicsWorld, private readonly stream: StreamStats,
-    private readonly quality: RenderQuality) {
+    private readonly resolution: DrivingResolution) {
     this.timer = !!engine.getCaps().timerQuery;
   }
 
@@ -99,6 +103,8 @@ export class DriveMonitor {
   }
 
   reset() {
+    this.revision++;
+    this.gpu = this.lastGpu = 0;
     this.history.reset();
     this.clearAverages();
     this.gpuPending = 0;
@@ -114,6 +120,7 @@ export class DriveMonitor {
   beforeRender() {
     if (this.timer && !this.query && this.start >= this.nextQuery) {
       this.query = this.engine.startTimeQuery();
+      this.queryRevision = this.revision;
       this.nextQuery = this.start + (this.visible ? 75 : 180);
     }
     this.draws = this.engine._drawCalls.current;
@@ -129,9 +136,11 @@ export class DriveMonitor {
       if (ns >= 0) {
         this.query = null;
         this.gpuPending = 0;
-        this.lastGpu = now;
-        this.gpu = ns / 1e6;
-      } else this.gpuPending++;
+        if (this.queryRevision === this.revision) {
+          this.lastGpu = now;
+          this.gpu = ns / 1e6;
+        }
+      } else if (this.queryRevision === this.revision) this.gpuPending++;
     }
     if (!this.visible) return;
     this.frames++;
@@ -145,6 +154,7 @@ export class DriveMonitor {
     const { fps, low, ms, long } = this.history.stats();
     const avg = (sum: number) => (sum / this.frames).toFixed(1);
     const row = (name: string, n: string | number) => name.padEnd(13) + String(n).padStart(11);
+    const counts = visibilityStats(this.scene);
     this.text.textContent = [
       row("FPS / 1% LOW", fps.toFixed(0) + " / " + (this.history.count >= 100 ? low.toFixed(0) : "–")),
       row("Frame", ms.toFixed(1) + " ms"),
@@ -158,8 +168,10 @@ export class DriveMonitor {
       row("Draw calls", this.engine._drawCalls.current - this.draws),
       row("Triangles", Math.round(this.scene.getActiveIndices() / 300) / 10 + " k"),
       row("Active mesh", this.scene.getActiveMeshes().length),
+      row("Off / hidden", counts.offscreen + " / " + counts.occluded),
       row("Resolution", this.engine.getRenderWidth() + "×" + this.engine.getRenderHeight()),
-      row("Detail", ["Low", "Medium", "High"][this.quality.tier]),
+      row("Scale", Math.round(this.resolution.ratio * 100) + "% " + this.resolution.reason),
+      row("Detail", ["Low", "Medium", "High"][this.resolution.quality.tier]),
       row("Tiles / wait", this.stream.loaded + " / " + this.stream.pending),
       row("Colliders", this.phys.world.colliders.len()),
       row("Speed", Math.round(speed) + " km/h"),
