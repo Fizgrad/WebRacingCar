@@ -1,5 +1,6 @@
 import { terrainGridGLSL } from "./terrainGrid";
-import { groundCover, coverDetailGLSL } from "./groundCover";
+import { soilTexture } from "./soil";
+import { groundCover, coverDetailGLSL, topsoilGLSL } from "./groundCover";
 import { crushedStone } from "./aggregate";
 import { asphaltGLSL } from "./asphalt";
 import { streetReflectionGLSL } from "./wetStreet";
@@ -17,9 +18,9 @@ const vertexSource = `
 precision highp float;
 attribute vec3 position;
 attribute vec2 uv;
-attribute vec2 uv2, uv3;
+attribute vec2 uv2, uv3, uv4;
 #ifndef MEADOW
-  attribute vec2 uv4, uv5;
+  attribute vec2 uv5;
   varying vec4 detail;
   varying vec3 streetClip;
   varying vec2 section;
@@ -30,6 +31,7 @@ attribute vec2 uv2, uv3;
   ${terrainGridGLSL}
   attribute float canopy;
   varying vec3 terrainNormal;
+  varying vec2 soilProfile;
   ${elevationGLSL}
   uniform float rolling, mapped;
 #endif
@@ -54,6 +56,10 @@ void main() {
   pavement = toSurface.xz + (mod(cameraPosition.xz + 500.,1000.) - 500.);
   #ifdef MEADOW
     terrainNormal = normal;
+    // The topsoil survey belongs to the fixed 3 m grid. Fade its local
+    // controls out before the coarser rings, even in free photography.
+    vec2 delta = abs(world[3].xz+position.xz-terrainFocus.xz);
+    soilProfile = mix(uv4,vec2(4.,0.),smoothstep(86.,119.,max(delta.x,delta.y)));
     if (mapped > .5) {
       float morph = fitTerrain(world[3].xyz+position,uv2,uv3,road.y,toSurface,terrainNormal);
       road.x = mix(road.x,parentSurface.z,morph);
@@ -162,57 +168,14 @@ const hillsideGLSL = `
 #ifdef MEADOW
 ${forestGLSL}
 #endif
-// Soft grass on benches gives way to low scrub and patches of exposed
-// rock on road cuts. Project from the sides as the slope steepens.
-vec3 hillside(vec3 world, vec3 n, float dist) {
-  vec2 p = world.xz;
-  vec4 canopy = texture2D(noiseMap, p * .0011);
-  vec4 brush = texture2D(noiseMap, p * .0043);
-  vec4 moss = texture2D(noiseMap, p*.023);
-  float slope = 1. - n.y;
-  float groves = smoothstep(.207,.792,.44*canopy.b+.32*brush.g+.24*moss.b+.06*n.x-.38*slope);
-  vec3 green = mix(vec3(.132,.287,.212),vec3(.388,.476,.261),groves);
-  vec3 base = green;
-  float bank = smoothstep(.018,.21,slope);
+${topsoilGLSL}
+vec3 hillside(vec3 world, vec3 n, vec2 profile, float dist) {
+  vec3 lit = meadowSurface(world,n,profile,dist);
   #ifdef MEADOW
-    if (bank > 0.) {
-      // The two projections stay fixed in metres. Weight by the face
-      // normal only after sampling to avoid smearing along bends.
-      float side = n.x*n.x / dot(n.xz,n.xz);
-      vec2 faceX = mat2(.96,.28,-.28,.96)*world.zy;
-      vec2 faceZ = mat2(.8,-.6,.6,.8)*world.xy;
-      vec4 stone = mix(texture2D(noiseMap,faceZ*vec2(.017,.033)),
-                       texture2D(noiseMap,faceX*vec2(.019,.029)),side);
-      vec4 leaves = mix(texture2D(crowns,faceZ*.043),texture2D(crowns,faceX*.037),side);
-      float ledge = .41*(stone.b-.5)+.31*(stone.g-.5)+.21*(brush.g-.5);
-      float cut = smoothstep(.34,.57,slope+ledge);
-      vec3 rock = mix(vec3(.217,.244,.211),vec3(.505,.474,.408),.63*stone.b+.37*stone.g);
-      rock *= .98+.17*(stone.r-.5)-.23*stone.a;
-      float growth = smoothstep(.26,.76,.37*brush.b+.29*stone.g+.19*moss.b+.15*leaves.a);
-      vec3 scrub = mix(vec3(.097,.234,.161),vec3(.313,.461,.237),growth);
-      float light = dot(leaves.rg-.5,vec2(mix(sunDir.x,sunDir.z,side),sunDir.y));
-      scrub *= .64+.58*leaves.b+.34*light;
-      base = mix(green,mix(scrub,rock,cut),bank);
-    }
-  #endif
-  base *= 1. + (moss.g-.5)*.26 * (1.-smoothstep(180.,650.,dist));
-  if (dist < 320.) {
-    float detail = 1. - smoothstep(48.,320.,dist);
-    vec2 uv = mat2(.87,.49,-.49,.87) * p;
-    vec4 blades = texture2D(noiseMap, uv*.093);
-    float grain = (moss.g-.5)*.18 + (blades.b-.5)*.29 + (blades.r-.5)*.17;
-    base *= 1. + detail * grain * (1.-bank);
-    if (dist < 91. && bank < 1.) {
-      base = undergrowth(base,pavement,dist);
-      vec3 tufts = field(p,0.);
-      base = mix(base,tufts, .37*(1.-smoothstep(11.,91.,dist))*(1.-bank));
-    }
-  }
-  float sun = max(dot(n,sunDir),0.);
-  vec3 ambient = vec3(.27,.285,.33)+.49*skyColor;
-  vec3 direct = sunColor * (.24+.22*sunlight(p)) * (.31+.92*sun);
-  vec3 lit = base * (ambient*(.63+.37*n.y)+direct);
-  #ifdef MEADOW
+    vec2 p = world.xz;
+    vec4 canopy = texture2D(noiseMap,p*.0011);
+    vec4 brush = texture2D(noiseMap,p*.0043);
+    float slope = 1.-n.y;
     // The ground takes over before the modelled canopy fades. Preserve
     // water margins, exposed rock, street paving and the graded verges.
     float cover = smoothstep(.38*horizonLimits.y,.84*horizonLimits.y,dist);
@@ -228,6 +191,7 @@ const groundSource = `${shared}
 ${hillsideGLSL}
 varying vec2 road;
 varying vec3 terrainNormal;
+varying vec2 soilProfile;
 uniform float mapped;
 void main() {
   vec2 p = toSurface.xz + cameraPosition.xz;
@@ -243,9 +207,12 @@ void main() {
   }
   float paving = smoothstep(.1,.94,road.x) * smoothstep(.78,.97,n.y) * (1.-smoothstep(185.,540.,dist));
   vec3 surface = vec3(0.);
-  if (paving < 1.) surface = hillside(toSurface+cameraPosition,n,dist);
+  if (paving < 1.) surface = hillside(toSurface+cameraPosition,n,soilProfile,dist);
   if (paving > .0) surface = mix(surface,field(p,1.),paving);
   float shade = road.y * (1.-smoothstep(61.,102.,dist)) * (.44+.56*climate.x);
+  // High quality already projects individual crowns onto both road and
+  // soil. Hand off to the coarse canopy as that projection recedes.
+  if (horizonLimits.z>1.5) shade *= smoothstep(51.,71.,length(toSurface.xz));
   surface *= valleyLight(toSurface+cameraPosition);
   surface *= 1. - vec3(.51,.44,.356)*shade*(1.-.31*climate.z);
   float fog = valleyMist(toSurface,cameraPosition);
@@ -531,18 +498,20 @@ void main() {
   // gravel strip. Blend the shoulder even beside an unmarked fork.
   tar = mix(unmarked,tar,paintMask);
   if (edge > -.13) {
-    vec3 dirt = paved > .5 ? mix(tar, vec3(.34,.32,.28), .47) :
-      mix(turf * vec3(.74,.565,.56), tar, .26) + grit*.269 + (fine.g-.5)*.14;
-    if (high && paved<.5) {
-      vec3 stones = vec3(.39,.313,.228)*(skyColor*.68+sunColor*.38);
-      dirt = mix(dirt,stones,.44+.29*slab.g);
-      dirt *= 1.+.87*stone.b+.6*dot(stone.rg,sunDir.xz);
-      dirt = undergrowth(dirt,pavement,dist);
-    }
     float jagged = edge + (fine.g-.5)*.183 + (slab.g-.5)*.116 + (seams.b-.5)*.197;
-    tar = mix(tar, dirt, smoothstep(.0,.26,jagged));
-    vec3 verge = section.x < 0. ? hillside(toSurface+cameraPosition,vec3(0.,1.,0.),dist) : field(p,paved);
-    tar = mix(tar, verge, smoothstep(.25,.86,jagged + .15*(slab.b-.5)));
+    if (section.x<0.) {
+      // Hill roads have one metre of extra visual mesh outside the lane.
+      // Match the terrain there and keep loose stones off the white line.
+      vec3 verge = hillside(toSurface+cameraPosition,vec3(0.,1.,0.),vec2(edge,0.),dist);
+      float broken = jagged+.14*(dust.r-.5)+.08*stone.b;
+      float margin = smoothstep(-.13,.02,edge)*smoothstep(-.082,.217,broken);
+      tar = mix(tar,verge,margin);
+    } else {
+      vec3 dirt = paved>.5 ? mix(tar,vec3(.34,.32,.28),.47) :
+        mix(turf*vec3(.74,.565,.56),tar,.26)+grit*.269+(fine.g-.5)*.14;
+      tar = mix(tar,dirt,smoothstep(.0,.26,jagged));
+      tar = mix(tar,field(p,paved),smoothstep(.25,.86,jagged+.15*(slab.b-.5)));
+    }
   }
   if (detail.x > 4.5) tar = deckFinish(tar,-edge,dist,alongAA,fine.g);
   if (section.y < -1.5) {
@@ -572,6 +541,7 @@ void main() {
 export function createLandscape(scene: Scene, light: Daylight) {
   const shade = streetShade(scene, light);
   const litter = groundCover(scene);
+  const soil = soilTexture(scene);
   const pose = [0, 0, 0, 0];
   const covers = Array<number>(24).fill(0);
   function bindCovers(mat: ShaderMaterial) {
@@ -581,12 +551,13 @@ export function createLandscape(scene: Scene, light: Daylight) {
     const mat = new ShaderMaterial(name, scene, { vertexSource, fragmentSource }, {
       defines: fragmentSource === groundSource ? ["#define MEADOW"] :
         scene.getEngine().getCaps().standardDerivatives ? ["#define ROAD_DERIVATIVES"] : [],
-      attributes: fragmentSource === groundSource ? ["position", "normal", "uv", "uv2", "uv3", "canopy", "parentSurface"] : ["position", "uv", "uv2", "uv3", "uv4", "uv5"],
+      attributes: fragmentSource === groundSource ? ["position", "normal", "uv", "uv2", "uv3", "uv4", "canopy", "parentSurface"] : ["position", "uv", "uv2", "uv3", "uv4", "uv5"],
       uniforms: [...relativeUniforms],
     });
     light.bind(mat);
     mat.setTexture("shadeMask",shade.texture);
     mat.setTexture("turfDetail",litter);
+    mat.setTexture("soilMap",soil);
     mat.setVector3("shadeFrame",shade.frame);
     mat.setArray4("carPose", pose);
     bindCovers(mat);

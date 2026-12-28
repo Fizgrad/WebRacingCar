@@ -15,7 +15,7 @@ const [
   { FrameHistory }, { StreamQueue }, { DrivingResolution }, { RenderQuality }, { FollowCamera },
   { Scene, Vector3, Quaternion, FreeCamera, ShaderMaterial }, { createPhysicsWorld }, { WHEEL_QUERY, CAMERA_QUERY },
   { Daylight }, { createLandscape }, { grassPatch }, { grassSurface },
-  { aggregatePixels }, { shoals },
+  { aggregatePixels }, { soilPixels }, { shoals },
   { buildFengjie, onRoad, onMap, crossing, roadStarts, atPlace, namedStart }, { createVehicle }, { CARS }, { planMarkings },
   { Building }, { homeHeight, shopHouse, houseOutline },
   { cullStaticScenery }, { apartmentLots, insideHome, openSpace }, { available, move }, { shopFronts }, { shippingLane },
@@ -24,7 +24,7 @@ const [
   "game/performance", "world/streamQueue", "render/resolution", "render/quality", "game/camera",
   "babylon", "physics/world", "physics/scenery",
   "render/daylight", "render/landscape", "world/foliage", "world/terrain",
-  "render/aggregate", "render/river",
+  "render/aggregate", "render/soil", "render/river",
   "world/fengjie/world", "vehicle/vehicle", "vehicle/cars", "world/fengjie/junctions",
   "world/county/signs", "world/county/residences",
   "render/visibility", "world/fengjie/housing", "world/county/street", "world/county/frontage", "world/fengjie/channel",
@@ -187,7 +187,7 @@ function verifyTerrainSeams() {
 // at the exact boundary so a gradual morph is not mistaken for a jump.
 function verifyGridSnaps() {
   const mesh = scene.getMeshByName("fengjie.terrain");
-  let total = 0;
+  let total = 0, margins = 0, hollows = 0, crests = 0;
   for (const [x,z,dx,dz] of [[-1562,-2616,0,1],[-120,-3278,1,0],
     [5352,-4584,1,1],[24,-72,1,1]]) {
     const samples = new Map();
@@ -197,6 +197,8 @@ function verifyGridSnaps() {
       assert.ok(gap(daylight.terrainFocus,centre)<.001);
       const xyz = mesh.getVerticesData("position"), n = mesh.getVerticesData("normal");
       const uv = mesh.getVerticesData("uv"), cut = mesh.getVerticesData("uv3");
+      const soils = mesh.getVerticesData("uv4");
+      assert.equal(soils.length,uv.length);
       const limits = mesh.getVerticesData("uv2"), parent = mesh.getVerticesData("parentSurface");
       for (let k=0,j=0;k<xyz.length;k+=3,j+=2) {
         const u = mesh.position.x+xyz[k], v = mesh.position.z+xyz[k+2];
@@ -207,17 +209,48 @@ function verifyGridSnaps() {
         const height = xyz[k+1]+f*uv[j+1]-(1-f)*cut[j]-f*cut[j+1];
         const nx = (1-f)*n[k]+f*parent[k], nz = (1-f)*n[k+2]+f*parent[k+1];
         const paving = (1-f)*uv[j]+f*parent[k+2];
+        const edge = soils[j], hollow = soils[j+1];
         const prev = samples.get(key);
         if (prev) {
           assert.ok(Math.abs(height-prev.height)<.0001,"height popped at "+u+","+v);
           assert.ok(Math.hypot(nx-prev.nx,nz-prev.nz)<.0001,"slope popped at "+u+","+v);
           assert.ok(Math.abs(paving-prev.paving)<.0001,"paving popped at "+u+","+v);
+          if (range<120) {
+            assert.equal(edge,prev.edge,"shoulder shifted on terrain snap");
+            assert.equal(hollow,prev.hollow,"soil moisture shifted on terrain snap");
+            assert.ok(Math.abs(hollow)<=1);
+            if (hollow>.1) hollows++;
+            if (hollow<-.1) crests++;
+            if (Math.abs(edge)<2) {
+              const street = map.nearest(u,v,38,"land");
+              const other = street && map.nearest(u,v,15,"land",street);
+              const deck = map.nearest(u,v,14,"deck");
+              assert.ok([street,other,deck].some(s=>s && Math.abs(s.distance-s.road.half-edge)<.001),
+                "gravel off shoulder");
+              margins++;
+            }
+          }
           total++;
-        } else if (side<0) samples.set(key,{ height,nx,nz,paving });
+        } else if (side<0) samples.set(key,{ height,nx,nz,paving,edge,hollow });
       }
     }
   }
   assert.ok(total>50000);
+  assert.ok(margins && hollows && crests, "missing shoulder, hollow or crest coverage");
+  // The nearest centreline belongs to the narrower approach, but the
+  // wider deck still covers this vertex at the Kuimen and Meixi abutments.
+  for (const [x,z,id] of [[2241,339,91],[5778,-4743,175]]) {
+    county.follow({x,z},0);
+    const street = map.nearest(x,z,38,"land");
+    const bridge = map.nearest(x,z,14,"land",street);
+    assert.equal(bridge.road.id,id);
+    assert.ok(street.distance>street.road.half && bridge.distance<bridge.road.half);
+    const xyz = mesh.getVerticesData("position");
+    const k = xyz.findIndex((u,i)=>i%3===0 && u+mesh.position.x===x && xyz[i+2]+mesh.position.z===z);
+    assert.ok(k>=0);
+    assert.ok(mesh.getVerticesData("uv4")[k/3*2]<=bridge.distance-bridge.road.half+.001,
+      "exposed shoulder at bridge "+id);
+  }
   console.log(total,"stable terrain heights, gradients and paving at four grid crossings");
 }
 
@@ -1272,6 +1305,17 @@ function verifyMaterials() {
     for (let i=channel; i<pixels.length; i+=4) sum += pixels[i];
     assert.ok(Math.abs(sum/(size*size)-128)<1, "biased road normal");
   }
+  // Both sides of the road seam sample the same soil atlas. Wrapped
+  // slopes must have no preferred direction on distant mip levels.
+  const soil = soilPixels();
+  assert.equal(soil.pixels.length,4*soil.size**2);
+  assert.deepEqual(soil.pixels,soilPixels().pixels);
+  const mean = [0,0,0,0];
+  for (let i=0;i<soil.pixels.length;i++) mean[i%4]+=soil.pixels[i]/soil.size**2;
+  assert.ok(Math.abs(mean[0]-128)<1 && Math.abs(mean[1]-128)<1, "biased soil normal");
+  assert.ok(mean[2]>0 && mean[2]<255 && mean[3]>0 && mean[3]<255, "missing relief or minerals");
+  const tile = scene.getTextureByName("fengjie.soil");
+  assert.ok(tile && ctx.landscape.road.hasTexture(tile) && ctx.landscape.ground.hasTexture(tile));
 
   // Compare the moving river mask to a cold rebuild at the same position.
   // Include diagonal slides and teleports larger than the entire window.

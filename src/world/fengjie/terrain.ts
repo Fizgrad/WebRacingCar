@@ -11,6 +11,7 @@ import { plazaWidth } from "./toll";
 import { ease, type Fengjie } from "./land";
 import { baimaBank, courtPaving } from "./housing";
 import { canopyShade } from "./canopy";
+import { createTurf } from "./turf";
 import type { Projection } from "./network";
 
 const STEP = 3, NEAR = 240;
@@ -32,6 +33,7 @@ interface Level {
   height: Float32Array;
   paving: Float32Array;
   cuts: Float32Array;
+  verge?: Float32Array;
 }
 
 // A terrain triangle can reach across one shoulder and into a lower
@@ -109,6 +111,7 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
       height: new Float32Array(stride * stride),
       paving: new Float32Array(stride * stride),
       cuts: new Float32Array(stride * stride * 2),
+      verge: step === STEP ? new Float32Array(stride * stride) : undefined,
     });
     inner = radius;
   }
@@ -116,6 +119,7 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
   const positions = Float32Array.from(vertices);
   const uvs = new Float32Array(positions.length / 3 * 2);
   const cuts = new Float32Array(uvs.length);
+  const soils = new Float32Array(uvs.length);
   const normals = new Float32Array(positions.length);
   const ranges = Float32Array.from(spans);
   const adjacent = Uint32Array.from(neighbours);
@@ -130,6 +134,18 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
       const street = map.nearest(x, z, 38, "land");
       keys[slot] = key;
       height[slot] = map.ground(x, z, street);
+      if (level.verge) {
+        // Include the abutments, but don't mark the valley beneath a
+        // high bridge as gravel. The two town flyovers are excluded
+        // from the ground survey so check their ramps independently.
+        let edge = street && (street.road.zone!=="bridge" || Math.abs(street.y-height[slot])<2)
+          ? street.distance-street.road.half : 38;
+        if (edge>0 && map.nearTown(x,z)) {
+          const deck = map.nearest(x,z,14,"deck");
+          if (deck && Math.abs(deck.y-height[slot])<2) edge = Math.min(edge,deck.distance-deck.road.half);
+        }
+        level.verge[slot] = edge;
+      }
       // Only parent vertices contribute to the next LOD. The outer
       // boundary meets the unmodified mountain mesh beyond the roads.
       const parent = unit * 2 < SNAP / 2 && x % (unit * 2) === 0 && z % (unit * 2) === 0;
@@ -138,6 +154,11 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
       if (unit < SNAP / 2 && street && street.distance < 1.5 * span + 9) {
         const other = street.distance > street.road.half - span ?
           map.nearest(x, z, 1.5 * span + 9, "land", street) : undefined;
+        // At a wide bridge meeting a narrower road, the nearer centre
+        // line can have the more distant edge. Keep both approaches clear.
+        if (level.verge && other && Math.abs(other.y-height[slot])<2) {
+          level.verge[slot] = Math.min(level.verge[slot],other.distance-other.road.half);
+        }
         level.cuts[k] = clearance(height[slot], unit, street, other);
         level.cuts[k+1] = parent ? clearance(height[slot], unit * 2, street, other) : 0;
       } else {
@@ -204,9 +225,18 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
         cuts[i*2+1] = level.cuts[slot*2+1];
         // Use world neighbours even at the edge of a ring. One-sided
         // differences changed the illumination every time the grid moved.
-        normals[k] = (at(x-unit,z)-at(x+unit,z))/(2*unit);
+        const left = at(x-unit,z), right = at(x+unit,z);
+        const back = at(x,z-unit), front = at(x,z+unit);
+        normals[k] = (left-right)/(2*unit);
         normals[k+1] = 1;
-        normals[k+2] = (at(x,z-unit)-at(x,z+unit))/(2*unit);
+        normals[k+2] = (back-front)/(2*unit);
+        if (level.verge) {
+          soils[i*2] = level.verge[slot];
+          // Signed hollow depth across a 6 m patch. Retain the sign
+          // through interpolation so convex shelves dry out first.
+          const hollow = left+right+back+front-4*height[slot];
+          soils[i*2+1] = hollow/(.85+Math.abs(hollow));
+        }
         if (x%coarse===0 && z%coarse===0) {
           gradients[k] = (at(x-coarse,z)-at(x+coarse,z))/(2*coarse);
           gradients[k+1] = (at(x,z-coarse)-at(x,z+coarse))/(2*coarse);
@@ -227,7 +257,7 @@ function terrainGrid(campus?: Vec2, arcade?: Vec2) {
       }
     }
   }
-  return { positions, indices, uvs, cuts, normals, ranges, parentSurface, update, prefetch, warm };
+  return { positions, indices, uvs, cuts, soils, normals, ranges, parentSurface, update, prefetch, warm };
 }
 
 export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengjie) {
@@ -235,9 +265,11 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
   const { world, rapier } = phys;
   const campus = map.sites.find(site => site.kind === "school");
   const arcade = map.sites.find(site => site.kind === "yangyang");
-  const { positions, indices, uvs, cuts, normals, ranges, parentSurface, update, prefetch, warm } = terrainGrid(campus,arcade);
+  const grid = terrainGrid(campus,arcade);
+  const { positions, indices, uvs, cuts, soils, normals, ranges, parentSurface, update, prefetch, warm } = grid;
   const mesh = new Mesh("fengjie.terrain", scene);
   const shade = canopyShade(mesh, daylight, landscape.shade, positions.length / 3, NEAR, STEP);
+  const turf = createTurf(ctx);
   mesh.material = landscape.ground;
   landscape.ground.setFloat("mapped", 1);
   landscape.ground.backFaceCulling = false;
@@ -283,6 +315,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
     water.setFloat("ridgeLimit",daylight.quality.visibleRange.ridge);
     const cx = Math.round(x / SNAP) * SNAP, cz = Math.round(z / SNAP) * SNAP;
     if (collider && mesh.position.x === cx && mesh.position.z === cz) {
+      turf.follow(x,z,cx,cz,grid,STEP,NEAR);
       if (velocity) prefetch(cx, cz, x-cx, z-cz, velocity, map);
       return;
     }
@@ -290,6 +323,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
     river.position.copyFrom(mesh.position);
     updateBanks(cx, cz);
     update(cx, cz, map);
+    turf.follow(x,z,cx,cz,grid,STEP,NEAR);
     if (!collider) {
       const data = new VertexData();
       data.positions = positions;
@@ -297,6 +331,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       data.uvs = uvs;
       data.uvs2 = ranges;
       data.uvs3 = cuts;
+      data.uvs4 = soils;
       data.normals = normals;
       data.applyToMesh(mesh, true);
       mesh.setVerticesData("parentSurface",parentSurface,true,3);
@@ -304,6 +339,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       mesh.updateVerticesData("position", positions);
       mesh.updateVerticesData("uv", uvs);
       mesh.updateVerticesData("uv3", cuts);
+      mesh.updateVerticesData("uv4", soils);
       mesh.updateVerticesData("normal", normals);
       mesh.updateVerticesData("parentSurface",parentSurface);
       world.removeCollider(collider, false);
@@ -329,6 +365,7 @@ export function buildTerrain(ctx: RenderContext, phys: PhysicsWorld, map: Fengji
       if (x !== mesh.position.x || z !== mesh.position.z) warm(x,z,map,1.6);
     },
     dispose() {
+      turf.dispose();
       world.removeRigidBody(body);
       mesh.dispose();
       river.dispose();
